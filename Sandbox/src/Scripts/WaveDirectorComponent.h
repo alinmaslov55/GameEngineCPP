@@ -3,7 +3,9 @@
 
 #include "Scripts/EnemyAIController.h"
 #include "Scripts/HealthComponent.h"
+#include "Scripts/RunSessionManager.h"
 #include "Scripts/SceneContext.h"
+#include "Scripts/SplitMixRng.h"
 
 #include <Engine/Physics/PhysicsComponents.h>
 #include <Engine/Physics/PhysicsLayer.h>
@@ -69,7 +71,12 @@ public:
     uint32_t MaxActiveEnemies = 28;
     std::function<void()> OnDawnVictory;
 
+    void Awake() override {
+        m_Rng.Seed(RunSessionManager::Get().ActiveRunSeed ^ 0xA511E9B3ULL);
+    }
+
     void Start() override {
+        m_Rng.Seed(RunSessionManager::Get().ActiveRunSeed ^ 0xA511E9B3ULL);
         EnsureDefaultPhaseConfigs();
         PrewarmPools();
     }
@@ -503,10 +510,7 @@ private:
     }
 
     uint32_t NextRand() noexcept {
-        m_RngState ^= m_RngState << 13;
-        m_RngState ^= m_RngState >> 17;
-        m_RngState ^= m_RngState << 5;
-        return m_RngState;
+        return m_Rng.NextU32();
     }
 
     NightPhase m_Phase = NightPhase::Dusk;
@@ -517,7 +521,7 @@ private:
     uint32_t m_EnteredPhasesMask = 0u;
     bool m_Victory = false;
     uint32_t m_TotalSpawned = 0;
-    uint32_t m_RngState = 0xA511E9B3u;
+    Sandbox::SplitMixRng m_Rng{ 0xA511E9B3ULL };
     std::vector<NightPhaseConfig> m_PhaseConfigs;
     std::vector<uint64_t> m_ActiveBossUUIDs;
     std::vector<Engine::GameObject*> m_EnemyScratch;

@@ -1,6 +1,7 @@
 #ifndef PLAYER_CONTROLLER_H
 #define PLAYER_CONTROLLER_H
 
+#include "Scripts/CombatMath.h"
 #include "Scripts/PlayerStatsComponent.h"
 
 #include <Engine/Animation/Animator.h>
@@ -97,13 +98,13 @@ public:
         }
 
         const glm::vec3 movement = forwardXZ * moveInput.y + rightXZ * moveInput.x;
-        const float dirLenSq = movement.x * movement.x + movement.z * movement.z;
-        if (dirLenSq <= 1e-5f) {
+        const glm::vec2 moveXZ = Sandbox::CombatMath::SafeNormalizeXZ({ movement.x, movement.z }, { 0.0f, 0.0f });
+        if (moveXZ.x == 0.0f && moveXZ.y == 0.0f) {
             return glm::vec3(0.0f);
         }
 
         const float analogMagnitude = std::min(1.0f, std::sqrt(inputLenSq));
-        return (movement / std::sqrt(dirLenSq)) * analogMagnitude;
+        return glm::vec3(moveXZ.x, 0.0f, moveXZ.y) * analogMagnitude;
     }
 
     bool TriggerDodgeRoll(const glm::vec2& directionXZ) {
@@ -111,13 +112,7 @@ public:
             return false;
         }
 
-        glm::vec2 dir = directionXZ;
-        const float len = glm::length(dir);
-        if (!std::isfinite(len) || len <= 1e-4f) {
-            dir = m_LastFacingXZ;
-        } else {
-            dir /= len;
-        }
+        const glm::vec2 dir = Sandbox::CombatMath::SafeNormalizeXZ(directionXZ, m_LastFacingXZ);
 
         m_DodgeDirXZ = dir;
         m_LastFacingXZ = dir;
@@ -355,12 +350,7 @@ private:
             m_AimDirectionXZ = m_LastFacingXZ;
         }
 
-        const float aimLen = glm::length(m_AimDirectionXZ);
-        if (std::isfinite(aimLen) && aimLen > 1e-4f) {
-            m_AimDirectionXZ /= aimLen;
-        } else {
-            m_AimDirectionXZ = m_LastFacingXZ;
-        }
+        m_AimDirectionXZ = Sandbox::CombatMath::SafeNormalizeXZ(m_AimDirectionXZ, m_LastFacingXZ);
 
         if (auto* sr = go->GetComponent<Engine::SpriteRenderer>()) {
             if (m_AimDirectionXZ.x < -0.05f) {

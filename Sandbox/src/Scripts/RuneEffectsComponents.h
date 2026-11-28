@@ -2,6 +2,7 @@
 #define SANDBOX_RUNE_EFFECTS_COMPONENTS_H
 
 #include "Scripts/CombatDamageHelper.h"
+#include "Scripts/CombatMath.h"
 #include "Scripts/HealthComponent.h"
 #include "Scripts/KineticBowlingComponent.h"
 #include "Scripts/PlayerStatsComponent.h"
@@ -110,8 +111,7 @@ public:
                     continue;
                 }
 
-                const float dist = std::sqrt(distSq);
-                const glm::vec2 outDir = (dist > 1e-4f) ? (delta / dist) : glm::vec2(1.0f, 0.0f);
+                const glm::vec2 outDir = Sandbox::CombatMath::SafeNormalizeXZ(delta);
 
                 DamageEvent evt;
                 evt.Amount = EnemyBurnDPS * tickDt;

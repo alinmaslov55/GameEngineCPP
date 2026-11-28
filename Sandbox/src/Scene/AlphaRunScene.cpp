@@ -99,6 +99,7 @@ static AlphaTransitionRegistrar s_AlphaTransitionRegistrar;
 
 std::shared_ptr<Engine::Scene> AlphaRunScene::Create(uint64_t seed) {
     EnsureTransitionFactoriesRegistered();
+    RunSessionManager::Get().ActiveRunSeed = seed;
     auto scene = std::make_shared<Engine::Scene>("AlphaRun");
 
     auto& cam = scene->GetCamera();

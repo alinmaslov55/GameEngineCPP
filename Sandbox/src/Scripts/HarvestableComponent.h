@@ -4,6 +4,8 @@
 #include "Scripts/AudioCueHelper.h"
 #include "Scripts/HealthComponent.h"
 #include "Scripts/PickupComponent.h"
+#include "Scripts/RunSessionManager.h"
+#include "Scripts/SplitMixRng.h"
 
 #include <Engine/Particles/ParticleSystem.h>
 #include <Engine/Physics/Collider2D.h>
@@ -142,32 +144,24 @@ private:
         const glm::vec3 origin = go->GetTransform()->GetWorldPosition();
         const int clampedMin = std::max(1, MinDrops);
         const int clampedMax = std::max(clampedMin, MaxDrops);
-        uint64_t rng = go->GetUUID() ^ 0x9E3779B97F4A7C15ULL;
-        auto nextFloat01 = [&rng]() -> float {
-            rng ^= rng >> 12;
-            rng ^= rng << 25;
-            rng ^= rng >> 27;
-            const uint32_t bits = static_cast<uint32_t>((rng * 0x2545F4914F6CDD1DULL) >> 40);
-            return static_cast<float>(bits) / static_cast<float>(1u << 24);
-        };
-
-        const int dropCount = clampedMin + static_cast<int>(nextFloat01() * static_cast<float>(clampedMax - clampedMin + 1));
+        Sandbox::SplitMixRng rng(RunSessionManager::Get().ActiveRunSeed ^ go->GetUUID());
+        const int dropCount = clampedMin + static_cast<int>(rng.NextFloat01() * static_cast<float>(clampedMax - clampedMin + 1));
         const int safeDropCount = std::clamp(dropCount, clampedMin, clampedMax);
 
         const Engine::EntityTag tag = go->GetTag();
         for (int i = 0; i < safeDropCount; ++i) {
             const float angle = (6.2831853f * static_cast<float>(i)) / static_cast<float>(safeDropCount)
-                              + (nextFloat01() - 0.5f) * 0.65f;
-            const float speedXZ = 1.6f + nextFloat01() * 2.2f;
+                              + (rng.NextFloat01() - 0.5f) * 0.65f;
+            const float speedXZ = 1.6f + rng.NextFloat01() * 2.2f;
             const glm::vec2 scatterVel{ std::cos(angle) * speedXZ, std::sin(angle) * speedXZ };
-            const float launchY = 4.5f + nextFloat01() * 2.0f; // [4.5f, 6.5f]
+            const float launchY = 4.5f + rng.NextFloat01() * 2.0f; // [4.5f, 6.5f]
 
             PickupKind kind = PickupKind::WoodLog;
             if (tag == Engine::EntityTag::Foliage) {
                 kind = (i == 0) ? PickupKind::CrimsonBerry : PickupKind::WoodLog;
             } else if (tag == Engine::EntityTag::DestructibleProp) {
                 kind = (i % 2 == 0) ? PickupKind::WoodLog : PickupKind::AshEmber;
-            } else if (i == safeDropCount - 1 && nextFloat01() > 0.55f) {
+            } else if (i == safeDropCount - 1 && rng.NextFloat01() > 0.55f) {
                 kind = PickupKind::AshEmber;
             }
 

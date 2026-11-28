@@ -356,15 +356,7 @@ private:
     }
 
     [[nodiscard]] static TorchComponent* ResolveTorch(Engine::GameObject* player) noexcept {
-        if (!player) return nullptr;
-        for (Engine::Transform* child : player->GetTransform()->GetChildren()) {
-            if (child && child->GetGameObject()) {
-                if (auto* t = child->GetGameObject()->GetComponent<TorchComponent>()) {
-                    return t;
-                }
-            }
-        }
-        return nullptr;
+        return TorchComponent::FindOnEntityOrChildren(player);
     }
 
     [[nodiscard]] static WaveDirectorComponent* FindWaveDirector(Engine::Scene& scene) noexcept {

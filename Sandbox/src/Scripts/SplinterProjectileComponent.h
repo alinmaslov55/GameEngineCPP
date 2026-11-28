@@ -3,6 +3,7 @@
 
 #include "Scripts/AudioCueHelper.h"
 #include "Scripts/CombatDamageHelper.h"
+#include "Scripts/CombatMath.h"
 #include "Scripts/HealthComponent.h"
 
 #include <Engine/Physics/PhysicsComponents.h>
@@ -92,8 +93,7 @@ public:
             return;
         }
 
-        const float len = glm::length(DirectionXZ);
-        const glm::vec2 dir = (std::isfinite(len) && len > 1e-4f) ? (DirectionXZ / len) : glm::vec2(1.0f, 0.0f);
+        const glm::vec2 dir = Sandbox::CombatMath::SafeNormalizeXZ(DirectionXZ);
         transform->position.x += dir.x * Speed * deltaTime;
         transform->position.z += dir.y * Speed * deltaTime;
         transform->SetDirty();

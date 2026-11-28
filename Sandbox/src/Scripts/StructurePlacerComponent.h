@@ -1,6 +1,7 @@
 #ifndef SANDBOX_STRUCTURE_PLACER_COMPONENT_H
 #define SANDBOX_STRUCTURE_PLACER_COMPONENT_H
 
+#include "Scripts/CombatMath.h"
 #include "Scripts/DeployableStructures.h"
 #include "Scripts/PlayerController.h"
 #include "Scripts/PlayerStatsComponent.h"
@@ -58,12 +59,7 @@ public:
         if (auto* pc = go->GetComponent<PlayerController>()) {
             aim = pc->GetAimDirectionXZ();
         }
-        const float len = glm::length(aim);
-        if (std::isfinite(len) && len > 1e-4f) {
-            aim /= len;
-        } else {
-            aim = { 0.0f, 1.0f };
-        }
+        aim = Sandbox::CombatMath::SafeNormalizeXZ(aim, { 0.0f, 1.0f });
         return { origin.x + aim.x * PlacementDistance, 0.0f, origin.z + aim.y * PlacementDistance };
     }
 

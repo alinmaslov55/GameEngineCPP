@@ -72,21 +72,7 @@ public:
     using ApplyFn = void (*)(const ModifierApplyContext&, float);
 
     [[nodiscard]] static TorchComponent* FindTorch(Engine::GameObject& player) noexcept {
-        if (auto* direct = player.GetComponent<TorchComponent>()) {
-            return direct;
-        }
-        auto* transform = player.GetTransform();
-        if (!transform) {
-            return nullptr;
-        }
-        for (Engine::Transform* child : transform->GetChildren()) {
-            if (child && child->GetGameObject()) {
-                if (auto* torch = child->GetGameObject()->GetComponent<TorchComponent>()) {
-                    return torch;
-                }
-            }
-        }
-        return nullptr;
+        return TorchComponent::FindOnEntityOrChildren(&player);
     }
 
     [[nodiscard]] static bool TryParseKey(std::string_view name, StatModifierKey& outKey) noexcept {

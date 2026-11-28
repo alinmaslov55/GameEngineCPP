@@ -442,13 +442,8 @@ private:
         if (target->GetTag() == Engine::EntityTag::Player) {
             Sandbox::ApplyPlayerOrTargetDamage(target, go, m_Stats.Damage);
             if (siphonFuel) {
-                for (Engine::Transform* child : target->GetTransform()->GetChildren()) {
-                    if (child && child->GetGameObject()) {
-                        if (auto* torch = child->GetGameObject()->GetComponent<TorchComponent>()) {
-                            torch->Fuel = std::max(0.0f, torch->Fuel - 8.0f);
-                            break;
-                        }
-                    }
+                if (auto* torch = TorchComponent::FindOnEntityOrChildren(target)) {
+                    torch->Fuel = std::max(0.0f, torch->Fuel - 8.0f);
                 }
             }
         } else if (auto* targetHealth = target->GetComponent<HealthComponent>()) {

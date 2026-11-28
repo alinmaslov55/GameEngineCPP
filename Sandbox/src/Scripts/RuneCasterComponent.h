@@ -97,21 +97,7 @@ public:
 
 private:
     [[nodiscard]] TorchComponent* ResolveTorch() const noexcept {
-        auto* go = GetGameObject();
-        if (!go) {
-            return nullptr;
-        }
-        if (auto* selfTorch = go->GetComponent<TorchComponent>()) {
-            return selfTorch;
-        }
-        for (Engine::Transform* child : go->GetTransform()->GetChildren()) {
-            if (child && child->GetGameObject()) {
-                if (auto* childTorch = child->GetGameObject()->GetComponent<TorchComponent>()) {
-                    return childTorch;
-                }
-            }
-        }
-        return nullptr;
+        return TorchComponent::FindOnEntityOrChildren(GetGameObject());
     }
 
     Engine::RuneDefinition m_EquippedRune{ "rune_ignite", "Rune of Ignition", "", 15.0f, 4.0f, 5.0f, 3.5f, "" };

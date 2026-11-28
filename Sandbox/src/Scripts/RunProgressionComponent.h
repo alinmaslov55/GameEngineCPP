@@ -5,6 +5,8 @@
 #include "Scripts/HealthComponent.h"
 #include "Scripts/PlayerController.h"
 #include "Scripts/PlayerStatsComponent.h"
+#include "Scripts/RunSessionManager.h"
+#include "Scripts/SplitMixRng.h"
 #include "Scripts/StatModifierRegistry.h"
 #include "Scripts/TorchComponent.h"
 #include "Scripts/UIOverlaySystem.h"
@@ -56,6 +58,10 @@ public:
     [[nodiscard]] bool IsDraftOpen() const noexcept { return m_DraftOverlay.IsOpen(); }
     [[nodiscard]] const std::vector<Engine::BranchDefinition>& GetCurrentCards() const noexcept { return m_CurrentCards; }
     [[nodiscard]] const std::vector<Engine::GameObject*>& GetCardButtons() const noexcept { return m_DraftOverlay.GetCardButtons(); }
+
+    void Awake() override {
+        m_Rng.Seed(RunSessionManager::Get().ActiveRunSeed ^ 0x51C8A231ULL);
+    }
 
     void Update(float /*deltaTime*/) override {
         auto* go = GetGameObject();
@@ -180,25 +186,15 @@ private:
     }
 
     [[nodiscard]] static TorchComponent* ResolveTorch(Engine::GameObject& player) noexcept {
-        for (Engine::Transform* child : player.GetTransform()->GetChildren()) {
-            if (child && child->GetGameObject()) {
-                if (auto* t = child->GetGameObject()->GetComponent<TorchComponent>()) {
-                    return t;
-                }
-            }
-        }
-        return nullptr;
+        return TorchComponent::FindOnEntityOrChildren(&player);
     }
 
     float NextFloat01() noexcept {
-        m_RngState ^= m_RngState << 13;
-        m_RngState ^= m_RngState >> 17;
-        m_RngState ^= m_RngState << 5;
-        return static_cast<float>(m_RngState & 0x00FFFFFFu) / static_cast<float>(0x01000000u);
+        return m_Rng.NextFloat01();
     }
 
     int m_Level = 0;
-    uint32_t m_RngState = 0x51C8A231u;
+    Sandbox::SplitMixRng m_Rng{ 0x51C8A231ULL };
     Sandbox::UI::BranchDraftOverlay m_DraftOverlay;
     std::vector<Engine::BranchDefinition> m_CurrentCards;
 };

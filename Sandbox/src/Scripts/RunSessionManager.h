@@ -32,6 +32,7 @@ public:
     std::string SelectedWeaponId = "weapon_maul_t1";
     std::string SelectedRuneId = "rune_ignite";
     uint64_t NextRunSeed = 42ULL;
+    uint64_t ActiveRunSeed = 42ULL;
 
     // Active-run telemetry
     uint32_t EnemiesSlain = 0;

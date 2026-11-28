@@ -29,6 +29,25 @@
 
 class TorchComponent final : public Engine::Component {
 public:
+    [[nodiscard]] static TorchComponent* FindOnEntityOrChildren(Engine::GameObject* entity) noexcept {
+        if (!entity || entity->IsPendingDestroy()) {
+            return nullptr;
+        }
+        if (auto* direct = entity->GetComponent<TorchComponent>()) {
+            return direct;
+        }
+        if (auto* transform = entity->GetTransform()) {
+            for (Engine::Transform* child : transform->GetChildren()) {
+                if (child && child->GetGameObject() && !child->GetGameObject()->IsPendingDestroy()) {
+                    if (auto* torch = child->GetGameObject()->GetComponent<TorchComponent>()) {
+                        return torch;
+                    }
+                }
+            }
+        }
+        return nullptr;
+    }
+
     // Fuel & burn parameters
     float MaxFuel = 100.0f;
     float Fuel = 100.0f;

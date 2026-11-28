@@ -1506,8 +1506,9 @@ TEST(SandboxUnitTest, RunProgressionDrafts3DistinctWeightedCardsAndAppliesSynerg
     prog->ApplyBranchCard({ "branch_cleaving_momentum", "Cleaving Momentum", "", "Rare", {}, "SwingArcDeg", 30.0f, "" });
     EXPECT_FLOAT_EQ(weapon->GetEquippedWeapon().SwingArcDeg, baseArc + 30.0f);
 
+    const float baseBurn = stats->BurnDamageOnHit;
     prog->ApplyBranchCard({ "branch_ignited_edges", "Ignited Edges", "", "Rare", {}, "BurnDamageOnHit", 6.0f, "" });
-    EXPECT_FLOAT_EQ(stats->BurnDamageOnHit, 6.0f);
+    EXPECT_FLOAT_EQ(stats->BurnDamageOnHit, baseBurn + 6.0f);
 
     prog->ApplyBranchCard({ "branch_eternal_beacon", "Eternal Beacon", "", "Legendary", {}, "BeaconRegenRate", 2.0f, "" });
     torch->Fuel = 50.0f;
@@ -2536,6 +2537,44 @@ TEST(SandboxUnitTest, AudioCueHelperCachesClipHandlesAndSupportsSpatialSfx) {
 
     Sandbox::ClearAudioCueCache();
     Engine::ResourceManager::SetAssetRoot(prevRoot);
+}
+
+TEST(SandboxUnitTest, CombatMathSafeNormalizeAndTorchFinderWork) {
+    const glm::vec2 n1 = Sandbox::CombatMath::SafeNormalizeXZ({ 3.0f, 4.0f });
+    EXPECT_NEAR(n1.x, 0.6f, 1e-5f);
+    EXPECT_NEAR(n1.y, 0.8f, 1e-5f);
+
+    float len = -1.0f;
+    const glm::vec2 nZero = Sandbox::CombatMath::SafeNormalizeXZ({ 0.0f, 0.0f }, len, { 0.0f, 1.0f });
+    EXPECT_FLOAT_EQ(len, 0.0f);
+    EXPECT_FLOAT_EQ(nZero.x, 0.0f);
+    EXPECT_FLOAT_EQ(nZero.y, 1.0f);
+
+    Engine::Scene scene("TorchFinderTest");
+    auto* player = scene.CreateGameObject("Player");
+    EXPECT_EQ(TorchComponent::FindOnEntityOrChildren(player), nullptr);
+    auto* socket = scene.CreateGameObject("TorchSocket");
+    socket->GetTransform()->SetParent(player->GetTransform(), false);
+    auto* torch = socket->AddComponent<TorchComponent>();
+    EXPECT_EQ(TorchComponent::FindOnEntityOrChildren(player), torch);
+}
+
+TEST(SandboxUnitTest, SplitMixRngIsDeterministicPerRunSeed) {
+    Sandbox::SplitMixRng a(12345ULL);
+    Sandbox::SplitMixRng b(12345ULL);
+    Sandbox::SplitMixRng c(99999ULL);
+
+    for (int i = 0; i < 8; ++i) {
+        const float va = a.NextFloat01();
+        const float vb = b.NextFloat01();
+        const float vc = c.NextFloat01();
+        EXPECT_FLOAT_EQ(va, vb);
+        EXPECT_GE(va, 0.0f);
+        EXPECT_LT(va, 1.0f);
+        if (i == 0) {
+            EXPECT_NE(va, vc);
+        }
+    }
 }
 
 } // namespace

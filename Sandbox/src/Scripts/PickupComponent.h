@@ -3,6 +3,7 @@
 
 #include "Scripts/AudioCueHelper.h"
 #include "Scripts/CombatDamageHelper.h"
+#include "Scripts/CombatMath.h"
 #include "Scripts/PlayerStatsComponent.h"
 #include "Scripts/SceneContext.h"
 
@@ -258,8 +259,7 @@ public:
             return;
         }
 
-        const float dist = std::sqrt(distSq);
-        const glm::vec2 dir = toPlayer / dist;
+        const glm::vec2 dir = Sandbox::CombatMath::SafeNormalizeXZ(toPlayer);
         glm::vec2 vel = rb->GetVelocityXZ() + dir * (MagnetAcceleration * deltaTime);
         const float speed = glm::length(vel);
         if (std::isfinite(speed) && speed > MaxMagnetSpeed) {

@@ -1,6 +1,7 @@
 #ifndef SANDBOX_COMBAT_DAMAGE_HELPER_H
 #define SANDBOX_COMBAT_DAMAGE_HELPER_H
 
+#include "Scripts/CombatMath.h"
 #include "Scripts/CombatTypes.h"
 #include "Scripts/HealthComponent.h"
 #include "Scripts/PlayerStatsComponent.h"
@@ -15,16 +16,6 @@
 #include <cmath>
 
 namespace Sandbox {
-
-/// @brief Safely normalizes an XZ direction vector, returning fallback if near-zero or non-finite.
-[[nodiscard]] inline glm::vec2 SafeNormalizeXZ(const glm::vec2& v,
-                                               const glm::vec2& fallback = { 1.0f, 0.0f }) noexcept {
-    const float lenSq = glm::dot(v, v);
-    if (!std::isfinite(lenSq) || lenSq <= 1e-8f) {
-        return fallback;
-    }
-    return v / std::sqrt(lenSq);
-}
 
 struct CombatDamage {
     /// @brief Unified damage & status facade targeting HealthComponent (and syncing PlayerStatsComponent).
