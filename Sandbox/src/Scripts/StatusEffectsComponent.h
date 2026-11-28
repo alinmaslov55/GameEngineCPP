@@ -28,6 +28,7 @@ public:
     float StasisBowlingThreshold = 10.0f;
     float BurnSpreadRadius = 1.0f;
     float BurnSpreadInterval = 0.15f;
+    static constexpr float BurnTickInterval = 0.25f;
     std::function<void(Engine::GameObject&, const glm::vec2&)> OnStasisBurst;
 
     void ResetAll() noexcept {
@@ -38,6 +39,8 @@ public:
         StunTimer = 0.0f;
         StasisTimer = 0.0f;
         m_PendingBurnDamage = 0.0f;
+        m_AccumulatedBurnDamage = 0.0f;
+        m_BurnTickTimer = 0.0f;
         m_SpreadTimer = 0.0f;
         ApplyStasisVisuals(false);
     }
@@ -120,9 +123,20 @@ public:
             const float activeDt = std::min(deltaTime, BurnTimer);
             BurnTimer = std::max(0.0f, BurnTimer - deltaTime);
             if (BurnDPS > 0.0f) {
-                m_PendingBurnDamage += BurnDPS * activeDt;
+                m_AccumulatedBurnDamage += BurnDPS * activeDt;
+                m_BurnTickTimer += activeDt;
+                if (m_BurnTickTimer >= BurnTickInterval) {
+                    m_BurnTickTimer -= BurnTickInterval;
+                    m_PendingBurnDamage += m_AccumulatedBurnDamage;
+                    m_AccumulatedBurnDamage = 0.0f;
+                }
             }
             if (BurnTimer <= 0.0f) {
+                if (m_AccumulatedBurnDamage > 0.0f) {
+                    m_PendingBurnDamage += m_AccumulatedBurnDamage;
+                    m_AccumulatedBurnDamage = 0.0f;
+                }
+                m_BurnTickTimer = 0.0f;
                 BurnDPS = 0.0f;
                 m_SpreadTimer = 0.0f;
             } else {
@@ -178,6 +192,8 @@ private:
     }
 
     float m_PendingBurnDamage = 0.0f;
+    float m_AccumulatedBurnDamage = 0.0f;
+    float m_BurnTickTimer = 0.0f;
     float m_SpreadTimer = 0.0f;
 };
 

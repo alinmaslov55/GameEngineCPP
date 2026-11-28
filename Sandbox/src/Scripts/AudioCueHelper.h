@@ -6,15 +6,26 @@
 #include <Engine/Core/ResourceManager.h>
 #include <glm/glm.hpp>
 
+#include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 namespace Sandbox {
 
 namespace detail {
-inline std::unordered_map<std::string, std::shared_ptr<Engine::AudioClip>>& AudioClipCache() {
-    static std::unordered_map<std::string, std::shared_ptr<Engine::AudioClip>> cache;
+struct TransparentStringHash {
+    using is_transparent = void;
+    [[nodiscard]] size_t operator()(std::string_view sv) const noexcept {
+        return std::hash<std::string_view>{}(sv);
+    }
+};
+
+using AudioClipMap = std::unordered_map<std::string, std::shared_ptr<Engine::AudioClip>, TransparentStringHash, std::equal_to<>>;
+
+inline AudioClipMap& AudioClipCache() {
+    static AudioClipMap cache;
     return cache;
 }
 } // namespace detail
@@ -24,14 +35,15 @@ inline std::unordered_map<std::string, std::shared_ptr<Engine::AudioClip>>& Audi
     if (!assetRelPath || assetRelPath[0] == '\0') {
         return nullptr;
     }
+    const std::string_view key(assetRelPath);
     auto& cache = detail::AudioClipCache();
-    auto it = cache.find(assetRelPath);
+    auto it = cache.find(key);
     if (it != cache.end()) {
         return it->second;
     }
     auto clip = Engine::ResourceManager::Load<Engine::AudioClip>(assetRelPath);
     if (clip) {
-        cache.emplace(assetRelPath, clip);
+        cache.emplace(std::string(key), clip);
     }
     return clip;
 }

@@ -1,6 +1,7 @@
 #ifndef SANDBOX_HEALTH_COMPONENT_H
 #define SANDBOX_HEALTH_COMPONENT_H
 
+#include "Scripts/AudioCueHelper.h"
 #include "Scripts/StatusEffectsComponent.h"
 
 #include <Engine/Audio/AudioClip.h>
@@ -122,59 +123,61 @@ public:
                 Engine::Time::TriggerHitStop(evt.HitStopSec, 0.02f);
             }
 
-            // 3. Hit-flash (PureWhite or CrimsonImpact decaying over 0.12s)
+            // 3. Hit-flash (PureWhite or CrimsonImpact decaying over 0.12s; subtle on DoT ticks)
             if (auto* sr = go->GetComponent<Engine::SpriteRenderer>()) {
                 sr->SetFlashMode(evt.IsFire ? Engine::SpriteRenderer::FlashMode::CrimsonImpact
                                             : Engine::SpriteRenderer::FlashMode::PureWhite);
-                sr->SetFlashAmount(1.0f);
+                sr->SetFlashAmount(evt.IsDotTick ? 0.35f : 1.0f);
                 m_FlashTimer = kFlashDecayDuration;
             }
 
-            // 4. Squash & stretch impulse
-            if (auto* ss = go->GetComponent<Engine::SquashStretchComponent>()) {
-                ss->TriggerImpulse(-2.4f, 9.5f);
-            }
-
-            // 5. Particle burst (sparks / ash)
-            if (auto* ps = go->GetComponent<Engine::ParticleSystem>()) {
-                Engine::ParticleProps burst;
-                burst.position = go->GetTransform()->GetWorldPosition() + glm::vec3(0.0f, 0.6f, 0.0f);
-                if (evt.IsFire || evt.IsRadiant) {
-                    burst.colorBegin = { 1.0f, 0.62f, 0.18f, 0.95f };
-                    burst.colorEnd = { 0.95f, 0.22f, 0.08f, 0.0f };
-                } else {
-                    burst.colorBegin = { 0.85f, 0.82f, 0.78f, 0.90f };
-                    burst.colorEnd = { 0.28f, 0.26f, 0.28f, 0.0f };
+            if (!evt.IsDotTick) {
+                // 4. Squash & stretch impulse
+                if (auto* ss = go->GetComponent<Engine::SquashStretchComponent>()) {
+                    ss->TriggerImpulse(-2.4f, 9.5f);
                 }
-                burst.sizeBegin = 0.14f;
-                burst.sizeEnd = 0.04f;
-                burst.lifeTime = 0.35f;
-                burst.velocity = { 0.0f, 2.0f, 0.0f };
-                burst.velocityVariation = { 2.6f, 1.4f, 2.6f };
-                ps->EmitBurst(burst, 8u);
-            }
 
-            // 6. Spatialized one-shot audio with +-10% pitch jitter
-            std::shared_ptr<Engine::AudioClip> clipToPlay = HitClip;
-            if (!clipToPlay) {
-                if (auto* audioSrc = go->GetComponent<Engine::AudioSource>()) {
-                    clipToPlay = audioSrc->GetClip();
+                // 5. Particle burst (sparks / ash)
+                if (auto* ps = go->GetComponent<Engine::ParticleSystem>()) {
+                    Engine::ParticleProps burst;
+                    burst.position = go->GetTransform()->GetWorldPosition() + glm::vec3(0.0f, 0.6f, 0.0f);
+                    if (evt.IsFire || evt.IsRadiant) {
+                        burst.colorBegin = { 1.0f, 0.62f, 0.18f, 0.95f };
+                        burst.colorEnd = { 0.95f, 0.22f, 0.08f, 0.0f };
+                    } else {
+                        burst.colorBegin = { 0.85f, 0.82f, 0.78f, 0.90f };
+                        burst.colorEnd = { 0.28f, 0.26f, 0.28f, 0.0f };
+                    }
+                    burst.sizeBegin = 0.14f;
+                    burst.sizeEnd = 0.04f;
+                    burst.lifeTime = 0.35f;
+                    burst.velocity = { 0.0f, 2.0f, 0.0f };
+                    burst.velocityVariation = { 2.6f, 1.4f, 2.6f };
+                    ps->EmitBurst(burst, 8u);
                 }
-            }
-            if (!clipToPlay) {
-                const char* fallbackPath = (go->GetTag() == Engine::EntityTag::Player)
-                    ? "assets/audio/sfx_player_hurt.wav"
-                    : "assets/audio/sfx_hit_heavy.wav";
-                clipToPlay = Engine::ResourceManager::Load<Engine::AudioClip>(fallbackPath);
-            }
-            if (clipToPlay && Engine::AudioManager::IsInitialized()) {
-                Engine::SoundPlayParams params;
-                params.Bus = Engine::AudioBus::SFX;
-                params.PitchMin = 0.90f;
-                params.PitchMax = 1.10f;
-                params.SpatializedXZ = true;
-                params.WorldPos = go->GetTransform()->GetWorldPosition();
-                Engine::AudioManager::PlayOneShot(clipToPlay, params);
+
+                // 6. Spatialized one-shot audio with +-10% pitch jitter
+                std::shared_ptr<Engine::AudioClip> clipToPlay = HitClip;
+                if (!clipToPlay) {
+                    if (auto* audioSrc = go->GetComponent<Engine::AudioSource>()) {
+                        clipToPlay = audioSrc->GetClip();
+                    }
+                }
+                if (!clipToPlay) {
+                    const char* fallbackPath = (go->GetTag() == Engine::EntityTag::Player)
+                        ? "assets/audio/sfx_player_hurt.wav"
+                        : "assets/audio/sfx_hit_heavy.wav";
+                    clipToPlay = Sandbox::GetCachedAudioClip(fallbackPath);
+                }
+                if (clipToPlay && Engine::AudioManager::IsInitialized()) {
+                    Engine::SoundPlayParams params;
+                    params.Bus = Engine::AudioBus::SFX;
+                    params.PitchMin = 0.90f;
+                    params.PitchMax = 1.10f;
+                    params.SpatializedXZ = true;
+                    params.WorldPos = go->GetTransform()->GetWorldPosition();
+                    Engine::AudioManager::PlayOneShot(clipToPlay, params);
+                }
             }
         }
 
@@ -216,6 +219,7 @@ public:
                     burnEvt.Amount = burnDmg;
                     burnEvt.IsFire = true;
                     burnEvt.BypassInvuln = true;
+                    burnEvt.IsDotTick = true;
                     ApplyDamage(burnEvt);
                 }
             }

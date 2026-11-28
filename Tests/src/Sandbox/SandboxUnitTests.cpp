@@ -2617,4 +2617,33 @@ TEST(SandboxUnitTest, SplitMixRngIsDeterministicPerRunSeed) {
     }
 }
 
+TEST(SandboxUnitTest, BurnDoTThrottlesToQuarterSecondTicksWithIdenticalDPS) {
+    Engine::Scene scene("BurnDoTThrottleScene");
+    auto* go = scene.CreateGameObject("BurningDummy");
+    auto* status = go->AddComponent<Sandbox::StatusEffectsComponent>();
+    auto* health = go->AddComponent<Sandbox::HealthComponent>();
+    health->MaxHP = 100.0f;
+    health->CurrentHP = 100.0f;
+
+    int dotHitCount = 0;
+    bool allMarkedDot = true;
+    health->OnDamaged = [&](const Sandbox::DamageEvent& evt, float) {
+        ++dotHitCount;
+        if (!evt.IsDotTick) {
+            allMarkedDot = false;
+        }
+    };
+
+    status->ApplyBurn(1.0f, 20.0f);
+    scene.OnRuntimeStart();
+    for (int i = 0; i < 60; ++i) {
+        scene.UpdateRuntime(1.0f / 60.0f);
+    }
+    scene.OnRuntimeStop();
+
+    EXPECT_EQ(dotHitCount, 4);
+    EXPECT_TRUE(allMarkedDot);
+    EXPECT_NEAR(health->CurrentHP, 80.0f, 0.05f);
+}
+
 } // namespace

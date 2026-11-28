@@ -18,6 +18,7 @@ struct DamageEvent {
     bool IsFire = false;
     bool IsRadiant = false;
     bool BypassInvuln = false;
+    bool IsDotTick = false;
 };
 
 struct StatusApplication {

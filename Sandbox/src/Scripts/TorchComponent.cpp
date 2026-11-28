@@ -1,5 +1,6 @@
 #include "Scripts/TorchComponent.h"
 
+#include "Scripts/AudioCueHelper.h"
 #include "Scripts/CombatDamageHelper.h"
 #include "Scripts/HealthComponent.h"
 #include "Scripts/PlayerController.h"
@@ -101,7 +102,7 @@ bool TorchComponent::StokeTorch() {
         }
         std::shared_ptr<Engine::AudioClip> stokeClip = StokeClip;
         if (!stokeClip) {
-            stokeClip = Engine::ResourceManager::Load<Engine::AudioClip>("assets/audio/sfx_torch_stoke.wav");
+            stokeClip = Sandbox::GetCachedAudioClip("assets/audio/sfx_torch_stoke.wav");
         }
         if (stokeClip && Engine::AudioManager::IsInitialized()) {
             Engine::SoundPlayParams params;
