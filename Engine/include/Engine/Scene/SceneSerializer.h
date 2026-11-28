@@ -15,7 +15,9 @@ public:
     bool Deserialize(const std::string& filepath);
 
     // In-memory serialization for Play/Edit mode cloning and testing
-    std::string SerializeToString() const;
+    nlohmann::json SerializeToJson() const;
+    bool DeserializeFromJson(const nlohmann::json& sceneJson);
+    std::string SerializeToString(bool prettyPrint = true) const;
     bool DeserializeFromString(const std::string& jsonString);
 
     // Reusable single-entity serialization & component deserialization (used by Prefab & Scene)

@@ -153,9 +153,9 @@ void SceneSerializer::DeserializeEntityComponents(GameObject* go, const json& co
 SceneSerializer::SceneSerializer(const std::shared_ptr<Scene>& scene)
     : m_Scene(scene) {}
 
-std::string SceneSerializer::SerializeToString() const {
+nlohmann::json SceneSerializer::SerializeToJson() const {
     if (!m_Scene) {
-        ENGINE_CORE_ERROR("SceneSerializer::SerializeToString failed: Scene pointer is null");
+        ENGINE_CORE_ERROR("SceneSerializer::SerializeToJson failed: Scene pointer is null");
         return {};
     }
 
@@ -166,12 +166,19 @@ std::string SceneSerializer::SerializeToString() const {
 
     json gameObjectsJson = json::array();
     for (const auto& go : m_Scene->GetGameObjects()) {
-        if (!go || go->IsPendingDestroy()) continue;
+        if (!go || go->IsPendingDestroy() || go->IsPooled()) continue;
         gameObjectsJson.push_back(SerializeEntity(go.get()));
     }
     sceneJson["GameObjects"] = std::move(gameObjectsJson);
+    return sceneJson;
+}
 
-    return sceneJson.dump(4);
+std::string SceneSerializer::SerializeToString(bool prettyPrint) const {
+    json sceneJson = SerializeToJson();
+    if (sceneJson.is_null() || sceneJson.empty()) {
+        return {};
+    }
+    return prettyPrint ? sceneJson.dump(4) : sceneJson.dump(-1);
 }
 
 bool SceneSerializer::Serialize(const std::string& filepath) {
@@ -225,16 +232,15 @@ bool SceneSerializer::Serialize(const std::string& filepath) {
     return true;
 }
 
-bool SceneSerializer::DeserializeFromString(const std::string& jsonString) {
+bool SceneSerializer::DeserializeFromJson(const nlohmann::json& sceneJson) {
     if (!m_Scene) {
-        ENGINE_CORE_ERROR("SceneSerializer::DeserializeFromString failed: Scene pointer is null");
+        ENGINE_CORE_ERROR("SceneSerializer::DeserializeFromJson failed: Scene pointer is null");
         return false;
     }
 
     try {
-        json sceneJson = json::parse(jsonString);
         if (!sceneJson.is_object()) {
-            ENGINE_CORE_ERROR("SceneSerializer::DeserializeFromString: Root JSON must be an object");
+            ENGINE_CORE_ERROR("SceneSerializer::DeserializeFromJson: Root JSON must be an object");
             return false;
         }
 
@@ -299,10 +305,25 @@ bool SceneSerializer::DeserializeFromString(const std::string& jsonString) {
         ENGINE_CORE_DEBUG("Scene deserialized from JSON ({} GameObjects loaded)", loadedCount);
         return true;
     } catch (const nlohmann::json::exception& e) {
-        ENGINE_CORE_ERROR("SceneSerializer::DeserializeFromString JSON exception: {}", e.what());
+        ENGINE_CORE_ERROR("SceneSerializer::DeserializeFromJson JSON exception: {}", e.what());
         return false;
     } catch (const std::exception& e) {
-        ENGINE_CORE_ERROR("SceneSerializer::DeserializeFromString exception: {}", e.what());
+        ENGINE_CORE_ERROR("SceneSerializer::DeserializeFromJson exception: {}", e.what());
+        return false;
+    }
+}
+
+bool SceneSerializer::DeserializeFromString(const std::string& jsonString) {
+    if (!m_Scene) {
+        ENGINE_CORE_ERROR("SceneSerializer::DeserializeFromString failed: Scene pointer is null");
+        return false;
+    }
+
+    try {
+        json sceneJson = json::parse(jsonString);
+        return DeserializeFromJson(sceneJson);
+    } catch (const nlohmann::json::exception& e) {
+        ENGINE_CORE_ERROR("SceneSerializer::DeserializeFromString JSON exception: {}", e.what());
         return false;
     }
 }

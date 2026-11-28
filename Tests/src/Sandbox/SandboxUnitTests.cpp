@@ -1851,11 +1851,13 @@ TEST(SandboxUnitTest, AlphaTestSceneSerializesLoadsAndRunsInPlayMode) {
     ASSERT_TRUE(Sandbox::AlphaRunScene::SaveAlphaTestScene("assets/AlphaTest.scene", 42ULL));
     const std::string resolvedPath = Engine::ResourceManager::ResolvePath("assets/AlphaTest.scene");
     ASSERT_TRUE(std::filesystem::exists(resolvedPath));
+    EXPECT_LT(std::filesystem::file_size(resolvedPath), 50u * 1024u);
 
     auto loadedScene = std::make_shared<Engine::Scene>("Loaded");
     Engine::SceneSerializer deserializer(loadedScene);
     ASSERT_TRUE(deserializer.Deserialize("assets/AlphaTest.scene"));
     EXPECT_TRUE(Sandbox::AlphaRunScene::IsAlphaScene(*loadedScene));
+    EXPECT_LT(loadedScene->GetGameObjects().size(), 50u);
 
     auto findByName = [&](const char* name) -> Engine::GameObject* {
         for (const auto& go : loadedScene->GetGameObjects()) {
@@ -1889,6 +1891,30 @@ TEST(SandboxUnitTest, AlphaTestSceneSerializesLoadsAndRunsInPlayMode) {
     loadedScene->OnRuntimeStop();
     Engine::ResourceManager::SetAssetRoot(prevRoot);
     Engine::ResourceManager::ClearPathCache();
+}
+
+TEST(SandboxUnitTest, SceneSerializerJsonCloneSkipsPooledPropsAndAvoidsDuplication) {
+    auto editorScene = Sandbox::AlphaRunScene::Create(42ULL);
+    ASSERT_NE(editorScene, nullptr);
+    const size_t editorEntityCount = editorScene->GetGameObjects().size();
+    EXPECT_GT(editorEntityCount, 100u);
+
+    const nlohmann::json snapshot = Engine::SceneSerializer(editorScene).SerializeToJson();
+    ASSERT_TRUE(snapshot.contains("GameObjects"));
+    EXPECT_LT(snapshot["GameObjects"].size(), 50u);
+
+    auto runtimeScene = std::make_shared<Engine::Scene>(editorScene->GetName());
+    ASSERT_TRUE(Engine::SceneSerializer(runtimeScene).DeserializeFromJson(snapshot));
+    EXPECT_LT(runtimeScene->GetGameObjects().size(), 50u);
+
+    Sandbox::AlphaRunScene::BindRuntimeGameplayScripts(runtimeScene);
+    runtimeScene->OnRuntimeStart();
+    runtimeScene->UpdateRuntime(1.0f / 60.0f);
+
+    // Runtime scene regenerates procedural props once from seed without duplicating editor's pooled props
+    // (small delta accounts for WaveDirector + AlphaHUD + prewarmed enemy pool)
+    EXPECT_LE(runtimeScene->GetGameObjects().size(), editorEntityCount + 64u);
+    runtimeScene->OnRuntimeStop();
 }
 
 TEST(SandboxUnitTest, KineticBowlingAndSplintersDamageHealthComponentTargets) {

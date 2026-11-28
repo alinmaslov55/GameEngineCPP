@@ -10,30 +10,62 @@ namespace Sandbox {
 
 namespace {
 
-void DrawEntityNode(const std::shared_ptr<Engine::Scene>& activeScene,
-                    Engine::GameObject* go,
-                    Engine::GameObject*& selectedEntity,
-                    Engine::GameObject*& entityToDelete) {
+struct HierarchyRow {
+    Engine::GameObject* Go = nullptr;
+    uint16_t Depth = 0;
+    bool HasChildren = false;
+    bool IsPooledGroup = false;
+    size_t PooledCount = 0;
+};
+
+void CollectVisibleAuthoredRows(Engine::GameObject* go,
+                                uint16_t depth,
+                                std::vector<HierarchyRow>& outRows) {
     if (!go) return;
+    const auto* transform = go->GetTransform();
+    const bool hasChildren = transform && !transform->GetChildren().empty();
+    outRows.push_back(HierarchyRow{ go, depth, hasChildren, false, 0 });
+
+    if (hasChildren) {
+        const void* nodeId = reinterpret_cast<const void*>(static_cast<uintptr_t>(go->GetUUID()));
+        const bool isOpen = ImGui::GetStateStorage()->GetBool(ImGui::GetID(nodeId), false);
+        if (isOpen) {
+            for (auto* childTransform : transform->GetChildren()) {
+                if (childTransform && childTransform->GetGameObject()) {
+                    CollectVisibleAuthoredRows(childTransform->GetGameObject(), static_cast<uint16_t>(depth + 1), outRows);
+                }
+            }
+        }
+    }
+}
+
+void DrawEntityRow(const std::shared_ptr<Engine::Scene>& activeScene,
+                   const HierarchyRow& row,
+                   Engine::GameObject*& selectedEntity,
+                   Engine::GameObject*& entityToDelete) {
+    Engine::GameObject* go = row.Go;
+    if (!go) return;
+
+    const float indentPx = static_cast<float>(row.Depth) * ImGui::GetTreeNodeToLabelSpacing();
+    if (indentPx > 0.0f) {
+        ImGui::Indent(indentPx);
+    }
 
     ImGuiTreeNodeFlags flags = ((selectedEntity == go) ? ImGuiTreeNodeFlags_Selected : 0)
                              | ImGuiTreeNodeFlags_OpenOnArrow
-                             | ImGuiTreeNodeFlags_SpanAvailWidth;
-
-    const auto* transform = go->GetTransform();
-    const bool hasChildren = transform && !transform->GetChildren().empty();
-    if (!hasChildren) {
+                             | ImGuiTreeNodeFlags_SpanAvailWidth
+                             | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+    if (!row.HasChildren) {
         flags |= ImGuiTreeNodeFlags_Leaf;
     }
 
     const void* nodeId = reinterpret_cast<const void*>(static_cast<uintptr_t>(go->GetUUID()));
-    const bool opened = ImGui::TreeNodeEx(nodeId, flags, "%s", go->GetName().c_str());
+    ImGui::TreeNodeEx(nodeId, flags, "%s", go->GetName().c_str());
 
     if (ImGui::IsItemClicked()) {
         selectedEntity = go;
     }
 
-    // Context menu on node
     if (ImGui::BeginPopupContextItem()) {
         if (ImGui::MenuItem("Delete GameObject")) {
             entityToDelete = go;
@@ -41,7 +73,6 @@ void DrawEntityNode(const std::shared_ptr<Engine::Scene>& activeScene,
         ImGui::EndPopup();
     }
 
-    // Drag-and-drop source (drag this entity to reparent)
     if (ImGui::BeginDragDropSource()) {
         const uint64_t entityUUID = go->GetUUID();
         ImGui::SetDragDropPayload("HIERARCHY_ENTITY", &entityUUID, sizeof(uint64_t));
@@ -49,7 +80,6 @@ void DrawEntityNode(const std::shared_ptr<Engine::Scene>& activeScene,
         ImGui::EndDragDropSource();
     }
 
-    // Drag-and-drop target (drop entity onto this entity to make it a child)
     if (ImGui::BeginDragDropTarget()) {
         if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("HIERARCHY_ENTITY")) {
             if (activeScene && payload->DataSize == sizeof(uint64_t)) {
@@ -65,17 +95,8 @@ void DrawEntityNode(const std::shared_ptr<Engine::Scene>& activeScene,
         ImGui::EndDragDropTarget();
     }
 
-    if (opened) {
-        if (transform) {
-            // Copy children pointers to avoid iterator invalidation if child array changes during iteration
-            const auto childrenCopy = transform->GetChildren();
-            for (auto* childTransform : childrenCopy) {
-                if (childTransform && childTransform->GetGameObject()) {
-                    DrawEntityNode(activeScene, childTransform->GetGameObject(), selectedEntity, entityToDelete);
-                }
-            }
-        }
-        ImGui::TreePop();
+    if (indentPx > 0.0f) {
+        ImGui::Unindent(indentPx);
     }
 }
 
@@ -92,14 +113,49 @@ void SceneHierarchyPanel::OnImGuiRender(const std::shared_ptr<Engine::Scene>& ac
     if (activeScene) {
         Engine::GameObject* entityToDelete = nullptr;
 
+        static std::vector<HierarchyRow> s_VisibleRows;
+        static std::vector<Engine::GameObject*> s_PooledRoots;
+        s_VisibleRows.clear();
+        s_PooledRoots.clear();
+
         for (const auto& gameObjectPtr : activeScene->GetGameObjects()) {
             Engine::GameObject* go = gameObjectPtr.get();
             if (!go) continue;
-            // Only draw root entities in the top-level loop; children are drawn recursively
             if (const auto* tr = go->GetTransform(); tr && tr->GetParent() != nullptr) {
                 continue;
             }
-            DrawEntityNode(activeScene, go, selectedEntity, entityToDelete);
+            if (go->IsPooled()) {
+                s_PooledRoots.push_back(go);
+            } else {
+                CollectVisibleAuthoredRows(go, 0, s_VisibleRows);
+            }
+        }
+
+        if (!s_PooledRoots.empty()) {
+            s_VisibleRows.push_back(HierarchyRow{ nullptr, 0, true, true, s_PooledRoots.size() });
+            const bool groupOpen = ImGui::GetStateStorage()->GetBool(ImGui::GetID("###ProceduralPooledGroup"), false);
+            if (groupOpen) {
+                for (Engine::GameObject* pooledGo : s_PooledRoots) {
+                    s_VisibleRows.push_back(HierarchyRow{ pooledGo, 1, false, false, 0 });
+                }
+            }
+        }
+
+        ImGuiListClipper clipper;
+        clipper.Begin(static_cast<int>(s_VisibleRows.size()));
+        while (clipper.Step()) {
+            for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
+                const HierarchyRow& row = s_VisibleRows[static_cast<size_t>(i)];
+                if (row.IsPooledGroup) {
+                    ImGuiTreeNodeFlags groupFlags = ImGuiTreeNodeFlags_OpenOnArrow
+                                                  | ImGuiTreeNodeFlags_SpanAvailWidth
+                                                  | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+                    ImGui::TreeNodeEx("###ProceduralPooledGroup", groupFlags,
+                                      "Procedural / Pooled (%zu)", row.PooledCount);
+                } else {
+                    DrawEntityRow(activeScene, row, selectedEntity, entityToDelete);
+                }
+            }
         }
 
         // Dropping into remaining space (or bottom drop strip when scrolled) unparents dropped entity to root

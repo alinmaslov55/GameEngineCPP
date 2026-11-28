@@ -103,7 +103,7 @@ void EditorLayer::OnUpdate(float deltaTime) {
         }
     } else if (m_SceneState == SceneState::Edit && m_ActiveScene) {
         for (const auto& go : m_ActiveScene->GetGameObjects()) {
-            if (!go || !go->IsActiveInHierarchy()) {
+            if (!go || go->IsPooled() || !go->IsActiveInHierarchy()) {
                 continue;
             }
             if (auto* ps = go->GetComponent<Engine::ParticleSystem>()) {
@@ -177,10 +177,10 @@ void EditorLayer::OnScenePlay() {
 
     Engine::TerrainRenderer::ClearBrushPreview();
 
-    // Snapshot editorScene in memory and clone into runtimeScene
-    const std::string snapshot = Engine::SceneSerializer(m_EditorScene).SerializeToString();
+    // Snapshot editorScene directly via in-memory JSON (skips pooled procedural props & string dump/parse)
+    const nlohmann::json snapshot = Engine::SceneSerializer(m_EditorScene).SerializeToJson();
     m_RuntimeScene = std::make_shared<Engine::Scene>(m_EditorScene->GetName());
-    if (!Engine::SceneSerializer(m_RuntimeScene).DeserializeFromString(snapshot)) {
+    if (!Engine::SceneSerializer(m_RuntimeScene).DeserializeFromJson(snapshot)) {
         ENGINE_ERROR("Failed to clone scene for Play Mode!");
         m_RuntimeScene.reset();
         return;
