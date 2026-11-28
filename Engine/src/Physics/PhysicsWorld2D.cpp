@@ -39,7 +39,8 @@ PhysicsWorld2D::~PhysicsWorld2D() {
 void PhysicsWorld2D::MarkPhysicsDirty(GameObject* go) {
     AssertMainThreadAffinity("PhysicsWorld2D::MarkPhysicsDirty");
     if (!m_IsRuntimeRunning || !go || go->IsPendingDestroy()) return;
-    if (std::find(m_PendingPhysicsSync.begin(), m_PendingPhysicsSync.end(), go) == m_PendingPhysicsSync.end()) {
+    if (!go->IsPhysicsDirtyQueued()) {
+        go->SetPhysicsDirtyQueued(true);
         m_PendingPhysicsSync.push_back(go);
     }
 }
@@ -60,19 +61,20 @@ void PhysicsWorld2D::RegisterRuntimeBody(GameObject* go) {
     }
 
     auto* rb2d = go->GetComponent<Rigidbody2D>();
-    auto colliders = go->GetComponents<Collider2D>();
     auto* tilemap = go->GetComponent<Tilemap>();
 
     if (rb2d) {
         // If there was an old static body from previously standalone colliders, destroy it
         BodyHandle oldStaticBody;
-        for (auto* col : colliders) {
+        uint32_t rbColliderCount = 0;
+        go->ForEachComponent<Collider2D>([&](Collider2D* col) {
+            ++rbColliderCount;
             if (col->RuntimeBody.IsValid() && col->RuntimeBody != rb2d->RuntimeBody) {
                 if (!oldStaticBody.IsValid()) oldStaticBody = col->RuntimeBody;
                 col->RuntimeBody.Reset();
                 col->RuntimeShape.Reset();
             }
-        }
+        });
         if (oldStaticBody.IsValid()) {
             b2BodyId oldStatic = b2LoadBodyId(oldStaticBody.Value);
             if (b2Body_IsValid(oldStatic)) {
@@ -110,7 +112,7 @@ void PhysicsWorld2D::RegisterRuntimeBody(GameObject* go) {
             rb2d->m_LastAppliedLinearDamping = rb2d->LinearDamping;
             baseMassRecomputed = true;
             ENGINE_CORE_DEBUG("PhysicsWorld2D: Created Box2D body for '{}' (type={}, pos=({:.2f}, {:.2f}), colliders={})",
-                              go->GetName(), static_cast<int>(rb2d->Type), worldPos.x, worldPos.z, colliders.size());
+                              go->GetName(), static_cast<int>(rb2d->Type), worldPos.x, worldPos.z, rbColliderCount);
 
             if (rb2d->IsStasisFrozen()) {
                 b2Body_SetLinearVelocity(bodyId, b2Vec2{ 0.0f, 0.0f });
@@ -204,7 +206,7 @@ void PhysicsWorld2D::RegisterRuntimeBody(GameObject* go) {
             }
         }
 
-        for (auto* col : colliders) {
+        go->ForEachComponent<Collider2D>([&](Collider2D* col) {
             col->RuntimeBody = rb2d->RuntimeBody;
             const bool hadShape = col->RuntimeShape.IsValid();
             if (!col->IsEnabled()) {
@@ -216,13 +218,13 @@ void PhysicsWorld2D::RegisterRuntimeBody(GameObject* go) {
                     col->RuntimeShape.Reset();
                     baseMassRecomputed = true;
                 }
-                continue;
+                return;
             }
             col->CreateOrUpdateShape(rb2d->RuntimeBody, *transform, go);
             if (col->RuntimeShape.IsValid()) {
                 baseMassRecomputed = true;
             }
-        }
+        });
 
         if (baseMassRecomputed && b2Body_IsValid(bodyId)) {
             if (b2Body_GetShapeCount(bodyId) > 0) {
@@ -243,22 +245,21 @@ void PhysicsWorld2D::RegisterRuntimeBody(GameObject* go) {
     } else {
         RemovePhysicsBodyEntry(go);
 
-        if (!colliders.empty()) {
-            BodyHandle bodyHandle;
-            for (auto* col : colliders) {
-                if (col->RuntimeBody.IsValid()) {
-                    bodyHandle = col->RuntimeBody;
-                    break;
-                }
+        bool hasColliders = false;
+        BodyHandle bodyHandle;
+        bool anyEnabledCollider = false;
+        uint32_t colliderCount = 0;
+        go->ForEachComponent<Collider2D>([&](Collider2D* col) {
+            hasColliders = true;
+            ++colliderCount;
+            if (!bodyHandle.IsValid() && col->RuntimeBody.IsValid()) {
+                bodyHandle = col->RuntimeBody;
             }
-
-            bool anyEnabledCollider = false;
-            for (auto* col : colliders) {
-                if (col->IsEnabled()) {
-                    anyEnabledCollider = true;
-                    break;
-                }
+            if (col->IsEnabled()) {
+                anyEnabledCollider = true;
             }
+        });
+        if (hasColliders) {
 
             b2BodyId bodyId;
             if (bodyHandle.IsValid()) {
@@ -294,7 +295,7 @@ void PhysicsWorld2D::RegisterRuntimeBody(GameObject* go) {
                 }
                 bodyHandle = BodyHandle{ b2StoreBodyId(bodyId) };
                 ENGINE_CORE_DEBUG("PhysicsWorld2D: Created standalone static Box2D body for '{}' (pos=({:.2f}, {:.2f}), colliders={})",
-                                  go->GetName(), worldPos.x, worldPos.z, colliders.size());
+                                  go->GetName(), worldPos.x, worldPos.z, colliderCount);
             }
 
             if (b2Body_IsValid(bodyId)) {
@@ -309,7 +310,7 @@ void PhysicsWorld2D::RegisterRuntimeBody(GameObject* go) {
                 }
             }
 
-            for (auto* col : colliders) {
+            go->ForEachComponent<Collider2D>([&](Collider2D* col) {
                 col->RuntimeBody = bodyHandle;
                 if (!col->IsEnabled()) {
                     if (col->RuntimeShape.IsValid()) {
@@ -319,10 +320,10 @@ void PhysicsWorld2D::RegisterRuntimeBody(GameObject* go) {
                         }
                         col->RuntimeShape.Reset();
                     }
-                    continue;
+                    return;
                 }
                 col->CreateOrUpdateShape(bodyHandle, *transform, go);
-            }
+            });
         }
     }
 
@@ -380,7 +381,10 @@ void PhysicsWorld2D::RemovePhysicsBodyEntry(GameObject* go) {
 void PhysicsWorld2D::UnregisterRuntimeBody(GameObject* go) {
     AssertMainThreadAffinity("PhysicsWorld2D::UnregisterRuntimeBody");
     if (!m_IsRuntimeRunning || !go) return;
-    std::erase(m_PendingPhysicsSync, go);
+    if (go->IsPhysicsDirtyQueued()) {
+        go->SetPhysicsDirtyQueued(false);
+        std::erase(m_PendingPhysicsSync, go);
+    }
     RemovePhysicsBodyEntry(go);
 
     uint32_t destroyedCount = 0;
@@ -843,6 +847,9 @@ void PhysicsWorld2D::OnRuntimeStart() {
     m_PhysicsWorldId = b2StoreWorldId(worldId);
     ++m_RuntimeGeneration;
     m_IsRuntimeRunning = true;
+    for (auto* queuedGo : m_PendingPhysicsSync) {
+        if (queuedGo) queuedGo->SetPhysicsDirtyQueued(false);
+    }
     m_PendingPhysicsSync.clear();
     m_PhysicsBodies.clear();
     m_PhysicsBodyIndices.clear();
@@ -889,6 +896,9 @@ void PhysicsWorld2D::OnRuntimeStop() {
     ++m_RuntimeGeneration;
     m_IsRuntimeRunning = false;
     m_Box2DWorkerCount = 1;
+    for (auto* queuedGo : m_PendingPhysicsSync) {
+        if (queuedGo) queuedGo->SetPhysicsDirtyQueued(false);
+    }
     m_PendingPhysicsSync.clear();
     m_PhysicsBodies.clear();
     m_PhysicsBodyIndices.clear();
@@ -969,10 +979,16 @@ void PhysicsWorld2D::UpdateRuntime(float deltaTime) {
     if (m_IsRuntimeRunning) {
         if (!m_PendingPhysicsSync.empty()) {
             auto pendingSync = std::move(m_PendingPhysicsSync);
-            m_PendingPhysicsSync.clear();
+            for (auto* queuedGo : m_PendingPhysicsSync) {
+        if (queuedGo) queuedGo->SetPhysicsDirtyQueued(false);
+    }
+    m_PendingPhysicsSync.clear();
             for (auto* go : pendingSync) {
-                if (go && !go->IsPendingDestroy()) {
-                    RegisterRuntimeBody(go);
+                if (go) {
+                    go->SetPhysicsDirtyQueued(false);
+                    if (!go->IsPendingDestroy()) {
+                        RegisterRuntimeBody(go);
+                    }
                 }
             }
         }
@@ -1119,7 +1135,7 @@ void PhysicsWorld2D::EvaluateVerticalEntry(PhysicsBodyEntry& entry, float fixedD
 void PhysicsWorld2D::IntegrateVerticalElevation(float fixedDt) {
     if (m_PhysicsBodies.empty()) return;
 
-    constexpr size_t kParallelVerticalThreshold = 64;
+    constexpr size_t kParallelVerticalThreshold = 2048;
     const bool runParallel = (m_PhysicsBodies.size() >= kParallelVerticalThreshold) &&
                              JobSystem::IsInitialized() &&
                              (JobSystem::GetWorkerCount() > 0);

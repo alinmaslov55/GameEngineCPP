@@ -87,8 +87,10 @@ std::string ResolveTextureDiskPath(const std::string& resolvedPath) {
 
 std::mutex s_PendingUploadsMutex;
 std::deque<PendingTextureUpload> s_PendingUploads;
+std::atomic<uint32_t> s_PendingUploadCount{ 0 };
 static std::mutex s_DeferredGarbageMutex;
 static std::vector<std::shared_ptr<Texture>> s_DeferredTextureGarbage;
+static std::atomic<uint32_t> s_DeferredGarbageCount{ 0 };
 std::mutex s_AsyncWaitMutex;
 std::condition_variable s_AsyncLoadCV;
 std::atomic<uint32_t> s_ActiveAsyncLoads{ 0 };
@@ -98,14 +100,20 @@ static void QueueTextureGarbage(std::shared_ptr<Texture> tex) {
     if (!tex) return;
     std::lock_guard lock(s_DeferredGarbageMutex);
     s_DeferredTextureGarbage.push_back(std::move(tex));
+    s_DeferredGarbageCount.fetch_add(1, std::memory_order_release);
 }
 
 static void DrainDeferredTextureGarbage() {
+    if (s_DeferredGarbageCount.load(std::memory_order_acquire) == 0) return;
     std::vector<std::shared_ptr<Texture>> toDestroy;
     {
         std::lock_guard lock(s_DeferredGarbageMutex);
-        if (s_DeferredTextureGarbage.empty()) return;
+        if (s_DeferredTextureGarbage.empty()) {
+            s_DeferredGarbageCount.store(0, std::memory_order_release);
+            return;
+        }
         toDestroy = std::move(s_DeferredTextureGarbage);
+        s_DeferredGarbageCount.store(0, std::memory_order_release);
     }
     toDestroy.clear();
 }
@@ -514,6 +522,7 @@ std::shared_ptr<Texture> ResourceManager::LoadTextureAsync(const std::string& fi
                     upload.BPP = 4;
                     upload.IsCompressed = true;
                     s_PendingUploads.push_back(std::move(upload));
+                    s_PendingUploadCount.fetch_add(1, std::memory_order_release);
                 }
                 return;
             }
@@ -557,6 +566,7 @@ std::shared_ptr<Texture> ResourceManager::LoadTextureAsync(const std::string& fi
             upload.BPP = bpp;
             upload.IsCompressed = false;
             s_PendingUploads.push_back(std::move(upload));
+            s_PendingUploadCount.fetch_add(1, std::memory_order_release);
         }
     });
 
@@ -565,10 +575,14 @@ std::shared_ptr<Texture> ResourceManager::LoadTextureAsync(const std::string& fi
 
 size_t ResourceManager::ProcessPendingUploads(uint32_t maxUploads) {
     DrainDeferredTextureGarbage();
+    if (s_PendingUploadCount.load(std::memory_order_acquire) == 0) {
+        return 0;
+    }
     std::vector<PendingTextureUpload> batch;
     {
         std::lock_guard lock(s_PendingUploadsMutex);
         if (s_PendingUploads.empty()) {
+            s_PendingUploadCount.store(0, std::memory_order_release);
             return 0;
         }
 
@@ -585,6 +599,7 @@ size_t ResourceManager::ProcessPendingUploads(uint32_t maxUploads) {
                 s_PendingUploads.pop_front();
             }
         }
+        s_PendingUploadCount.store(static_cast<uint32_t>(s_PendingUploads.size()), std::memory_order_release);
     }
 
     ENGINE_CORE_DEBUG("ResourceManager: Uploading {} decoded async textures to GPU", batch.size());

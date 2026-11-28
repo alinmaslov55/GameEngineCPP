@@ -908,8 +908,9 @@ void SubmitStandeesInternal(
         const float defaultAlphaCutoff = data.DefaultAlphaCutoff;
         const glm::vec4* quadLocalPositions = data.QuadVertexPositions;
         const float* texSlots = data.PreassignedTexIndices.data();
+        constexpr uint32_t kParallelStandeeThreshold = 256;
 
-        JobSystem::ParallelFor(static_cast<size_t>(batchCount), [=](size_t i) {
+        auto fillStandee = [=](size_t i) {
             const auto& cmd = commands[batchStart + i];
             QuadVertex* v = &batchBase[i * 4];
             const auto* sprite = cmd.sprite;
@@ -1003,7 +1004,15 @@ void SubmitStandeesInternal(
                 v[c].WindParams   = isBillboard ? wind[c] : glm::vec3(0.0f);
                 v[c].CutoutFX     = cutoutFX;
             }
-        });
+        };
+
+        if (batchCount < kParallelStandeeThreshold) {
+            for (uint32_t i = 0; i < batchCount; ++i) {
+                fillStandee(i);
+            }
+        } else {
+            JobSystem::ParallelFor(static_cast<size_t>(batchCount), fillStandee);
+        }
 
         cmdIndex = batchEnd;
 
@@ -1098,8 +1107,9 @@ void Renderer2D::DrawParticlesParallel(
 
         const ParticleSystem::Particle* batchParticles = &particles[offset];
         const FlipbookConfig flipbookCopy = flipbook;
+        constexpr uint32_t kParallelParticleThreshold = 256;
 
-        JobSystem::ParallelFor(static_cast<size_t>(batchCount), [=](size_t i) {
+        auto fillParticle = [=](size_t i) {
             const auto& p = batchParticles[i];
             QuadVertex* v = &batchBase[i * 4];
 
@@ -1132,7 +1142,15 @@ void Renderer2D::DrawParticlesParallel(
                 v[c].WindParams   = glm::vec3(0.0f);
                 v[c].CutoutFX     = glm::vec4(0.0f, 0.0f, 0.0f, 0.08f);
             }
-        });
+        };
+
+        if (batchCount < kParallelParticleThreshold) {
+            for (uint32_t i = 0; i < batchCount; ++i) {
+                fillParticle(i);
+            }
+        } else {
+            JobSystem::ParallelFor(static_cast<size_t>(batchCount), fillParticle);
+        }
 
         offset += batchCount;
 

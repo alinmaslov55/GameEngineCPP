@@ -1268,7 +1268,6 @@ void SceneRenderer::RenderPassDebugGizmos(SceneRenderContext& ctx, Scene& scene)
 }
 
 void SceneRenderer::Render(Scene& scene, const PerspectiveCamera* overrideCamera) {
-    ResourceManager::ProcessPendingUploads();
     SceneRenderContext ctx = GatherRenderContext(scene, overrideCamera);
 
     RenderPassShadowMap(ctx);

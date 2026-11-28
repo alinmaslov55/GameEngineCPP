@@ -510,4 +510,30 @@ TEST(TerrainChunkManagerTest, UnclampedChunkSizeMetersAndFlushGeneratingSafety) 
     EXPECT_TRUE(std::isfinite(sampleNaN.LinearDamping));
 }
 
+TEST(TerrainChunkManagerTest, NonColliderFoliageSkipsPhysicsDirtyQueueAndSteadyStateStreaming) {
+    Engine::Scene scene("FoliagePhysicsSkipScene");
+    auto* mgrGo = scene.CreateGameObject("Mgr");
+    auto* mgr = mgrGo->AddComponent<Engine::TerrainChunkManager>(16.0f, 17u, 0, 1);
+
+    Engine::WorldGenConfig cfg;
+    cfg.Enabled = true;
+    cfg.SpawnSceneEntities = true;
+    mgr->ConfigureProceduralWorld(cfg);
+
+    scene.OnRuntimeStart();
+    mgr->UpdateStreaming({ 8.0f, 0.0f, 8.0f });
+    mgr->FlushPendingGenerations();
+
+    // Steady-state UpdateStreaming at the same chunk center should be a fast no-op
+    mgr->UpdateStreaming({ 8.0f, 0.0f, 8.0f });
+
+    // Any spawned non-collider foliage must not have queued itself in PhysicsWorld2D
+    for (const auto& go : scene.GetGameObjects()) {
+        if (go && go->IsPooled() && !go->HasComponent<Engine::Collider2D>()) {
+            EXPECT_FALSE(go->IsPhysicsDirtyQueued());
+        }
+    }
+    scene.OnRuntimeStop();
+}
+
 } // namespace

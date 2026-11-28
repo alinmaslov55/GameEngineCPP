@@ -656,5 +656,28 @@ TEST(Rigidbody2DTest, LinearDampingRedundantCallsDeduplicated) {
     EXPECT_NEAR(rb->GetLastAppliedLinearDamping(), -1.0f, 1e-4f);
 }
 
+TEST(PhysicsTest, MarkPhysicsDirtyDeduplicatesInO1AndResetsOnSync) {
+    Engine::Scene scene("PhysicsDirtyDedupeScene");
+    auto* go = scene.CreateGameObject("Body");
+    go->AddComponent<Engine::Rigidbody2D>();
+    go->AddComponent<Engine::CircleCollider2D>();
+
+    scene.OnRuntimeStart();
+    EXPECT_EQ(scene.GetPendingPhysicsSyncCount(), 0u);
+    EXPECT_FALSE(go->IsPhysicsDirtyQueued());
+
+    scene.MarkPhysicsDirty(go);
+    scene.MarkPhysicsDirty(go);
+    scene.MarkPhysicsDirty(go);
+    EXPECT_EQ(scene.GetPendingPhysicsSyncCount(), 1u);
+    EXPECT_TRUE(go->IsPhysicsDirtyQueued());
+
+    scene.UpdateRuntime(1.0f / 60.0f);
+    EXPECT_EQ(scene.GetPendingPhysicsSyncCount(), 0u);
+    EXPECT_FALSE(go->IsPhysicsDirtyQueued());
+
+    scene.OnRuntimeStop();
+}
+
 } // namespace
 

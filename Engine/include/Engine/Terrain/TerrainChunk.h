@@ -66,6 +66,8 @@ struct TerrainChunk {
     uint32_t DirtyMinY = 0;
     uint32_t DirtyMaxX = 0;
     uint32_t DirtyMaxY = 0;
+    uint32_t NextPropSpawnIndex = 0;
+    uint32_t NextPoiSpawnIndex = 0;
     uint64_t LastAccessFrame = 0;
 
     [[nodiscard]] bool IsGpuDirty() const noexcept { return GpuDirty0 || GpuDirty1; }

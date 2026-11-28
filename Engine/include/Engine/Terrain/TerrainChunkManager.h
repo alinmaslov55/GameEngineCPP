@@ -156,7 +156,8 @@ private:
     void SynchronizeSharedBorders(TerrainChunk& chunk) noexcept;
     void EnqueueGpuUpload(ChunkCoord coord, TerrainChunk& chunk);
     void DemoteAndEvictChunks(ChunkCoord centerChunk);
-    void SpawnChunkEntities(TerrainChunk& chunk);
+    void SpawnChunkEntities(TerrainChunk& chunk, uint32_t maxEntities = UINT32_MAX);
+    void FlushPendingEntitySpawns();
     void ReleaseChunkEntities(TerrainChunk& chunk);
     const std::shared_ptr<Prefab>& GetOrCreatePropPrefab(ProceduralPropKind kind);
     void ShutdownAsyncWorkers() noexcept;
@@ -177,6 +178,8 @@ private:
     std::array<std::shared_ptr<Prefab>, 9> m_PropPrefabs{};
     std::shared_ptr<Prefab> m_FirewallPrefab;
     std::vector<std::pair<ChunkCoord, TerrainChunk*>> m_EvictCandidatesScratch;
+    std::vector<ChunkCoord> m_MissingCoordsScratch;
+    std::deque<ChunkCoord> m_PendingEntitySpawnChunks;
 
     std::array<TerrainLayer, TerrainComponent::MaxLayers> m_Layers{};
     float m_BlendSharpness = 0.68f;
@@ -185,6 +188,7 @@ private:
     uint64_t m_FrameCounter = 0;
     uint32_t m_LastFrameUploadCount = 0;
     ChunkCoord m_LastViewerChunk{ 0, 0 };
+    bool m_StreamingInitialized = false;
 };
 
 } // namespace Engine

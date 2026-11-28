@@ -233,7 +233,9 @@ void TerrainChunkManager::DrainReadyPayloads() {
         if (dist <= activeRadius) {
             chunk.State = ChunkLoadState::ReadyForGpuUpload;
             EnqueueGpuUpload(payload.Coord, chunk);
-            SpawnChunkEntities(chunk);
+            if (!chunk.EntitiesSpawned) {
+                m_PendingEntitySpawnChunks.push_back(payload.Coord);
+            }
         } else {
             chunk.GpuSplatTexture.reset();
             chunk.GpuSplatTexture1.reset();
@@ -308,7 +310,8 @@ void TerrainChunkManager::DemoteAndEvictChunks(ChunkCoord centerChunk) {
     const int32_t activeRadius = std::max(0, ActiveRadiusChunks);
     const int32_t retentionRadius = std::max(activeRadius, CacheRetentionRadius);
 
-    std::vector<std::pair<ChunkCoord, TerrainChunk*>> evictCandidates;
+    m_EvictCandidatesScratch.clear();
+    auto& evictCandidates = m_EvictCandidatesScratch;
     for (auto& [coord, chunk] : m_Chunks) {
         if (chunk.State == ChunkLoadState::Generating) {
             continue;
@@ -403,13 +406,22 @@ void TerrainChunkManager::UpdateStreaming(const glm::vec3& viewerWorldPos) {
     CacheRetentionRadius = std::clamp(std::max(ActiveRadiusChunks, CacheRetentionRadius), ActiveRadiusChunks, 64);
 
     const ChunkCoord center = WorldToChunk(viewerWorldPos.x, viewerWorldPos.z);
-    m_LastViewerChunk = center;
 
     // 1. Commit any background jobs completed before this frame
     DrainReadyPayloads();
 
+    // Steady-state fast-exit when viewer remains in the same chunk and no background/upload/spawn work is pending
+    if (m_StreamingInitialized && center == m_LastViewerChunk &&
+        m_InFlightJobs.empty() && m_GpuUploadRing.empty() && m_PendingEntitySpawnChunks.empty()) {
+        m_LastFrameUploadCount = 0;
+        return;
+    }
+    m_LastViewerChunk = center;
+    m_StreamingInitialized = true;
+
     // 2. Request missing/cached chunks in the active window sorted closest-first
-    std::vector<ChunkCoord> missingCoords;
+    m_MissingCoordsScratch.clear();
+    auto& missingCoords = m_MissingCoordsScratch;
     const int32_t r = ActiveRadiusChunks;
     missingCoords.reserve(static_cast<size_t>(2 * r + 1) * static_cast<size_t>(2 * r + 1));
 
@@ -424,7 +436,9 @@ void TerrainChunkManager::UpdateStreaming(const glm::vec3& viewerWorldPos) {
                     existing.State = ChunkLoadState::ReadyForGpuUpload;
                     existing.MarkDirtyRect(0u, 0u, existing.SplatResolution - 1u, existing.SplatResolution - 1u, false);
                     EnqueueGpuUpload(coord, existing);
-                    SpawnChunkEntities(existing);
+                    if (!existing.EntitiesSpawned) {
+                        m_PendingEntitySpawnChunks.push_back(coord);
+                    }
                 }
             } else {
                 missingCoords.push_back(coord);
@@ -454,6 +468,25 @@ void TerrainChunkManager::UpdateStreaming(const glm::vec3& viewerWorldPos) {
 
     // 5. Frame-pace GPU texture uploads via the main-thread upload ring
     ProcessGpuUploadRing();
+
+    // 6. Time-slice chunk prop/POI entity spawning (max 32 entities per frame)
+    constexpr uint32_t kMaxEntitiesSpawnedPerFrame = 32u;
+    uint32_t remainingBudget = kMaxEntitiesSpawnedPerFrame;
+    while (!m_PendingEntitySpawnChunks.empty() && remainingBudget > 0u) {
+        const ChunkCoord spawnCoord = m_PendingEntitySpawnChunks.front();
+        auto chunkIt = m_Chunks.find(spawnCoord);
+        if (chunkIt == m_Chunks.end() || !chunkIt->second.IsResident() || chunkIt->second.EntitiesSpawned) {
+            m_PendingEntitySpawnChunks.pop_front();
+            continue;
+        }
+        const uint32_t before = static_cast<uint32_t>(chunkIt->second.SpawnedEntityUUIDs.size());
+        SpawnChunkEntities(chunkIt->second, remainingBudget);
+        const uint32_t spawnedNow = static_cast<uint32_t>(chunkIt->second.SpawnedEntityUUIDs.size()) - before;
+        remainingBudget = (spawnedNow < remainingBudget) ? (remainingBudget - spawnedNow) : 0u;
+        if (chunkIt->second.EntitiesSpawned || spawnedNow == 0u) {
+            m_PendingEntitySpawnChunks.pop_front();
+        }
+    }
 }
 
 void TerrainChunkManager::FlushPendingGenerations() {
@@ -464,6 +497,7 @@ void TerrainChunkManager::FlushPendingGenerations() {
     }
     m_InFlightJobs.clear();
     DrainReadyPayloads();
+    FlushPendingEntitySpawns();
 
     // Prevent orphaned Generating chunks if any job was aborted or dropped
     std::erase_if(m_Chunks, [](const auto& kv) {
@@ -750,7 +784,7 @@ const std::shared_ptr<Prefab>& TerrainChunkManager::GetOrCreatePropPrefab(Proced
     return m_PropPrefabs[idx];
 }
 
-void TerrainChunkManager::SpawnChunkEntities(TerrainChunk& chunk) {
+void TerrainChunkManager::SpawnChunkEntities(TerrainChunk& chunk, uint32_t maxEntities) {
     if (chunk.EntitiesSpawned || !m_WorldGenConfig.Enabled || !m_WorldGenConfig.SpawnSceneEntities) {
         return;
     }
@@ -786,7 +820,9 @@ void TerrainChunkManager::SpawnChunkEntities(TerrainChunk& chunk) {
             t->scale = spec.BaseScale * scaleMult;
             t->SnapshotPrevious();
             t->SetDirty();
-            scene->MarkPhysicsDirty(spawned);
+            if (spec.HasCollider) {
+                scene->MarkPhysicsDirty(spawned);
+            }
         }
         if (auto* sprite = spawned->GetComponent<SpriteRenderer>()) {
             sprite->SetWindPhaseOffset(windPhase);
@@ -794,20 +830,41 @@ void TerrainChunkManager::SpawnChunkEntities(TerrainChunk& chunk) {
         chunk.SpawnedEntityUUIDs.push_back(spawned->GetUUID());
     };
 
-    for (const auto& prop : chunk.Props) {
+    uint32_t spawnedNow = 0;
+    while (chunk.NextPropSpawnIndex < chunk.Props.size() && spawnedNow < maxEntities) {
+        const auto& prop = chunk.Props[chunk.NextPropSpawnIndex++];
         acquireProp(prop.Kind, prop.WorldPosition, prop.ScaleMultiplier, prop.WindPhaseOffset);
+        ++spawnedNow;
     }
-    for (const auto& poi : chunk.POIs) {
+    while (chunk.NextPoiSpawnIndex < chunk.POIs.size() && spawnedNow < maxEntities) {
+        const auto& poi = chunk.POIs[chunk.NextPoiSpawnIndex++];
         acquireProp(poi.Kind, poi.WorldPosition, 1.0f, 0.0f);
+        ++spawnedNow;
     }
-    chunk.EntitiesSpawned = true;
-    ENGINE_CORE_DEBUG("TerrainChunkManager: Spawned {} entity/entities for chunk ({}, {}) [props={}, POIs={}]",
-                      chunk.SpawnedEntityUUIDs.size(), chunk.Coord.cx, chunk.Coord.cz,
-                      chunk.Props.size(), chunk.POIs.size());
+
+    if (chunk.NextPropSpawnIndex >= chunk.Props.size() && chunk.NextPoiSpawnIndex >= chunk.POIs.size()) {
+        chunk.EntitiesSpawned = true;
+        ENGINE_CORE_DEBUG("TerrainChunkManager: Spawned {} entity/entities for chunk ({}, {}) [props={}, POIs={}]",
+                          chunk.SpawnedEntityUUIDs.size(), chunk.Coord.cx, chunk.Coord.cz,
+                          chunk.Props.size(), chunk.POIs.size());
+    }
+}
+
+void TerrainChunkManager::FlushPendingEntitySpawns() {
+    while (!m_PendingEntitySpawnChunks.empty()) {
+        const ChunkCoord coord = m_PendingEntitySpawnChunks.front();
+        m_PendingEntitySpawnChunks.pop_front();
+        auto it = m_Chunks.find(coord);
+        if (it != m_Chunks.end() && it->second.IsResident() && !it->second.EntitiesSpawned) {
+            SpawnChunkEntities(it->second, UINT32_MAX);
+        }
+    }
 }
 
 void TerrainChunkManager::ReleaseChunkEntities(TerrainChunk& chunk) {
-    if (!chunk.EntitiesSpawned) {
+    chunk.NextPropSpawnIndex = 0;
+    chunk.NextPoiSpawnIndex = 0;
+    if (!chunk.EntitiesSpawned && chunk.SpawnedEntityUUIDs.empty()) {
         return;
     }
     ENGINE_CORE_DEBUG("TerrainChunkManager: Releasing {} entity/entities for chunk ({}, {})",

@@ -414,6 +414,45 @@ public:
         }
     }
 
+    template<std::derived_from<Component> T, typename Func>
+    void ForEachComponent(Func&& fn) const {
+        using CleanT = std::remove_cv_t<T>;
+        if constexpr (std::is_same_v<CleanT, Transform>) {
+            if (m_Transform) fn(m_Transform);
+        } else if constexpr (std::is_same_v<CleanT, Component>) {
+            for (const auto& component : m_Components) {
+                if (component && !component->IsPendingRemoval()) {
+                    fn(component.get());
+                }
+            }
+        } else {
+            const uint16_t targetID = Detail::GetComponentTypeID<CleanT>();
+            if constexpr (std::is_final_v<CleanT> || Detail::IsRegisteredPolymorphicBase<CleanT>()) {
+                if (!m_ComponentMask.Intersects(ComponentMask128::FromBit(targetID))) {
+                    return;
+                }
+                for (const auto& component : m_Components) {
+                    if (!component || component->IsPendingRemoval()) continue;
+                    if (component->GetTypeID() == targetID || component->GetBaseTypeID() == targetID) {
+                        fn(static_cast<T*>(component.get()));
+                    }
+                }
+            } else {
+                for (const auto& component : m_Components) {
+                    if (!component || component->IsPendingRemoval()) continue;
+                    if (component->GetTypeID() == targetID || component->GetBaseTypeID() == targetID) {
+                        fn(static_cast<T*>(component.get()));
+                    } else if (T* casted = dynamic_cast<T*>(component.get())) {
+                        fn(casted);
+                    }
+                }
+            }
+        }
+    }
+
+    [[nodiscard]] bool IsPhysicsDirtyQueued() const noexcept { return m_PhysicsDirtyQueued; }
+    void SetPhysicsDirtyQueued(bool queued) noexcept { m_PhysicsDirtyQueued = queued; }
+
     template<std::derived_from<Component> T>
     [[nodiscard]] std::vector<T*> GetComponents() const {
         std::vector<T*> result;
@@ -728,6 +767,7 @@ private:
     uint32_t m_FixedUpdateIndex{ kInvalidRegistryIndex };
     uint32_t m_PointLightIndex{ kInvalidRegistryIndex };
     bool m_PendingFixedUpdateAdd{ false };
+    bool m_PhysicsDirtyQueued{ false };
 };
 
 } // namespace Engine
