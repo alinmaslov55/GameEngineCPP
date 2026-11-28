@@ -35,18 +35,24 @@ void TerrainChunk::SetSplatTexel8(uint32_t px, uint32_t pz, const std::array<uin
     }
 }
 
-void TerrainChunk::MarkDirtyRect(uint32_t minX, uint32_t minY, uint32_t maxX, uint32_t maxY, bool markModified) noexcept {
-    if (!GpuDirty) {
+void TerrainChunk::MarkDirtyRect(uint32_t minX, uint32_t minY, uint32_t maxX, uint32_t maxY, bool markModified, uint8_t dirtyLayerMask) noexcept {
+    if (!IsGpuDirty()) {
         DirtyMinX = minX;
         DirtyMinY = minY;
         DirtyMaxX = maxX;
         DirtyMaxY = maxY;
-        GpuDirty = true;
     } else {
         DirtyMinX = std::min(DirtyMinX, minX);
         DirtyMinY = std::min(DirtyMinY, minY);
         DirtyMaxX = std::max(DirtyMaxX, maxX);
         DirtyMaxY = std::max(DirtyMaxY, maxY);
+    }
+
+    if ((dirtyLayerMask & 0x1u) != 0u) {
+        GpuDirty0 = true;
+    }
+    if ((dirtyLayerMask & 0x2u) != 0u) {
+        GpuDirty1 = true;
     }
 
     if (markModified) {
@@ -55,33 +61,34 @@ void TerrainChunk::MarkDirtyRect(uint32_t minX, uint32_t minY, uint32_t maxX, ui
 }
 
 const std::shared_ptr<Texture>& TerrainChunk::SyncGpuSplatTexture() {
-    bool dirty0 = GpuDirty;
-    bool dirty1 = GpuDirty;
-    TerrainComponent::SyncRgbaGpuTexture(
-        GpuSplatTexture,
-        UploadScratch,
-        SplatData,
-        SplatResolution,
-        SplatResolution,
-        dirty0,
-        DirtyMinX,
-        DirtyMinY,
-        DirtyMaxX,
-        DirtyMaxY
-    );
-    TerrainComponent::SyncRgbaGpuTexture(
-        GpuSplatTexture1,
-        UploadScratch,
-        SplatData1,
-        SplatResolution,
-        SplatResolution,
-        dirty1,
-        DirtyMinX,
-        DirtyMinY,
-        DirtyMaxX,
-        DirtyMaxY
-    );
-    GpuDirty = dirty0 || dirty1;
+    if (GpuDirty0 || !GpuSplatTexture) {
+        TerrainComponent::SyncRgbaGpuTexture(
+            GpuSplatTexture,
+            UploadScratch,
+            SplatData,
+            SplatResolution,
+            SplatResolution,
+            GpuDirty0,
+            DirtyMinX,
+            DirtyMinY,
+            DirtyMaxX,
+            DirtyMaxY
+        );
+    }
+    if (GpuDirty1 || !GpuSplatTexture1) {
+        TerrainComponent::SyncRgbaGpuTexture(
+            GpuSplatTexture1,
+            UploadScratch,
+            SplatData1,
+            SplatResolution,
+            SplatResolution,
+            GpuDirty1,
+            DirtyMinX,
+            DirtyMinY,
+            DirtyMaxX,
+            DirtyMaxY
+        );
+    }
     return GpuSplatTexture;
 }
 

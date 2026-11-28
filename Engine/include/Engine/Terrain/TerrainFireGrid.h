@@ -40,6 +40,8 @@ struct ActiveFireCell {
 class TerrainFireGrid {
 public:
     static constexpr float CellSize = 0.5f;          // 0.5m grid cell footprint
+    static constexpr int32_t VisualClusterCells = 4; // 4x4 simulation cells per 2m x 2m visual cluster
+    static constexpr float VisualSuperCellSize = CellSize * static_cast<float>(VisualClusterCells);
     static constexpr float TickRateHz = 10.0f;       // 10 Hz cellular automaton tick rate
     static constexpr float TickInterval = 0.10f;     // 100 ms between ticks
     static constexpr float SpreadDelay = 0.18f;      // 0.18s delay before spreading to 8 neighbors
@@ -66,6 +68,7 @@ public:
                             ReleaseVisualCallback releaseVisual = nullptr);
 
     void IgniteAtXZ(const glm::vec2& centerXZ, float radius);
+    void NotifyFlammableAreaXZ(const glm::vec2& centerXZ, float radius);
     void ExtinguishAtXZ(const glm::vec2& centerXZ, float radius);
     void ExtinguishInBoundsXZ(const glm::vec2& minXZ, const glm::vec2& maxXZ);
     void Clear();
@@ -74,6 +77,7 @@ public:
 
     [[nodiscard]] bool IsBurningAtXZ(float worldX, float worldZ) const noexcept;
     [[nodiscard]] size_t GetActiveFireCount() const noexcept { return m_ActiveCells.size(); }
+    [[nodiscard]] size_t GetActiveVisualClusterCount() const noexcept { return m_SuperCellVisuals.size(); }
     [[nodiscard]] const std::unordered_map<FireCellCoord, ActiveFireCell, FireCellCoordHash>& GetActiveCells() const noexcept {
         return m_ActiveCells;
     }
@@ -92,10 +96,32 @@ public:
         };
     }
 
+    [[nodiscard]] static FireCellCoord SimToSuperCoord(FireCellCoord coord) noexcept {
+        auto floorDiv = [](int32_t v) noexcept -> int32_t {
+            return (v >= 0) ? (v / VisualClusterCells) : ((v - (VisualClusterCells - 1)) / VisualClusterCells);
+        };
+        return { floorDiv(coord.x), floorDiv(coord.z) };
+    }
+
+    [[nodiscard]] static glm::vec2 SuperCoordToWorldCenter(FireCellCoord superCoord) noexcept {
+        return {
+            (static_cast<float>(superCoord.x) + 0.5f) * VisualSuperCellSize,
+            (static_cast<float>(superCoord.z) + 0.5f) * VisualSuperCellSize
+        };
+    }
+
 private:
+    struct SuperCellVisual {
+        uint32_t RefCount = 0;
+        uint64_t EntityUUID = 0;
+    };
+
     void SimulateTick(float tickDt);
+    void AcquireSuperCellVisual(FireCellCoord simCoord);
+    void ReleaseSuperCellVisual(FireCellCoord simCoord);
 
     std::unordered_map<FireCellCoord, ActiveFireCell, FireCellCoordHash> m_ActiveCells;
+    std::unordered_map<FireCellCoord, SuperCellVisual, FireCellCoordHash> m_SuperCellVisuals;
     std::unordered_map<FireCellCoord, float, FireCellCoordHash> m_ScorchedCooldowns;
     float m_TickAccumulator = 0.0f;
 
@@ -106,7 +132,6 @@ private:
 
     std::vector<FireCellCoord> m_PendingIgnitionsScratch;
     std::vector<FireCellCoord> m_PendingDecaysScratch;
-    std::vector<FireCellCoord> m_ExtinguishScratch;
 };
 
 } // namespace Engine

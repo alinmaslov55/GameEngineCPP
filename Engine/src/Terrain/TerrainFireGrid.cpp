@@ -59,10 +59,8 @@ void TerrainFireGrid::IgniteAtXZ(const glm::vec2& centerXZ, float radius) {
                 cell.BurnTime = 0.0f;
                 cell.SpreadTimer = 0.0f;
                 cell.HasSpread = false;
-                if (m_SpawnVisual) {
-                    cell.VisualEntityUUID = m_SpawnVisual(center);
-                }
                 m_ActiveCells.emplace(coord, cell);
+                AcquireSuperCellVisual(coord);
                 ++ignitedCount;
             }
         }
@@ -77,39 +75,120 @@ void TerrainFireGrid::IgniteAtXZ(const glm::vec2& centerXZ, float radius) {
     }
 }
 
+void TerrainFireGrid::AcquireSuperCellVisual(FireCellCoord simCoord) {
+    if (!m_SpawnVisual) return;
+    const FireCellCoord superCoord = SimToSuperCoord(simCoord);
+    auto& entry = m_SuperCellVisuals[superCoord];
+    ++entry.RefCount;
+    if (entry.RefCount == 1u) {
+        entry.EntityUUID = m_SpawnVisual(SuperCoordToWorldCenter(superCoord));
+    }
+}
+
+void TerrainFireGrid::ReleaseSuperCellVisual(FireCellCoord simCoord) {
+    const FireCellCoord superCoord = SimToSuperCoord(simCoord);
+    auto it = m_SuperCellVisuals.find(superCoord);
+    if (it == m_SuperCellVisuals.end()) return;
+    if (it->second.RefCount > 1u) {
+        --it->second.RefCount;
+        return;
+    }
+    if (m_ReleaseVisual && it->second.EntityUUID != 0) {
+        m_ReleaseVisual(it->second.EntityUUID);
+    }
+    m_SuperCellVisuals.erase(it);
+}
+
+void TerrainFireGrid::NotifyFlammableAreaXZ(const glm::vec2& centerXZ, float radius) {
+    if (m_ActiveCells.empty() || !std::isfinite(centerXZ.x) || !std::isfinite(centerXZ.y) ||
+        !std::isfinite(radius) || radius < 0.0f) {
+        return;
+    }
+    const float checkRadius = radius + CellSize * 1.5f;
+    const float radSq = checkRadius * checkRadius;
+    const int32_t minX = static_cast<int32_t>(std::floor((centerXZ.x - checkRadius) / CellSize));
+    const int32_t maxX = static_cast<int32_t>(std::floor((centerXZ.x + checkRadius) / CellSize));
+    const int32_t minZ = static_cast<int32_t>(std::floor((centerXZ.y - checkRadius) / CellSize));
+    const int32_t maxZ = static_cast<int32_t>(std::floor((centerXZ.y + checkRadius) / CellSize));
+    const uint64_t rectArea = static_cast<uint64_t>(maxX - minX + 1) * static_cast<uint64_t>(maxZ - minZ + 1);
+
+    auto resetIfNear = [&](const FireCellCoord& coord, ActiveFireCell& cell) {
+        if (!cell.HasSpread) return;
+        const glm::vec2 center = CoordToWorldCenter(coord);
+        const glm::vec2 delta = center - centerXZ;
+        if (glm::dot(delta, delta) <= radSq) {
+            cell.HasSpread = false;
+            cell.SpreadTimer = 0.0f;
+        }
+    };
+
+    if (rectArea < m_ActiveCells.size()) {
+        for (int32_t cz = minZ; cz <= maxZ; ++cz) {
+            for (int32_t cx = minX; cx <= maxX; ++cx) {
+                const FireCellCoord coord{ cx, cz };
+                if (auto it = m_ActiveCells.find(coord); it != m_ActiveCells.end()) {
+                    resetIfNear(coord, it->second);
+                }
+            }
+        }
+    } else {
+        for (auto& [coord, cell] : m_ActiveCells) {
+            resetIfNear(coord, cell);
+        }
+    }
+}
+
 void TerrainFireGrid::ExtinguishAtXZ(const glm::vec2& centerXZ, float radius) {
-    if (!std::isfinite(centerXZ.x) || !std::isfinite(centerXZ.y) || !std::isfinite(radius) || radius <= 0.0f) {
+    if (m_ActiveCells.empty() || !std::isfinite(centerXZ.x) || !std::isfinite(centerXZ.y) ||
+        !std::isfinite(radius) || radius <= 0.0f) {
         return;
     }
     const float safeRadius = std::max(radius, 0.05f);
     const float radSq = safeRadius * safeRadius;
 
-    std::vector<FireCellCoord> toRemove;
-    toRemove.reserve(m_ActiveCells.size());
-
-    for (const auto& [coord, cell] : m_ActiveCells) {
+    auto isWithinCircle = [&](const FireCellCoord& coord) noexcept -> bool {
         const glm::vec2 cellMin{ static_cast<float>(coord.x) * CellSize, static_cast<float>(coord.z) * CellSize };
         const glm::vec2 cellMax{ cellMin.x + CellSize, cellMin.y + CellSize };
         const glm::vec2 closestPoint = glm::clamp(centerXZ, cellMin, cellMax);
         const glm::vec2 delta = closestPoint - centerXZ;
-        if (glm::dot(delta, delta) <= radSq) {
-            toRemove.push_back(coord);
-        }
-    }
+        return glm::dot(delta, delta) <= radSq;
+    };
 
-    for (const auto& coord : toRemove) {
-        auto it = m_ActiveCells.find(coord);
-        if (it != m_ActiveCells.end()) {
-            if (m_ReleaseVisual && it->second.VisualEntityUUID != 0) {
-                m_ReleaseVisual(it->second.VisualEntityUUID);
+    const int32_t minX = static_cast<int32_t>(std::floor((centerXZ.x - safeRadius) / CellSize));
+    const int32_t maxX = static_cast<int32_t>(std::floor((centerXZ.x + safeRadius) / CellSize));
+    const int32_t minZ = static_cast<int32_t>(std::floor((centerXZ.y - safeRadius) / CellSize));
+    const int32_t maxZ = static_cast<int32_t>(std::floor((centerXZ.y + safeRadius) / CellSize));
+    const uint64_t rectArea = static_cast<uint64_t>(maxX - minX + 1) * static_cast<uint64_t>(maxZ - minZ + 1);
+
+    size_t removedCount = 0;
+    if (rectArea < m_ActiveCells.size()) {
+        for (int32_t cz = minZ; cz <= maxZ; ++cz) {
+            for (int32_t cx = minX; cx <= maxX; ++cx) {
+                const FireCellCoord coord{ cx, cz };
+                if (!isWithinCircle(coord)) continue;
+                auto it = m_ActiveCells.find(coord);
+                if (it != m_ActiveCells.end()) {
+                    ReleaseSuperCellVisual(coord);
+                    m_ActiveCells.erase(it);
+                    ++removedCount;
+                }
             }
-            m_ActiveCells.erase(it);
+        }
+    } else {
+        for (auto it = m_ActiveCells.begin(); it != m_ActiveCells.end(); ) {
+            if (isWithinCircle(it->first)) {
+                ReleaseSuperCellVisual(it->first);
+                it = m_ActiveCells.erase(it);
+                ++removedCount;
+            } else {
+                ++it;
+            }
         }
     }
 
-    if (!toRemove.empty()) {
+    if (removedCount > 0) {
         ENGINE_CORE_DEBUG("TerrainFireGrid::ExtinguishAtXZ: Extinguished {} cell(s) around ({:.2f}, {:.2f}) r={:.2f} (remaining: {})",
-                          toRemove.size(), centerXZ.x, centerXZ.y, safeRadius, m_ActiveCells.size());
+                          removedCount, centerXZ.x, centerXZ.y, safeRadius, m_ActiveCells.size());
     }
 }
 
@@ -125,30 +204,45 @@ void TerrainFireGrid::ExtinguishInBoundsXZ(const glm::vec2& minXZ, const glm::ve
     const float minZ = std::min(minXZ.y, maxXZ.y);
     const float maxZ = std::max(minXZ.y, maxXZ.y);
 
-    m_ExtinguishScratch.clear();
-    auto& toRemove = m_ExtinguishScratch;
-    toRemove.reserve(m_ActiveCells.size());
+    const int32_t minCx = static_cast<int32_t>(std::floor(minX / CellSize));
+    const int32_t maxCx = static_cast<int32_t>(std::floor(maxX / CellSize));
+    const int32_t minCz = static_cast<int32_t>(std::floor(minZ / CellSize));
+    const int32_t maxCz = static_cast<int32_t>(std::floor(maxZ / CellSize));
+    const uint64_t rectArea = static_cast<uint64_t>(maxCx - minCx + 1) * static_cast<uint64_t>(maxCz - minCz + 1);
 
-    for (const auto& [coord, cell] : m_ActiveCells) {
-        const glm::vec2 center = CoordToWorldCenter(coord);
-        if (center.x >= minX && center.x < maxX && center.y >= minZ && center.y < maxZ) {
-            toRemove.push_back(coord);
-        }
-    }
-
-    for (const auto& coord : toRemove) {
-        auto it = m_ActiveCells.find(coord);
-        if (it != m_ActiveCells.end()) {
-            if (m_ReleaseVisual && it->second.VisualEntityUUID != 0) {
-                m_ReleaseVisual(it->second.VisualEntityUUID);
+    size_t removedCount = 0;
+    if (rectArea < m_ActiveCells.size()) {
+        for (int32_t cz = minCz; cz <= maxCz; ++cz) {
+            for (int32_t cx = minCx; cx <= maxCx; ++cx) {
+                const FireCellCoord coord{ cx, cz };
+                const glm::vec2 center = CoordToWorldCenter(coord);
+                if (center.x < minX || center.x >= maxX || center.y < minZ || center.y >= maxZ) {
+                    continue;
+                }
+                auto it = m_ActiveCells.find(coord);
+                if (it != m_ActiveCells.end()) {
+                    ReleaseSuperCellVisual(coord);
+                    m_ActiveCells.erase(it);
+                    ++removedCount;
+                }
             }
-            m_ActiveCells.erase(it);
+        }
+    } else {
+        for (auto it = m_ActiveCells.begin(); it != m_ActiveCells.end(); ) {
+            const glm::vec2 center = CoordToWorldCenter(it->first);
+            if (center.x >= minX && center.x < maxX && center.y >= minZ && center.y < maxZ) {
+                ReleaseSuperCellVisual(it->first);
+                it = m_ActiveCells.erase(it);
+                ++removedCount;
+            } else {
+                ++it;
+            }
         }
     }
 
-    if (!toRemove.empty()) {
+    if (removedCount > 0) {
         ENGINE_CORE_DEBUG("TerrainFireGrid::ExtinguishInBoundsXZ: Extinguished {} cell(s) in bounds [{:.2f}, {:.2f}] - [{:.2f}, {:.2f}] (remaining: {})",
-                          toRemove.size(), minX, minZ, maxX, maxZ, m_ActiveCells.size());
+                          removedCount, minX, minZ, maxX, maxZ, m_ActiveCells.size());
     }
 }
 
@@ -157,12 +251,14 @@ void TerrainFireGrid::Clear() {
         ENGINE_CORE_DEBUG("TerrainFireGrid::Clear: Clearing {} active fire cell(s)", m_ActiveCells.size());
     }
     if (m_ReleaseVisual) {
-        for (const auto& [coord, cell] : m_ActiveCells) {
-            if (cell.VisualEntityUUID != 0) {
-                m_ReleaseVisual(cell.VisualEntityUUID);
+        for (const auto& [superCoord, visual] : m_SuperCellVisuals) {
+            (void)superCoord;
+            if (visual.EntityUUID != 0) {
+                m_ReleaseVisual(visual.EntityUUID);
             }
         }
     }
+    m_SuperCellVisuals.clear();
     m_ActiveCells.clear();
     m_ScorchedCooldowns.clear();
     m_TickAccumulator = 0.0f;
@@ -234,20 +330,22 @@ void TerrainFireGrid::SimulateTick(float tickDt) {
 
     for (auto& [coord, cell] : m_ActiveCells) {
         cell.BurnTime += tickDt;
-        cell.SpreadTimer += tickDt;
 
-        if (cell.SpreadTimer >= SpreadDelay) {
-            cell.SpreadTimer -= SpreadDelay;
-            cell.HasSpread = true;
-            for (const auto& [dx, dz] : kNeighbors) {
-                const FireCellCoord nCoord{ coord.x + dx, coord.z + dz };
-                if (m_ActiveCells.contains(nCoord) || m_ScorchedCooldowns.contains(nCoord)) {
-                    continue;
-                }
-                const glm::vec2 nCenter = CoordToWorldCenter(nCoord);
-                const float flam = m_FlammabilityQuery ? m_FlammabilityQuery(nCenter.x, nCenter.y) : 0.0f;
-                if (flam >= MinFlammability) {
-                    pendingIgnitions.push_back(nCoord);
+        if (!cell.HasSpread) {
+            cell.SpreadTimer += tickDt;
+            if (cell.SpreadTimer >= SpreadDelay) {
+                cell.SpreadTimer -= SpreadDelay;
+                cell.HasSpread = true;
+                for (const auto& [dx, dz] : kNeighbors) {
+                    const FireCellCoord nCoord{ coord.x + dx, coord.z + dz };
+                    if (m_ActiveCells.contains(nCoord) || m_ScorchedCooldowns.contains(nCoord)) {
+                        continue;
+                    }
+                    const glm::vec2 nCenter = CoordToWorldCenter(nCoord);
+                    const float flam = m_FlammabilityQuery ? m_FlammabilityQuery(nCenter.x, nCenter.y) : 0.0f;
+                    if (flam >= MinFlammability) {
+                        pendingIgnitions.push_back(nCoord);
+                    }
                 }
             }
         }
@@ -271,10 +369,8 @@ void TerrainFireGrid::SimulateTick(float tickDt) {
             newCell.BurnTime = 0.0f;
             newCell.SpreadTimer = 0.0f;
             newCell.HasSpread = false;
-            if (m_SpawnVisual) {
-                newCell.VisualEntityUUID = m_SpawnVisual(CoordToWorldCenter(coord));
-            }
             m_ActiveCells.emplace(coord, newCell);
+            AcquireSuperCellVisual(coord);
         }
     }
 
@@ -286,9 +382,7 @@ void TerrainFireGrid::SimulateTick(float tickDt) {
             if (m_PaintScorched) {
                 m_PaintScorched(center, CellSize * 1.1f, 0.85f);
             }
-            if (m_ReleaseVisual && it->second.VisualEntityUUID != 0) {
-                m_ReleaseVisual(it->second.VisualEntityUUID);
-            }
+            ReleaseSuperCellVisual(coord);
             m_ScorchedCooldowns[coord] = MaxBurnDuration * 1.5f;
             m_ActiveCells.erase(it);
         }

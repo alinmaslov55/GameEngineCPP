@@ -191,8 +191,9 @@ TEST(TerrainFireGridTest, SpreadsToNewlyPouredAdjacentTar) {
     }
     ASSERT_FALSE(grid.IsBurningAtXZ(0.75f, 0.25f));
 
-    // Player now pours Tar adjacent to the burning fire
+    // Player now pours Tar adjacent to the burning fire and notifies the fire grid
     neighborHasTar = true;
+    grid.NotifyFlammableAreaXZ({ 0.75f, 0.25f }, 0.5f);
 
     // Next tick should detect newly flammable adjacent Tar and spread!
     for (int i = 0; i < 3; ++i) {
@@ -303,6 +304,93 @@ TEST(TerrainFireGridTest, CoarseTerrainDoesNotPerpetuallyReigniteAndRejectsNaN) 
         grid.Update(0.1f);
     }
     EXPECT_EQ(grid.GetActiveFireCount(), 0u);
+}
+
+TEST(TerrainFireGridTest, BurningCellQueriesNeighborsOnlyOnce) {
+    Engine::TerrainFireGrid grid;
+    int queryCount = 0;
+
+    grid.ConfigureCallbacks(
+        [&](float wx, float wz) -> float {
+            ++queryCount;
+            // Only cell {0, 0} [0..0.5] x [0..0.5] is flammable
+            return (wx >= 0.0f && wx <= 0.5f && wz >= 0.0f && wz <= 0.5f) ? 1.0f : 0.0f;
+        },
+        [](const glm::vec2&, float, float) {}
+    );
+
+    grid.IgniteAtXZ({ 0.25f, 0.25f }, 0.1f);
+    ASSERT_EQ(grid.GetActiveFireCount(), 1u);
+    const int initialQueries = queryCount;
+
+    // Step 4.4s (44 ticks of 0.1s, just under MaxBurnDuration = 4.5s)
+    for (int i = 0; i < 44; ++i) {
+        grid.Update(0.1f);
+    }
+
+    // Cell must still be burning and must have queried its 8 neighbors only once (not 24+ times)
+    EXPECT_EQ(grid.GetActiveFireCount(), 1u);
+    EXPECT_EQ(queryCount - initialQueries, 8);
+}
+
+TEST(TerrainFireGridTest, SuperCellVisualClusteringCapsEntitiesAndExtinguishesCleanly) {
+    Engine::TerrainFireGrid grid;
+    uint64_t nextUuid = 100;
+    uint32_t spawnedCount = 0;
+    uint32_t releasedCount = 0;
+    std::vector<uint64_t> activeUuids;
+
+    grid.ConfigureCallbacks(
+        [](float wx, float wz) -> float {
+            return (wx >= 0.0f && wx <= 8.0f && wz >= 0.0f && wz <= 8.0f) ? 1.0f : 0.0f;
+        },
+        [](const glm::vec2&, float, float) {},
+        [&](const glm::vec2&) -> uint64_t {
+            ++spawnedCount;
+            const uint64_t id = nextUuid++;
+            activeUuids.push_back(id);
+            return id;
+        },
+        [&](uint64_t uuid) {
+            ++releasedCount;
+            std::erase(activeUuids, uuid);
+        }
+    );
+
+    // Ignite an 8m x 8m area (16 x 16 = 256 simulation cells of 0.5m)
+    grid.IgniteAtXZ({ 4.0f, 4.0f }, 6.0f);
+    EXPECT_EQ(grid.GetActiveFireCount(), 256u);
+    // 8m x 8m clustered at 2m x 2m super-cells = 4 x 4 = 16 visual entities (16x reduction)
+    EXPECT_EQ(grid.GetActiveVisualClusterCount(), 16u);
+    EXPECT_EQ(spawnedCount, 16u);
+    EXPECT_EQ(activeUuids.size(), 16u);
+
+    // Extinguish a 2m x 2m corner, then extinguish the rest
+    grid.ExtinguishAtXZ({ 1.0f, 1.0f }, 1.5f);
+    EXPECT_LT(grid.GetActiveFireCount(), 256u);
+
+    grid.ExtinguishInBoundsXZ({ -1.0f, -1.0f }, { 9.0f, 9.0f });
+    EXPECT_EQ(grid.GetActiveFireCount(), 0u);
+    EXPECT_EQ(grid.GetActiveVisualClusterCount(), 0u);
+    EXPECT_EQ(releasedCount, spawnedCount);
+    EXPECT_TRUE(activeUuids.empty());
+}
+
+TEST(TerrainFireGridTest, TerrainChunkSeparateGpuDirtyFlags) {
+    Engine::TerrainChunk chunk;
+    chunk.MarkDirtyRect(1u, 2u, 3u, 4u, false, 0x2u);
+    EXPECT_FALSE(chunk.GpuDirty0);
+    EXPECT_TRUE(chunk.GpuDirty1);
+    EXPECT_TRUE(chunk.IsGpuDirty());
+
+    chunk.MarkDirtyRect(0u, 1u, 5u, 6u, true, 0x1u);
+    EXPECT_TRUE(chunk.GpuDirty0);
+    EXPECT_TRUE(chunk.GpuDirty1);
+    EXPECT_EQ(chunk.DirtyMinX, 0u);
+    EXPECT_EQ(chunk.DirtyMinY, 1u);
+    EXPECT_EQ(chunk.DirtyMaxX, 5u);
+    EXPECT_EQ(chunk.DirtyMaxY, 6u);
+    EXPECT_TRUE(chunk.UserModified);
 }
 
 } // namespace

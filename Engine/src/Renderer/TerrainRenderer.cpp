@@ -504,11 +504,6 @@ void TerrainRenderer::RenderChunkManager(TerrainChunkManager& chunkManager,
             continue;
         }
 
-        if (chunk.HasGpuTexture() && chunk.GpuDirty) {
-            // Sync incremental paint sub-rect immediately for already-resident textures
-            chunk.SyncGpuSplatTextures();
-        }
-
         const auto& splatTex0 = chunk.HasGpuTexture()
             ? chunk.GpuSplatTexture
             : s_TerrainData->FallbackSplatTex0;

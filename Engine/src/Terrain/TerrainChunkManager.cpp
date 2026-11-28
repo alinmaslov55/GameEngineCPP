@@ -222,7 +222,8 @@ void TerrainChunkManager::DrainReadyPayloads() {
             m_Chunks.erase(it);
             continue;
         }
-        chunk.GpuDirty = false;
+        chunk.GpuDirty0 = false;
+        chunk.GpuDirty1 = false;
         chunk.UserModified = false;
 
         SynchronizeSharedBorders(chunk);
@@ -596,7 +597,7 @@ void TerrainChunkManager::PaintWorldBrush(float worldX,
                     dMaxZ)) {
                 chunk->MarkDirtyRect(dMinX, dMinZ, dMaxX, dMaxZ, true);
                 chunk->LastAccessFrame = m_FrameCounter;
-                if (chunk->IsResident() && (!chunk->HasGpuTexture() || chunk->GpuSplatTexture1 == nullptr)) {
+                if (chunk->IsResident() && chunk->IsGpuDirty()) {
                     EnqueueGpuUpload({ cx, cz }, *chunk);
                 }
                 ++paintedChunks;
@@ -605,6 +606,9 @@ void TerrainChunkManager::PaintWorldBrush(float worldX,
     }
 
     if (paintedChunks > 0) {
+        if (layerIndex == 2u) {
+            m_FireGrid.NotifyFlammableAreaXZ({ worldX, worldZ }, radiusWorld);
+        }
         ENGINE_CORE_TRACE("TerrainChunkManager::PaintWorldBrush: layer={} at ({:.2f}, {:.2f}) r={:.2f} -> {} chunk(s) dirtied",
                           layerIndex, worldX, worldZ, radiusWorld, paintedChunks);
     }
