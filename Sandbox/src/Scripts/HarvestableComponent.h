@@ -21,6 +21,8 @@
 #include <cmath>
 #include <cstdint>
 
+namespace Sandbox {
+
 class HarvestableComponent final : public Engine::Component {
 public:
     float DefaultTreeHealth = 60.0f;
@@ -174,5 +176,7 @@ private:
     float m_DissolveTimer = 0.0f;
     glm::vec3 m_InitialScale{ 1.0f };
 };
+
+} // namespace Sandbox
 
 #endif // SANDBOX_HARVESTABLE_COMPONENT_H

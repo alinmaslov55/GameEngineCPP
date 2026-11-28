@@ -22,6 +22,8 @@
 #include <cmath>
 
 /// @brief Expanding flat-ground shockwave ring VFX (VFX-01) spawned by Rune of Shockwave.
+namespace Sandbox {
+
 class ShockwaveRingComponent final : public Engine::Component {
 public:
     float MaxRadius = 6.0f;
@@ -129,5 +131,7 @@ private:
     float m_Elapsed = 0.0f;
     float m_TickTimer = 0.0f;
 };
+
+} // namespace Sandbox
 
 #endif // SANDBOX_RUNE_EFFECTS_COMPONENTS_H

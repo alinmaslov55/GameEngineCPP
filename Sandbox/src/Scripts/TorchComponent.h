@@ -27,6 +27,8 @@
 #include <cstdint>
 #include <memory>
 
+namespace Sandbox {
+
 class TorchComponent final : public Engine::Component {
 public:
     [[nodiscard]] static TorchComponent* FindOnEntityOrChildren(Engine::GameObject* entity) noexcept {
@@ -416,5 +418,7 @@ private:
     float m_BaselineVignetteIntensity = 0.36f;
     std::vector<Engine::GameObject*> m_EnemyScratch;
 };
+
+} // namespace Sandbox
 
 #endif // SANDBOX_TORCH_COMPONENT_H

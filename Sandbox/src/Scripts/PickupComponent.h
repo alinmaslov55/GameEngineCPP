@@ -27,6 +27,8 @@
 #include <cstdint>
 #include <memory>
 
+namespace Sandbox {
+
 enum class PickupKind : uint8_t {
     WoodLog = 0,
     AshEmber = 1,
@@ -34,8 +36,6 @@ enum class PickupKind : uint8_t {
 };
 
 class PickupComponent;
-
-namespace Sandbox {
 
 struct PickupSpec {
     PickupKind Kind = PickupKind::WoodLog;
@@ -52,8 +52,6 @@ struct PickupSpec {
     bool MagnetizeToPlayer = false;
     void (*ApplyEffect)(Engine::GameObject& player, PlayerStatsComponent& stats, const PickupComponent& pickup) = nullptr;
 };
-
-} // namespace Sandbox
 
 class PickupComponent final : public Engine::Component {
 public:
@@ -305,5 +303,7 @@ private:
     float m_Age = 0.0f;
     bool m_Collected = false;
 };
+
+} // namespace Sandbox
 
 #endif // SANDBOX_PICKUP_COMPONENT_H

@@ -309,8 +309,6 @@ private:
     }
 };
 
-} // namespace Sandbox
-
 /// @brief Consolidated component for all tactical deployable structures, delegating to IDeployableBehavior.
 class DeployableStructureComponent final : public Engine::Component {
 public:
@@ -417,5 +415,7 @@ private:
     Engine::RadialWheelItem m_ConfiguredKind = Engine::RadialWheelItem::None;
     std::unique_ptr<Sandbox::IDeployableBehavior> m_Behavior;
 };
+
+} // namespace Sandbox
 
 #endif // SANDBOX_DEPLOYABLE_STRUCTURES_H

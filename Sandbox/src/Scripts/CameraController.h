@@ -10,7 +10,10 @@
 #include <algorithm>
 #include <cmath>
 
-class CameraController final : public Engine::Component {
+namespace Sandbox {
+
+/// @deprecated Superseded by Engine::CameraComponent. Retained temporarily for legacy test compatibility.
+class [[deprecated("Use Engine::CameraComponent instead")]] CameraController final : public Engine::Component {
 public:
     Engine::PerspectiveCamera* camera = nullptr;
 
@@ -52,5 +55,7 @@ public:
         camera->SetFocalPoint(smoothed);
     }
 };
+
+} // namespace Sandbox
 
 #endif // CAMERA_CONTROLLER_H

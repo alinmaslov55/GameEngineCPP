@@ -29,6 +29,8 @@
 #include <string>
 #include <unordered_map>
 
+namespace Sandbox {
+
 enum class NightPhase : uint8_t {
     Dusk = 0,          // 0:00 - 1:15 (0s .. 75s)
     DeepNight = 1,     // 1:15 - 2:45 (75s .. 165s)
@@ -527,5 +529,7 @@ private:
     std::vector<Engine::GameObject*> m_EnemyScratch;
     std::unordered_map<std::string, std::shared_ptr<Engine::Prefab>> m_Prefabs;
 };
+
+} // namespace Sandbox
 
 #endif // SANDBOX_WAVE_DIRECTOR_COMPONENT_H

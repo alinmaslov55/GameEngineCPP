@@ -33,6 +33,8 @@
 #include <string_view>
 #include <vector>
 
+namespace Sandbox {
+
 class WeaponController final : public Engine::Component {
 public:
     enum class SwingPhase : uint8_t {
@@ -277,5 +279,7 @@ private:
     glm::vec2 m_AimOverrideXZ{ 1.0f, 0.0f };
     std::vector<Engine::GameObject*> m_HitScratch;
 };
+
+} // namespace Sandbox
 
 #endif // SANDBOX_WEAPON_CONTROLLER_H

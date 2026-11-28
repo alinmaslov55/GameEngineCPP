@@ -25,6 +25,8 @@
 #include <cstdint>
 #include <unordered_map>
 
+namespace Sandbox {
+
 class KineticBowlingComponent final : public Engine::Component {
 public:
     float LaunchSpeedThreshold = 5.5f;
@@ -200,5 +202,7 @@ private:
     float m_LaunchedTimer = 0.0f;
     std::unordered_map<uint64_t, float> m_HitCooldowns;
 };
+
+} // namespace Sandbox
 
 #endif // SANDBOX_KINETIC_BOWLING_COMPONENT_H

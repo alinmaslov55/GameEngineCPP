@@ -31,6 +31,8 @@
 #include <string>
 #include <vector>
 
+namespace Sandbox {
+
 enum class EnemyAIState : int {
     Chase = 0,
     Windup = 1,
@@ -503,5 +505,7 @@ private:
     std::vector<glm::vec2> m_NeighborScratch;
     std::vector<Engine::GameObject*> m_EnemyScratch;
 };
+
+} // namespace Sandbox
 
 #endif // SANDBOX_ENEMY_AI_CONTROLLER_H

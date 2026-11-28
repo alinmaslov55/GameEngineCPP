@@ -27,6 +27,8 @@
 #include <string_view>
 #include <vector>
 
+namespace Sandbox {
+
 class PlayerController final : public Engine::Component {
 public:
     float moveSpeed = 4.2f;
@@ -392,5 +394,7 @@ private:
     glm::vec2 m_DodgeDirXZ{ 0.0f, 1.0f };
     std::vector<Engine::GameObject*> m_NearbyEnemiesScratch;
 };
+
+} // namespace Sandbox
 
 #endif // PLAYER_CONTROLLER_H

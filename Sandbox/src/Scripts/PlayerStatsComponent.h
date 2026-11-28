@@ -7,6 +7,8 @@
 #include <cmath>
 #include <cstdint>
 
+namespace Sandbox {
+
 enum class StatLayer : uint8_t {
     Permanent = 0,
     Run = 1,
@@ -120,5 +122,7 @@ public:
         }
     }
 };
+
+} // namespace Sandbox
 
 #endif // SANDBOX_PLAYER_STATS_COMPONENT_H

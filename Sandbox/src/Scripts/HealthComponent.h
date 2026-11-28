@@ -26,6 +26,8 @@
 #include <memory>
 #include <string>
 
+namespace Sandbox {
+
 class HealthComponent final : public Engine::Component {
 public:
     static constexpr float kFlashDecayDuration = 0.12f;
@@ -285,5 +287,7 @@ private:
     bool m_Dying = false;
     float m_DissolveTimer = 0.0f;
 };
+
+} // namespace Sandbox
 
 #endif // SANDBOX_HEALTH_COMPONENT_H

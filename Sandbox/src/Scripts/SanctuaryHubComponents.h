@@ -20,6 +20,8 @@
 #include <memory>
 #include <string>
 
+namespace Sandbox {
+
 enum class SanctuaryStationKind : uint8_t {
     WeaponRack = 0,
     RunePedestal = 1,
@@ -29,8 +31,6 @@ enum class SanctuaryStationKind : uint8_t {
 };
 
 class SanctuaryStationComponent;
-
-namespace Sandbox {
 
 struct NearestInteractableResult {
     SanctuaryStationComponent* Station = nullptr;
@@ -44,8 +44,6 @@ public:
                                                                const glm::vec2& playerPos,
                                                                Engine::GameObject* player = nullptr);
 };
-
-} // namespace Sandbox
 
 class SanctuaryStationComponent final : public Engine::Component {
 public:
@@ -191,8 +189,6 @@ private:
 };
 
 using TitleOverlayComponent = SanctuaryStationComponent;
-
-namespace Sandbox {
 
 inline NearestInteractableResult PlayerInteractionSensor::FindNearest(Engine::Scene& scene,
                                                                       const glm::vec2& playerPos,

@@ -30,6 +30,8 @@
 #include <unordered_map>
 #include <vector>
 
+namespace Sandbox {
+
 class StructurePlacerComponent final : public Engine::Component {
 public:
     float PlacementDistance = 2.2f;
@@ -212,5 +214,7 @@ private:
         return fallbackGo;
     }
 };
+
+} // namespace Sandbox
 
 #endif // SANDBOX_STRUCTURE_PLACER_COMPONENT_H

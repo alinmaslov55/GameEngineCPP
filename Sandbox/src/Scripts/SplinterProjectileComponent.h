@@ -21,6 +21,8 @@
 #include <cstdint>
 #include <unordered_set>
 
+namespace Sandbox {
+
 class SplinterProjectileComponent final : public Engine::Component {
 public:
     glm::vec2 DirectionXZ{ 1.0f, 0.0f };
@@ -132,5 +134,7 @@ private:
 
     std::unordered_set<uint64_t> m_HitUUIDs;
 };
+
+} // namespace Sandbox
 
 #endif // SANDBOX_SPLINTER_PROJECTILE_COMPONENT_H

@@ -57,6 +57,8 @@
 
 namespace {
 
+using namespace Sandbox;
+
 TEST(SandboxUnitTest, SanitizeFilenameHandlesInvalidCharsAndReservedNames) {
     EXPECT_EQ(Sandbox::SanitizeFilename("  My:Prop*Name?  .. "), "My_Prop_Name_");
     EXPECT_EQ(Sandbox::SanitizeFilename("a/b\\c<d>e|f\"g"), "a_b_c_d_e_f_g");
@@ -96,12 +98,19 @@ TEST(SandboxUnitTest, CameraControllerDeadzoneAndSmoothFollow) {
     Engine::PerspectiveCamera cam(32.0f, 16.0f / 9.0f, 0.1f, 250.0f);
     cam.SetFocalPoint({ 0.0f, 0.0f, 0.0f });
 
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4996)
+#endif
     auto* camCtrl = player->AddComponent<CameraController>();
     camCtrl->camera = &cam;
     camCtrl->deadzone = { 1.4f, 1.0f };
     camCtrl->smoothSpeed = 10.0f;
 
     camCtrl->Update(0.1f);
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
     const glm::vec3 focalAfter = cam.GetFocalPoint();
     EXPECT_GT(focalAfter.x, 0.0f);
     EXPECT_LT(focalAfter.z, 0.0f);

@@ -27,6 +27,8 @@
 #include <string>
 #include <vector>
 
+namespace Sandbox {
+
 class RunProgressionComponent final : public Engine::Component {
 public:
     static constexpr float kWeightCommon = 60.0f;
@@ -198,5 +200,7 @@ private:
     Sandbox::UI::BranchDraftOverlay m_DraftOverlay;
     std::vector<Engine::BranchDefinition> m_CurrentCards;
 };
+
+} // namespace Sandbox
 
 #endif // SANDBOX_RUN_PROGRESSION_COMPONENT_H

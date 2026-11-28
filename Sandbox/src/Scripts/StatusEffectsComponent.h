@@ -15,6 +15,8 @@
 #include <cmath>
 #include <functional>
 
+namespace Sandbox {
+
 class StatusEffectsComponent final : public Engine::Component {
 public:
     float InvulnTimer = 0.0f;
@@ -178,5 +180,7 @@ private:
     float m_PendingBurnDamage = 0.0f;
     float m_SpreadTimer = 0.0f;
 };
+
+} // namespace Sandbox
 
 #endif // SANDBOX_STATUS_EFFECTS_COMPONENT_H

@@ -20,6 +20,8 @@
 #include <string>
 #include <vector>
 
+namespace Sandbox {
+
 class RunSessionManager {
 public:
     static RunSessionManager& Get() noexcept {
@@ -159,5 +161,7 @@ private:
         return false;
     }
 };
+
+} // namespace Sandbox
 
 #endif // SANDBOX_RUN_SESSION_MANAGER_H

@@ -19,6 +19,8 @@
 #include <cmath>
 #include <string>
 
+namespace Sandbox {
+
 class RuneCasterComponent final : public Engine::Component {
 public:
     void Awake() override {
@@ -103,5 +105,7 @@ private:
     Engine::RuneDefinition m_EquippedRune{ "rune_ignite", "Rune of Ignition", "", 15.0f, 4.0f, 5.0f, 3.5f, "" };
     float m_CooldownTimer = 0.0f;
 };
+
+} // namespace Sandbox
 
 #endif // SANDBOX_RUNE_CASTER_COMPONENT_H

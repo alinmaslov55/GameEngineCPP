@@ -11,7 +11,7 @@ public:
     // Creates the default "Village" demo scene (Player, 10x10 Tilemap, HUD) and saves Village.scene
     static std::shared_ptr<Engine::Scene> CreateVillageScene();
 
-    // Attaches runtime gameplay scripts (PlayerController, CameraController) when entering Play Mode
+    // Attaches runtime gameplay scripts (PlayerController, Engine::CameraComponent) when entering Play Mode
     static void BindRuntimeGameplayScripts(const std::shared_ptr<Engine::Scene>& runtimeScene);
 };
 

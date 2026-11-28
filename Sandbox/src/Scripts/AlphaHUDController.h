@@ -34,6 +34,8 @@
 #include <memory>
 #include <string>
 
+namespace Sandbox {
+
 class AlphaHUDController final : public Engine::Component {
 public:
     void Awake() override {
@@ -398,5 +400,7 @@ private:
     Engine::UILabel* m_PromptLabel = nullptr;
     std::vector<Engine::GameObject*> m_BrazierScratch;
 };
+
+} // namespace Sandbox
 
 #endif // SANDBOX_ALPHA_HUD_CONTROLLER_H

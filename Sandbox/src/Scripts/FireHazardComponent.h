@@ -15,6 +15,8 @@
 #include <algorithm>
 #include <cmath>
 
+namespace Sandbox {
+
 /// @brief Applies 14 DPS fire damage and burning-body ignition to enemies crossing active TerrainFireGrid cells.
 class FireHazardComponent final : public Engine::Component {
 public:
@@ -64,5 +66,7 @@ public:
 private:
     float m_TickTimer = 0.0f;
 };
+
+} // namespace Sandbox
 
 #endif // SANDBOX_FIRE_HAZARD_COMPONENT_H

@@ -7,6 +7,8 @@ namespace Engine {
 class GameObject;
 }
 
+namespace Sandbox {
+
 struct DamageEvent {
     float Amount = 0.0f;
     Engine::GameObject* Source = nullptr;
@@ -24,5 +26,7 @@ struct StatusApplication {
     float BlindDurationSec = 0.0f;
     float StunDurationSec = 0.0f;
 };
+
+} // namespace Sandbox
 
 #endif // SANDBOX_COMBAT_TYPES_H
