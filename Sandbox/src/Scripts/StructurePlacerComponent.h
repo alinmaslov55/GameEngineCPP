@@ -24,7 +24,9 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 class StructurePlacerComponent final : public Engine::Component {
@@ -152,7 +154,19 @@ public:
         }
     }
 
+    [[nodiscard]] static size_t GetCachedPrefabCount() noexcept {
+        return GetPrefabCache().size();
+    }
+
+    static void ClearPrefabCache() noexcept {
+        GetPrefabCache().clear();
+    }
+
 private:
+    static std::unordered_map<std::string, std::shared_ptr<Engine::Prefab>>& GetPrefabCache() {
+        static std::unordered_map<std::string, std::shared_ptr<Engine::Prefab>> cache;
+        return cache;
+    }
 
     [[nodiscard]] static Engine::UIRadialWheelComponent* FindRadialWheel(Engine::Scene& scene) noexcept {
         return Sandbox::SceneContext::GetRadialWheel<Engine::UIRadialWheelComponent>(scene);
@@ -173,16 +187,24 @@ private:
         }
 
         if (!prefabRelPath.empty()) {
-            std::error_code ec;
-            std::string resolved = Engine::ResourceManager::ResolvePath(prefabRelPath);
-            if (!std::filesystem::exists(resolved, ec)) {
-                resolved = Engine::ResourceManager::ResolvePath("assets/" + prefabRelPath);
-            }
-            if (std::filesystem::exists(resolved, ec)) {
-                if (auto prefab = Engine::Prefab::LoadFromFile(resolved)) {
-                    if (auto* inst = scene.InstantiatePrefab(*prefab, worldPos)) {
-                        return inst;
+            const std::string cacheKey = (desc && desc->DropId) ? std::string(desc->DropId) : prefabRelPath;
+            auto& cache = GetPrefabCache();
+            auto it = cache.find(cacheKey);
+            if (it == cache.end()) {
+                std::error_code ec;
+                std::string resolved = Engine::ResourceManager::ResolvePath(prefabRelPath);
+                if (!std::filesystem::exists(resolved, ec)) {
+                    resolved = Engine::ResourceManager::ResolvePath("assets/" + prefabRelPath);
+                }
+                if (std::filesystem::exists(resolved, ec)) {
+                    if (auto loaded = Engine::Prefab::LoadFromFile(resolved)) {
+                        it = cache.emplace(cacheKey, std::move(loaded)).first;
                     }
+                }
+            }
+            if (it != cache.end() && it->second) {
+                if (auto* inst = scene.InstantiatePrefab(*it->second, worldPos)) {
+                    return inst;
                 }
             }
         }

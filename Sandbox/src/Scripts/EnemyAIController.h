@@ -56,7 +56,7 @@ public:
     }
 
     void Start() override {
-        if (EnemyId != m_Stats.Id) {
+        if (EnemyId != m_ConfiguredId) {
             ConfigureArchetype(EnemyId);
         }
     }
@@ -82,8 +82,12 @@ public:
 
     bool ConfigureArchetype(const std::string& enemyId) {
         EnemyId = enemyId;
-        m_Stats = ResolveEnemyDefinition(enemyId);
-        m_Archetype = &Sandbox::EnemyArchetypeRegistry::Resolve(enemyId, m_Stats.Archetype);
+        const bool sameArchetype = (!m_ConfiguredId.empty() && m_ConfiguredId == enemyId && m_Archetype != nullptr);
+        if (!sameArchetype) {
+            m_Stats = ResolveEnemyDefinition(enemyId);
+            m_Archetype = &Sandbox::EnemyArchetypeRegistry::Resolve(enemyId, m_Stats.Archetype);
+            m_ConfiguredId = enemyId;
+        }
 
         auto* go = GetGameObject();
         if (!go) {
@@ -92,17 +96,19 @@ public:
         go->SetTag(Engine::EntityTag::Enemy);
         go->SetLayer(Engine::EntityLayer::Enemy);
 
-        if (auto* rb = go->GetComponent<Engine::Rigidbody2D>()) {
-            rb->SetBaseMass(std::max(1.0f, m_Stats.Mass));
-        }
+        if (!sameArchetype) {
+            if (auto* rb = go->GetComponent<Engine::Rigidbody2D>()) {
+                rb->SetBaseMass(std::max(1.0f, m_Stats.Mass));
+            }
 
-        if (auto* sr = go->GetComponent<Engine::SpriteRenderer>()) {
-            const char* texPath = m_Stats.SpriteSheet.empty()
-                ? m_Archetype->GetTexturePath()
-                : m_Stats.SpriteSheet.c_str();
-            if (auto tex = Engine::ResourceManager::Load<Engine::Texture>(texPath)) {
-                sr->SetTexture(tex);
-                sr->SetAlphaCutoff(0.18f);
+            if (auto* sr = go->GetComponent<Engine::SpriteRenderer>()) {
+                const char* texPath = m_Stats.SpriteSheet.empty()
+                    ? m_Archetype->GetTexturePath()
+                    : m_Stats.SpriteSheet.c_str();
+                if (auto tex = Engine::ResourceManager::Load<Engine::Texture>(texPath)) {
+                    sr->SetTexture(tex);
+                    sr->SetAlphaCutoff(0.18f);
+                }
             }
         }
 
@@ -127,6 +133,7 @@ public:
     }
 
     [[nodiscard]] const Engine::EnemyDefinition& GetStats() const noexcept { return m_Stats; }
+    [[nodiscard]] const std::string& GetConfiguredId() const noexcept { return m_ConfiguredId; }
     [[nodiscard]] EnemyAIState GetCurrentState() const noexcept {
         return static_cast<EnemyAIState>(m_StateMachine.GetCurrentState());
     }
@@ -486,6 +493,7 @@ private:
     }
 
     Engine::EnemyDefinition m_Stats{ "enemy_ghoul", "Flesheater Ghoul", "Swarm", 35.0f, 3.8f, 8.0f, 25.0f, 1.2f, "" };
+    std::string m_ConfiguredId;
     const Sandbox::IEnemyArchetype* m_Archetype = nullptr;
     Engine::StateMachine<EnemyAIController*> m_StateMachine;
     bool m_StatesRegistered = false;

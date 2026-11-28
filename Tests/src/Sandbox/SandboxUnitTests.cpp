@@ -2475,4 +2475,67 @@ TEST(SandboxUnitTest, ArenaStreamingDriverSkipsHarvestableScanWhenNoChunksLoad) 
     Sandbox::SceneContext::Invalidate(scene);
 }
 
+TEST(SandboxUnitTest, StructurePlacerCachesPrefabsByDropId) {
+    StructurePlacerComponent::ClearPrefabCache();
+    const auto prevRoot = Engine::ResourceManager::GetAssetRoot();
+    Engine::ResourceManager::SetAssetRoot(std::filesystem::current_path() / "Sandbox");
+
+    Engine::Scene scene("PrefabCacheTest");
+    auto* player = scene.CreateGameObject("Player");
+    auto* stats = player->AddComponent<PlayerStatsComponent>();
+    stats->Wood = 100;
+    auto* placer = player->AddComponent<StructurePlacerComponent>();
+
+    EXPECT_TRUE(placer->TryPlaceStructure(Engine::RadialWheelItem::SplinterBarricade));
+    EXPECT_EQ(StructurePlacerComponent::GetCachedPrefabCount(), 1u);
+
+    player->GetTransform()->position = { 6.0f, 0.0f, 0.0f };
+    EXPECT_TRUE(placer->TryPlaceStructure(Engine::RadialWheelItem::SplinterBarricade));
+    EXPECT_EQ(StructurePlacerComponent::GetCachedPrefabCount(), 1u);
+
+    StructurePlacerComponent::ClearPrefabCache();
+    Engine::ResourceManager::SetAssetRoot(prevRoot);
+}
+
+TEST(SandboxUnitTest, EnemyAIControllerTracksConfiguredIdAcrossPoolReacquire) {
+    Engine::Scene scene("EnemyPoolReacquireTest");
+    auto* enemy = scene.CreateGameObject("Ghoul");
+    enemy->AddComponent<Engine::SpriteRenderer>();
+    auto* ai = enemy->AddComponent<EnemyAIController>();
+    ai->ConfigureArchetype("enemy_ghoul");
+    EXPECT_EQ(ai->GetConfiguredId(), "enemy_ghoul");
+
+    auto* sr = enemy->GetComponent<Engine::SpriteRenderer>();
+    auto sentinelTex = Engine::ResourceManager::Load<Engine::Texture>("assets/diorama/hero_lamb.png");
+    sr->SetTexture(sentinelTex);
+
+    // Same EnemyId on pool reacquire must skip texture reload, preserving sentinelTex
+    ai->OnPoolAcquire();
+    EXPECT_EQ(ai->GetConfiguredId(), "enemy_ghoul");
+    EXPECT_EQ(sr->GetTexture().get(), sentinelTex.get());
+
+    // Switching to a different archetype updates m_ConfiguredId
+    ai->ConfigureArchetype("enemy_wendigo");
+    EXPECT_EQ(ai->GetConfiguredId(), "enemy_wendigo");
+}
+
+TEST(SandboxUnitTest, AudioCueHelperCachesClipHandlesAndSupportsSpatialSfx) {
+    Sandbox::ClearAudioCueCache();
+    const auto prevRoot = Engine::ResourceManager::GetAssetRoot();
+    Engine::ResourceManager::SetAssetRoot(std::filesystem::current_path() / "Sandbox");
+
+    auto clip1 = Sandbox::GetCachedAudioClip("jump.wav");
+    if (clip1) {
+        EXPECT_EQ(Sandbox::GetCachedAudioClipCount(), 1u);
+        auto clip2 = Sandbox::GetCachedAudioClip("jump.wav");
+        EXPECT_EQ(clip1.get(), clip2.get());
+        EXPECT_EQ(Sandbox::GetCachedAudioClipCount(), 1u);
+    }
+    // Safe no-op / spatial call even in headless test mode
+    Sandbox::PlaySpatialSfx("jump.wav", { 2.0f, 0.0f, 3.0f }, 0.8f, 3.0f, 20.0f);
+
+    Sandbox::ClearAudioCueCache();
+    Engine::ResourceManager::SetAssetRoot(prevRoot);
+}
+
 } // namespace
