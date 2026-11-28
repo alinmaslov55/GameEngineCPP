@@ -190,6 +190,11 @@ public:
     void RegisterPointLightEntity(GameObject* go);
     void UnregisterPointLightEntity(GameObject* go) noexcept;
 
+    // Dense component phase registries (Start / Update / LateUpdate)
+    void SyncComponentPhases(Component* comp) noexcept;
+    void UnregisterComponentPhases(Component* comp) noexcept;
+    void FlushPendingComponentStarts();
+
     // Facade: Camera & Viewport (delegates to SceneRenderer)
     [[nodiscard]] PerspectiveCamera& GetCamera() noexcept;
     [[nodiscard]] const PerspectiveCamera& GetCamera() const noexcept;
@@ -273,6 +278,23 @@ private:
     std::array<std::vector<GameObject*>, kEntityTagCount> m_TagBuckets;
     mutable CameraComponent* m_ActiveCameraCache{ nullptr };
     mutable bool m_CameraCacheDirty{ true };
+
+    // Dense active component phase lists (only active/enabled components overriding each phase)
+    struct ComponentPhaseIndices {
+        uint32_t StartIndex{ Component::kInvalidPhaseIndex };
+        uint32_t UpdateIndex{ Component::kInvalidPhaseIndex };
+        uint32_t LateUpdateIndex{ Component::kInvalidPhaseIndex };
+    };
+    std::unordered_map<Component*, ComponentPhaseIndices> m_ComponentPhaseIndices;
+    std::vector<Component*> m_PendingStartComponents;
+    std::vector<Component*> m_UpdateComponents;
+    std::vector<Component*> m_LateUpdateComponents;
+    bool m_IteratingStartPhase{ false };
+    bool m_IteratingUpdatePhase{ false };
+    bool m_IteratingLateUpdatePhase{ false };
+    bool m_StartPhaseHasHoles{ false };
+    bool m_UpdatePhaseHasHoles{ false };
+    bool m_LateUpdatePhaseHasHoles{ false };
 };
 
 } // namespace Engine

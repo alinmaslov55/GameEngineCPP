@@ -112,6 +112,16 @@ Scene::~Scene() {
         m_FixedUpdateEntities.clear();
         m_PendingFixedUpdateAdditions.clear();
         m_PointLightEntities.clear();
+        m_PendingStartComponents.clear();
+        m_UpdateComponents.clear();
+        m_LateUpdateComponents.clear();
+        m_ComponentPhaseIndices.clear();
+        m_IteratingStartPhase = false;
+        m_IteratingUpdatePhase = false;
+        m_IteratingLateUpdatePhase = false;
+        m_StartPhaseHasHoles = false;
+        m_UpdatePhaseHasHoles = false;
+        m_LateUpdatePhaseHasHoles = false;
         for (auto& bucket : m_TagBuckets) {
             bucket.clear();
         }
@@ -230,6 +240,7 @@ void Scene::DestroyGameObject(GameObject* gameObject) {
     ENGINE_CORE_DEBUG("Scene '{}': Destroying GameObject '{}' (UUID: {})", m_Name, gameObject->GetName(), gameObject->GetUUID());
     const bool wasPendingSpawn = (gameObject->m_LifecycleState == EntityLifecycle::PendingSpawn);
     gameObject->m_LifecycleState = EntityLifecycle::PendingDestroy;
+    gameObject->MarkPendingDestroyHierarchyState();
     if (!wasPendingSpawn) {
         m_PendingDestroyQueue.push_back(gameObject);
     }
@@ -729,16 +740,64 @@ void Scene::Update(float deltaTime) {
 
     {
         ScopedIterationGuard guard(*this);
-        for (size_t i = 0; i < m_GameObjects.size(); ++i) {
-            auto& gameObject = m_GameObjects[i];
-            if (gameObject->IsActiveInHierarchy()) {
-                gameObject->Update(deltaTime);
+        FlushPendingComponentStarts();
+
+        if (!m_UpdateComponents.empty()) {
+            m_IteratingUpdatePhase = true;
+            for (size_t i = 0; i < m_UpdateComponents.size(); ++i) {
+                Component* comp = m_UpdateComponents[i];
+                if (!comp || !comp->IsEnabled() || comp->IsPendingRemoval()) continue;
+                GameObject* go = comp->GetGameObject();
+                if (!go || !go->IsActiveInHierarchy()) continue;
+                if (!comp->HasStarted()) {
+                    comp->SetStarted(true);
+                    if (comp->HasOverriddenStart()) {
+                        comp->Start();
+                        SyncComponentPhases(comp);
+                    }
+                }
+                if (go->IsActiveInHierarchy() && comp->IsEnabled() && !comp->IsPendingRemoval()) {
+                    comp->Update(deltaTime);
+                }
+            }
+            m_IteratingUpdatePhase = false;
+            if (m_UpdatePhaseHasHoles) {
+                size_t write = 0;
+                for (size_t i = 0; i < m_UpdateComponents.size(); ++i) {
+                    if (Component* c = m_UpdateComponents[i]) {
+                        if (auto it = m_ComponentPhaseIndices.find(c); it != m_ComponentPhaseIndices.end()) {
+                            it->second.UpdateIndex = static_cast<uint32_t>(write);
+                        }
+                        m_UpdateComponents[write++] = c;
+                    }
+                }
+                m_UpdateComponents.resize(write);
+                m_UpdatePhaseHasHoles = false;
             }
         }
-        for (size_t i = 0; i < m_GameObjects.size(); ++i) {
-            auto& gameObject = m_GameObjects[i];
-            if (gameObject->IsActiveInHierarchy()) {
-                gameObject->LateUpdate(deltaTime);
+
+        if (!m_LateUpdateComponents.empty()) {
+            m_IteratingLateUpdatePhase = true;
+            for (size_t i = 0; i < m_LateUpdateComponents.size(); ++i) {
+                Component* comp = m_LateUpdateComponents[i];
+                if (!comp || !comp->IsEnabled() || comp->IsPendingRemoval()) continue;
+                GameObject* go = comp->GetGameObject();
+                if (!go || !go->IsActiveInHierarchy()) continue;
+                comp->LateUpdate(deltaTime);
+            }
+            m_IteratingLateUpdatePhase = false;
+            if (m_LateUpdatePhaseHasHoles) {
+                size_t write = 0;
+                for (size_t i = 0; i < m_LateUpdateComponents.size(); ++i) {
+                    if (Component* c = m_LateUpdateComponents[i]) {
+                        if (auto it = m_ComponentPhaseIndices.find(c); it != m_ComponentPhaseIndices.end()) {
+                            it->second.LateUpdateIndex = static_cast<uint32_t>(write);
+                        }
+                        m_LateUpdateComponents[write++] = c;
+                    }
+                }
+                m_LateUpdateComponents.resize(write);
+                m_LateUpdatePhaseHasHoles = false;
             }
         }
     }
@@ -941,6 +1000,157 @@ void Scene::UnregisterFixedUpdateEntity(GameObject* go) {
         m_FixedUpdateEntities.pop_back();
     }
     go->m_FixedUpdateIndex = GameObject::kInvalidRegistryIndex;
+}
+
+namespace {
+void RegisterPhaseEntry(std::vector<Component*>& list, uint32_t& indexField, Component* comp) noexcept {
+    if (indexField == Component::kInvalidPhaseIndex) {
+        indexField = static_cast<uint32_t>(list.size());
+        list.push_back(comp);
+    }
+}
+
+template <typename IndexMap, typename IndexMember>
+void RemoveFromPhaseList(std::vector<Component*>& list, IndexMap& indexMap, IndexMember indexMember,
+                         Component* comp, uint32_t& indexField, bool isIterating, bool& hasHoles) noexcept {
+    const uint32_t idx = indexField;
+    if (idx != Component::kInvalidPhaseIndex && idx < list.size() && list[idx] == comp) {
+        if (isIterating) {
+            list[idx] = nullptr;
+            hasHoles = true;
+        } else {
+            Component* back = list.back();
+            list[idx] = back;
+            if (back && back != comp) {
+                if (auto it = indexMap.find(back); it != indexMap.end()) {
+                    it->second.*indexMember = idx;
+                }
+            }
+            list.pop_back();
+        }
+    }
+    indexField = Component::kInvalidPhaseIndex;
+}
+} // namespace
+
+void Scene::SyncComponentPhases(Component* comp) noexcept {
+    if (!comp) return;
+    if (!comp->HasOverriddenStart() && !comp->HasOverriddenUpdate() && !comp->HasOverriddenLateUpdate()) {
+        return;
+    }
+
+    GameObject* go = comp->GetGameObject();
+    const bool active = go && go->GetScene() == this && !go->IsPendingDestroy() &&
+                        go->IsActiveInHierarchy() && comp->IsEnabled() && !comp->IsPendingRemoval();
+    const bool wantStart = active && comp->HasOverriddenStart() && !comp->HasStarted();
+    const bool wantUpdate = active && comp->HasOverriddenUpdate();
+    const bool wantLate = active && comp->HasOverriddenLateUpdate();
+
+    auto it = m_ComponentPhaseIndices.find(comp);
+    if (!wantStart && !wantUpdate && !wantLate) {
+        if (it == m_ComponentPhaseIndices.end()) return;
+        auto& slots = it->second;
+        if (slots.StartIndex != Component::kInvalidPhaseIndex) {
+            RemoveFromPhaseList(m_PendingStartComponents, m_ComponentPhaseIndices, &ComponentPhaseIndices::StartIndex,
+                                comp, slots.StartIndex, m_IteratingStartPhase, m_StartPhaseHasHoles);
+        }
+        if (slots.UpdateIndex != Component::kInvalidPhaseIndex) {
+            RemoveFromPhaseList(m_UpdateComponents, m_ComponentPhaseIndices, &ComponentPhaseIndices::UpdateIndex,
+                                comp, slots.UpdateIndex, m_IteratingUpdatePhase, m_UpdatePhaseHasHoles);
+        }
+        if (slots.LateUpdateIndex != Component::kInvalidPhaseIndex) {
+            RemoveFromPhaseList(m_LateUpdateComponents, m_ComponentPhaseIndices, &ComponentPhaseIndices::LateUpdateIndex,
+                                comp, slots.LateUpdateIndex, m_IteratingLateUpdatePhase, m_LateUpdatePhaseHasHoles);
+        }
+        m_ComponentPhaseIndices.erase(it);
+        return;
+    }
+
+    if (it == m_ComponentPhaseIndices.end()) {
+        it = m_ComponentPhaseIndices.emplace(comp, ComponentPhaseIndices{}).first;
+    }
+    auto& slots = it->second;
+
+    if (wantStart) {
+        RegisterPhaseEntry(m_PendingStartComponents, slots.StartIndex, comp);
+    } else if (slots.StartIndex != Component::kInvalidPhaseIndex) {
+        RemoveFromPhaseList(m_PendingStartComponents, m_ComponentPhaseIndices, &ComponentPhaseIndices::StartIndex,
+                            comp, slots.StartIndex, m_IteratingStartPhase, m_StartPhaseHasHoles);
+    }
+
+    if (wantUpdate) {
+        RegisterPhaseEntry(m_UpdateComponents, slots.UpdateIndex, comp);
+    } else if (slots.UpdateIndex != Component::kInvalidPhaseIndex) {
+        RemoveFromPhaseList(m_UpdateComponents, m_ComponentPhaseIndices, &ComponentPhaseIndices::UpdateIndex,
+                            comp, slots.UpdateIndex, m_IteratingUpdatePhase, m_UpdatePhaseHasHoles);
+    }
+
+    if (wantLate) {
+        RegisterPhaseEntry(m_LateUpdateComponents, slots.LateUpdateIndex, comp);
+    } else if (slots.LateUpdateIndex != Component::kInvalidPhaseIndex) {
+        RemoveFromPhaseList(m_LateUpdateComponents, m_ComponentPhaseIndices, &ComponentPhaseIndices::LateUpdateIndex,
+                            comp, slots.LateUpdateIndex, m_IteratingLateUpdatePhase, m_LateUpdatePhaseHasHoles);
+    }
+}
+
+void Scene::UnregisterComponentPhases(Component* comp) noexcept {
+    if (!comp) return;
+    if (!comp->HasOverriddenStart() && !comp->HasOverriddenUpdate() && !comp->HasOverriddenLateUpdate()) {
+        return;
+    }
+    auto it = m_ComponentPhaseIndices.find(comp);
+    if (it == m_ComponentPhaseIndices.end()) return;
+    auto& slots = it->second;
+    if (slots.StartIndex != Component::kInvalidPhaseIndex) {
+        RemoveFromPhaseList(m_PendingStartComponents, m_ComponentPhaseIndices, &ComponentPhaseIndices::StartIndex,
+                            comp, slots.StartIndex, m_IteratingStartPhase, m_StartPhaseHasHoles);
+    }
+    if (slots.UpdateIndex != Component::kInvalidPhaseIndex) {
+        RemoveFromPhaseList(m_UpdateComponents, m_ComponentPhaseIndices, &ComponentPhaseIndices::UpdateIndex,
+                            comp, slots.UpdateIndex, m_IteratingUpdatePhase, m_UpdatePhaseHasHoles);
+    }
+    if (slots.LateUpdateIndex != Component::kInvalidPhaseIndex) {
+        RemoveFromPhaseList(m_LateUpdateComponents, m_ComponentPhaseIndices, &ComponentPhaseIndices::LateUpdateIndex,
+                            comp, slots.LateUpdateIndex, m_IteratingLateUpdatePhase, m_LateUpdatePhaseHasHoles);
+    }
+    m_ComponentPhaseIndices.erase(it);
+}
+
+void Scene::FlushPendingComponentStarts() {
+    if (m_PendingStartComponents.empty()) return;
+    m_IteratingStartPhase = true;
+    for (size_t i = 0; i < m_PendingStartComponents.size(); ++i) {
+        Component* comp = m_PendingStartComponents[i];
+        if (!comp) continue;
+        m_PendingStartComponents[i] = nullptr;
+        m_StartPhaseHasHoles = true;
+        if (auto it = m_ComponentPhaseIndices.find(comp); it != m_ComponentPhaseIndices.end()) {
+            it->second.StartIndex = Component::kInvalidPhaseIndex;
+            if (it->second.UpdateIndex == Component::kInvalidPhaseIndex &&
+                it->second.LateUpdateIndex == Component::kInvalidPhaseIndex) {
+                m_ComponentPhaseIndices.erase(it);
+            }
+        }
+        if (!comp->IsEnabled() || comp->IsPendingRemoval() || comp->HasStarted()) continue;
+        GameObject* go = comp->GetGameObject();
+        if (!go || !go->IsActiveInHierarchy()) continue;
+        comp->SetStarted(true);
+        comp->Start();
+    }
+    m_IteratingStartPhase = false;
+    if (m_StartPhaseHasHoles) {
+        size_t write = 0;
+        for (size_t i = 0; i < m_PendingStartComponents.size(); ++i) {
+            if (Component* c = m_PendingStartComponents[i]) {
+                if (auto it = m_ComponentPhaseIndices.find(c); it != m_ComponentPhaseIndices.end()) {
+                    it->second.StartIndex = static_cast<uint32_t>(write);
+                }
+                m_PendingStartComponents[write++] = c;
+            }
+        }
+        m_PendingStartComponents.resize(write);
+        m_StartPhaseHasHoles = false;
+    }
 }
 
 void Scene::RegisterPointLightEntity(GameObject* go) {

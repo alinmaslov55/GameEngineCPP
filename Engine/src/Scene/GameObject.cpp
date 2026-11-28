@@ -13,9 +13,6 @@
 namespace Engine {
 
 bool GameObject::HasDynamicRigidbody() const noexcept {
-    if (!HasComponent<Rigidbody2D>()) {
-        return false;
-    }
     const auto* rb = GetComponent<Rigidbody2D>();
     return rb && rb->Type == Rigidbody2D::BodyType::Dynamic;
 }
@@ -88,21 +85,19 @@ void GameObject::NotifyPhysicsComponentRemoved(bool removedIsTilemap, bool remov
 }
 
 void GameObject::FlushPendingComponentRemovals() {
-    if (m_ComponentIterationDepth > 0) return;
+    if (m_ComponentIterationDepth > 0 || m_PendingRemovalCount == 0) return;
 
     size_t totalRemoved = 0;
-    while (true) {
+    while (m_PendingRemovalCount > 0) {
         std::vector<std::unique_ptr<Component>> batchToDestroy;
-        for (auto it = m_Components.begin(); it != m_Components.end(); ) {
-            if (*it && (*it)->IsPendingRemoval()) {
-                batchToDestroy.push_back(std::move(*it));
-                it = m_Components.erase(it);
-            } else if (!*it) {
-                it = m_Components.erase(it);
-            } else {
-                ++it;
+        batchToDestroy.reserve(m_PendingRemovalCount);
+        for (auto& ptr : m_Components) {
+            if (ptr && ptr->IsPendingRemoval()) {
+                batchToDestroy.push_back(std::move(ptr));
             }
         }
+        std::erase_if(m_Components, [](const std::unique_ptr<Component>& p) noexcept { return !p; });
+        m_PendingRemovalCount = 0;
 
         if (batchToDestroy.empty()) {
             break;
@@ -218,10 +213,49 @@ void GameObject::SyncSceneHierarchyCaches() noexcept {
     }
 }
 
+void GameObject::SyncComponentPhaseRegistration(Component* comp) noexcept {
+    if (m_Scene && comp) {
+        m_Scene->SyncComponentPhases(comp);
+    }
+}
+
+void GameObject::SyncAllComponentPhaseRegistrations() noexcept {
+    if (!m_Scene) {
+        return;
+    }
+    for (const auto& comp : m_Components) {
+        if (comp) {
+            m_Scene->SyncComponentPhases(comp.get());
+        }
+    }
+}
+
+void GameObject::UnregisterComponentPhases(Component* comp) noexcept {
+    if (m_Scene && comp) {
+        m_Scene->UnregisterComponentPhases(comp);
+    }
+}
+
+void GameObject::MarkPendingDestroyHierarchyState() noexcept {
+    m_ActiveInHierarchy = false;
+    if (m_Scene) {
+        for (const auto& comp : m_Components) {
+            if (comp) {
+                m_Scene->UnregisterComponentPhases(comp.get());
+            }
+        }
+    }
+}
+
 void GameObject::SetScene(Scene* scene) noexcept {
     if (m_Scene == scene) return;
     const bool hasPointLight = (m_ComponentMask & Detail::GetComponentTypeMask<PointLightComponent>()) != 0;
     if (m_Scene) {
+        for (const auto& comp : m_Components) {
+            if (comp) {
+                m_Scene->UnregisterComponentPhases(comp.get());
+            }
+        }
         m_Scene->RemoveFromTagBucket(this);
         if (HasFixedUpdate()) {
             m_Scene->UnregisterFixedUpdateEntity(this);
@@ -239,6 +273,7 @@ void GameObject::SetScene(Scene* scene) noexcept {
         if (hasPointLight) {
             m_Scene->RegisterPointLightEntity(this);
         }
+        SyncAllComponentPhaseRegistrations();
     }
 }
 

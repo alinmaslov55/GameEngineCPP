@@ -619,5 +619,129 @@ TEST(GameObjectTest, RemoveActiveComponentPreservesLifetimeOrderAndFixedUpdateCo
     scene.OnRuntimeStop();
 }
 
+TEST(GameObjectTest, ActiveInHierarchyCacheAcrossThreeLevelReparentingAndToggles) {
+    Engine::Scene scene("Perf03HierarchyCacheScene");
+    auto* root = scene.CreateGameObject("Root");
+    auto* mid = scene.CreateGameObject("Mid");
+    auto* leaf = scene.CreateGameObject("Leaf");
+    auto* inactiveParent = scene.CreateGameObject("InactiveParent");
+    inactiveParent->SetActive(false);
+
+    mid->GetTransform()->SetParent(root->GetTransform(), false);
+    leaf->GetTransform()->SetParent(mid->GetTransform(), false);
+
+    EXPECT_TRUE(root->IsActiveInHierarchy());
+    EXPECT_TRUE(mid->IsActiveInHierarchy());
+    EXPECT_TRUE(leaf->IsActiveInHierarchy());
+
+    root->SetActive(false);
+    EXPECT_FALSE(root->IsActiveInHierarchy());
+    EXPECT_FALSE(mid->IsActiveInHierarchy());
+    EXPECT_FALSE(leaf->IsActiveInHierarchy());
+
+    root->SetActive(true);
+    EXPECT_TRUE(root->IsActiveInHierarchy());
+    EXPECT_TRUE(mid->IsActiveInHierarchy());
+    EXPECT_TRUE(leaf->IsActiveInHierarchy());
+
+    // Reparent mid under inactiveParent -> mid & leaf become inactive in hierarchy
+    mid->GetTransform()->SetParent(inactiveParent->GetTransform(), false);
+    EXPECT_FALSE(mid->IsActiveInHierarchy());
+    EXPECT_FALSE(leaf->IsActiveInHierarchy());
+
+    // Reparent mid back to root -> active again
+    mid->GetTransform()->SetParent(root->GetTransform(), false);
+    EXPECT_TRUE(mid->IsActiveInHierarchy());
+    EXPECT_TRUE(leaf->IsActiveInHierarchy());
+
+    // Destroy root inside iteration guard -> all descendants become inactive in hierarchy immediately while PendingDestroy
+    {
+        Engine::Scene::ScopedIterationGuard guard(scene);
+        scene.DestroyGameObject(root);
+        EXPECT_FALSE(root->IsActiveInHierarchy());
+        EXPECT_FALSE(mid->IsActiveInHierarchy());
+        EXPECT_FALSE(leaf->IsActiveInHierarchy());
+    }
+}
+
+TEST(GameObjectTest, DensePhaseListsSkipNonOverridingComponentsAndRespectToggles) {
+    struct NoOpComponent final : public Engine::Component {};
+
+    struct StartAndUpdateComp final : public Engine::Component {
+        int starts = 0;
+        int updates = 0;
+        void Start() override { ++starts; }
+        void Update(float) override { ++updates; }
+    };
+
+    struct LateOnlyComp final : public Engine::Component {
+        int lates = 0;
+        void LateUpdate(float) override { ++lates; }
+    };
+
+    Engine::Scene scene("Perf03DensePhasesScene");
+    auto* staticGo = scene.CreateGameObject("StaticProp");
+    auto* noop = staticGo->AddComponent<NoOpComponent>();
+    EXPECT_FALSE(noop->HasOverriddenStart());
+    EXPECT_FALSE(noop->HasOverriddenUpdate());
+    EXPECT_FALSE(noop->HasOverriddenFixedUpdate());
+    EXPECT_FALSE(noop->HasOverriddenLateUpdate());
+
+    auto* activeGo = scene.CreateGameObject("ActiveEntity");
+    auto* su = activeGo->AddComponent<StartAndUpdateComp>();
+    auto* lo = activeGo->AddComponent<LateOnlyComp>();
+    EXPECT_TRUE(su->HasOverriddenStart());
+    EXPECT_TRUE(su->HasOverriddenUpdate());
+    EXPECT_FALSE(su->HasOverriddenLateUpdate());
+    EXPECT_TRUE(lo->HasOverriddenLateUpdate());
+    EXPECT_FALSE(lo->HasOverriddenUpdate());
+
+    scene.Update(0.016f);
+    EXPECT_EQ(su->starts, 1);
+    EXPECT_EQ(su->updates, 1);
+    EXPECT_EQ(lo->lates, 1);
+
+    su->SetEnabled(false);
+    scene.Update(0.016f);
+    EXPECT_EQ(su->starts, 1);
+    EXPECT_EQ(su->updates, 1);
+    EXPECT_EQ(lo->lates, 2);
+
+    activeGo->SetActive(false);
+    scene.Update(0.016f);
+    EXPECT_EQ(lo->lates, 2);
+
+    activeGo->SetActive(true);
+    su->SetEnabled(true);
+    scene.Update(0.016f);
+    EXPECT_EQ(su->starts, 1);
+    EXPECT_EQ(su->updates, 2);
+    EXPECT_EQ(lo->lates, 3);
+}
+
+TEST(GameObjectTest, HasComponentMaskShortCircuitAndDeferredRemovalFlush) {
+    struct TaggedMarker final : public Engine::Component {
+        int* destroyCount = nullptr;
+        void OnDestroy() override {
+            if (destroyCount) ++(*destroyCount);
+        }
+    };
+
+    Engine::GameObject go("MaskTest");
+    int destroys = 0;
+    auto* marker = go.AddComponent<TaggedMarker>();
+    marker->destroyCount = &destroys;
+    EXPECT_TRUE(go.HasComponent<TaggedMarker>());
+
+    {
+        Engine::GameObject::ScopedComponentIterationGuard guard(go);
+        EXPECT_TRUE(go.RemoveComponent<TaggedMarker>());
+        EXPECT_FALSE(go.HasComponent<TaggedMarker>());
+        EXPECT_EQ(destroys, 0);
+    }
+    EXPECT_EQ(destroys, 1);
+    EXPECT_FALSE(go.HasComponent<TaggedMarker>());
+}
+
 } // namespace
 

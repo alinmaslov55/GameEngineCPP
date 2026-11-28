@@ -75,8 +75,23 @@ template<typename CleanT, typename BaseT>
 }
 
 template<typename T>
+concept HasOverriddenStart = requires {
+    requires !std::is_same_v<decltype(&T::Start), void(Component::*)()>;
+};
+
+template<typename T>
+concept HasOverriddenUpdate = requires {
+    requires !std::is_same_v<decltype(&T::Update), void(Component::*)(float)>;
+};
+
+template<typename T>
 concept HasOverriddenFixedUpdate = requires {
     requires !std::is_same_v<decltype(&T::FixedUpdate), void(Component::*)(float)>;
+};
+
+template<typename T>
+concept HasOverriddenLateUpdate = requires {
+    requires !std::is_same_v<decltype(&T::LateUpdate), void(Component::*)(float)>;
 };
 
 } // namespace Engine::Detail

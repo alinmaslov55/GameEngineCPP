@@ -91,6 +91,12 @@ Transform::~Transform() {
         if (child) {
             child->m_Parent = nullptr;
             child->SetDirty();
+            if (auto* childGo = child->GetGameObject()) {
+                if (!childGo->IsPendingDestroy() &&
+                    childGo->ComputeActiveInHierarchy() != childGo->IsActiveInHierarchy()) {
+                    childGo->NotifyHierarchyActiveChanged();
+                }
+            }
         }
     }
     m_Children.clear();
@@ -167,7 +173,7 @@ bool Transform::SetParent(Transform* newParent, bool keepWorldTransform) {
     SetDirty();
     NotifySpatialTransformChanged();
 
-    const bool isActiveInHier = GetGameObject() ? GetGameObject()->IsActiveInHierarchy() : false;
+    const bool isActiveInHier = GetGameObject() ? GetGameObject()->ComputeActiveInHierarchy() : false;
     if (wasActiveInHier != isActiveInHier) {
         if (auto* go = GetGameObject()) {
             go->NotifyHierarchyActiveChanged();

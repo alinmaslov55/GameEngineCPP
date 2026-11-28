@@ -81,7 +81,14 @@ public:
 
     template<std::derived_from<Component> T>
     [[nodiscard]] bool HasComponent() const noexcept {
-        return GetComponent<T>() != nullptr;
+        using CleanT = std::remove_cv_t<T>;
+        if constexpr (std::is_same_v<CleanT, Transform>) {
+            return m_Transform != nullptr;
+        } else if constexpr (std::is_final_v<CleanT> || Detail::IsRegisteredPolymorphicBase<CleanT>()) {
+            return m_ComponentMask.Intersects(Detail::GetComponentTypeMask<CleanT>());
+        } else {
+            return GetComponent<T>() != nullptr;
+        }
     }
 
     template<std::derived_from<Component> T, typename... Args>
@@ -127,12 +134,21 @@ public:
             NotifyPhysicsComponentAdded();
         }
 
+        if constexpr (Detail::HasOverriddenStart<CleanT>) {
+            rawPtr->m_Flags |= Component::kFlagOverriddenStart;
+        }
+        if constexpr (Detail::HasOverriddenUpdate<CleanT>) {
+            rawPtr->m_Flags |= Component::kFlagOverriddenUpdate;
+        }
         if constexpr (Detail::HasOverriddenFixedUpdate<CleanT>) {
-            rawPtr->m_HasOverriddenFixedUpdate = true;
+            rawPtr->m_Flags |= Component::kFlagOverriddenFixedUpdate;
             ++m_FixedUpdateComponentCount;
             if (m_FixedUpdateComponentCount == 1) {
                 RegisterFixedUpdate();
             }
+        }
+        if constexpr (Detail::HasOverriddenLateUpdate<CleanT>) {
+            rawPtr->m_Flags |= Component::kFlagOverriddenLateUpdate;
         }
 
         if constexpr (std::is_same_v<CleanT, TerrainChunkManager> || std::is_same_v<CleanT, TerrainComponent>) {
@@ -143,14 +159,16 @@ public:
             RegisterPointLight();
         }
 
+        SyncComponentPhaseRegistration(rawPtr);
+
         return rawPtr;
     }
 
     void SetActive(bool active) noexcept {
         if (m_Active == active) return;
-        const bool wasActiveInHier = IsActiveInHierarchy();
+        const bool wasActiveInHier = m_ActiveInHierarchy;
         m_Active = active;
-        const bool isActiveInHier = IsActiveInHierarchy();
+        const bool isActiveInHier = ComputeActiveInHierarchy();
         if (wasActiveInHier != isActiveInHier) {
             NotifyHierarchyActiveChanged();
         }
@@ -167,7 +185,7 @@ public:
         ~ScopedComponentIterationGuard() {
             if (m_Go.m_ComponentIterationDepth > 0) {
                 --m_Go.m_ComponentIterationDepth;
-                if (m_Go.m_ComponentIterationDepth == 0) {
+                if (m_Go.m_ComponentIterationDepth == 0 && m_Go.m_PendingRemovalCount > 0) {
                     m_Go.FlushPendingComponentRemovals();
                 }
             }
@@ -182,7 +200,8 @@ public:
     };
 
     void NotifyHierarchyActiveChanged() noexcept {
-        const bool activeInHier = IsActiveInHierarchy();
+        const bool activeInHier = ComputeActiveInHierarchy();
+        m_ActiveInHierarchy = activeInHier;
         {
             ScopedComponentIterationGuard guard(*this);
             for (size_t i = 0; i < m_Components.size(); ++i) {
@@ -199,6 +218,7 @@ public:
         }
         NotifyStaticSpatialColliderStateChanged();
         SyncSceneHierarchyCaches();
+        SyncAllComponentPhaseRegistrations();
         if (m_Transform) {
             const auto& children = m_Transform->GetChildren();
             if (children.empty()) {
@@ -213,7 +233,7 @@ public:
                 for (size_t i = 0; i < count; ++i) {
                     if (stackChildren[i]) {
                         if (auto* childGo = stackChildren[i]->GetGameObject()) {
-                            if (childGo->IsActive()) {
+                            if (childGo->IsActive() && !childGo->IsPendingDestroy()) {
                                 childGo->NotifyHierarchyActiveChanged();
                             }
                         }
@@ -224,7 +244,7 @@ public:
                 for (auto* child : childrenCopy) {
                     if (child) {
                         if (auto* childGo = child->GetGameObject()) {
-                            if (childGo->IsActive()) {
+                            if (childGo->IsActive() && !childGo->IsPendingDestroy()) {
                                 childGo->NotifyHierarchyActiveChanged();
                             }
                         }
@@ -256,16 +276,25 @@ public:
     void OnPoolRelease();
 
     [[nodiscard]] bool IsActiveInHierarchy() const noexcept {
+        return m_ActiveInHierarchy;
+    }
+
+    [[nodiscard]] bool ComputeActiveInHierarchy() const noexcept {
         if (!m_Active || IsPendingDestroy()) {
             return false;
         }
         if (m_Transform && m_Transform->GetParent()) {
             if (const auto* parentGo = m_Transform->GetParent()->GetGameObject()) {
-                return parentGo->IsActiveInHierarchy();
+                return parentGo->ComputeActiveInHierarchy();
             }
         }
         return true;
     }
+
+    void SyncComponentPhaseRegistration(Component* comp) noexcept;
+    void SyncAllComponentPhaseRegistrations() noexcept;
+    void UnregisterComponentPhases(Component* comp) noexcept;
+    void MarkPendingDestroyHierarchyState() noexcept;
 
     [[nodiscard]] EntityLifecycle GetLifecycleState() const noexcept { return m_LifecycleState; }
     [[nodiscard]] bool IsPendingSpawn() const noexcept { return m_LifecycleState == EntityLifecycle::PendingSpawn; }
@@ -282,9 +311,12 @@ public:
             if (!IsActiveInHierarchy()) break;
             auto* component = m_Components[i].get();
             if (!component || !component->IsEnabled() || component->IsPendingRemoval()) continue;
-            if (!component->m_HasStarted) {
-                component->m_HasStarted = true;
-                component->Start();
+            if (!component->HasStarted()) {
+                component->SetStarted(true);
+                if (component->HasOverriddenStart()) {
+                    component->Start();
+                    SyncComponentPhaseRegistration(component);
+                }
             }
         }
     }
@@ -296,12 +328,15 @@ public:
             if (!IsActiveInHierarchy()) break;
             auto* component = m_Components[i].get();
             if (!component || !component->IsEnabled() || component->IsPendingRemoval()) continue;
-            if (!component->m_HasStarted) {
-                component->m_HasStarted = true;
-                component->Start();
+            if (!component->HasStarted()) {
+                component->SetStarted(true);
+                if (component->HasOverriddenStart()) {
+                    component->Start();
+                    SyncComponentPhaseRegistration(component);
+                }
             }
             if (!IsActiveInHierarchy()) break;
-            if (component->IsEnabled() && !component->IsPendingRemoval()) {
+            if (component->IsEnabled() && !component->IsPendingRemoval() && component->HasOverriddenUpdate()) {
                 component->Update(deltaTime);
             }
         }
@@ -314,12 +349,15 @@ public:
             if (!IsActiveInHierarchy()) break;
             auto* component = m_Components[i].get();
             if (!component || !component->IsEnabled() || component->IsPendingRemoval()) continue;
-            if (!component->m_HasStarted) {
-                component->m_HasStarted = true;
-                component->Start();
+            if (!component->HasStarted()) {
+                component->SetStarted(true);
+                if (component->HasOverriddenStart()) {
+                    component->Start();
+                    SyncComponentPhaseRegistration(component);
+                }
             }
             if (!IsActiveInHierarchy()) break;
-            if (component->IsEnabled() && !component->IsPendingRemoval()) {
+            if (component->IsEnabled() && !component->IsPendingRemoval() && component->HasOverriddenFixedUpdate()) {
                 component->FixedUpdate(fixedDeltaTime);
             }
         }
@@ -331,7 +369,7 @@ public:
         for (size_t i = 0; i < m_Components.size(); ++i) {
             if (!IsActiveInHierarchy()) break;
             auto* component = m_Components[i].get();
-            if (!component || !component->IsEnabled() || component->IsPendingRemoval()) continue;
+            if (!component || !component->IsEnabled() || component->IsPendingRemoval() || !component->HasOverriddenLateUpdate()) continue;
             component->LateUpdate(deltaTime);
         }
     }
@@ -487,9 +525,11 @@ public:
             const bool hasOverriddenFixedUpdate = comp->HasOverriddenFixedUpdate();
 
             // 2. Mark pending removal immediately so queries/reentrancy immediately recognize removed state
-            comp->m_PendingRemoval = true;
+            comp->m_Flags |= Component::kFlagPendingRemoval;
+            ++m_PendingRemovalCount;
             const bool wasEnabledAndActive = comp->IsEnabled() && IsActiveInHierarchy();
-            comp->m_Enabled = false;
+            comp->m_Flags &= static_cast<uint8_t>(~Component::kFlagEnabled);
+            UnregisterComponentPhases(comp);
 
             if (wasEnabledAndActive) {
                 comp->OnDisable();
@@ -586,9 +626,11 @@ public:
         const uint16_t removedBaseID = comp->GetBaseTypeID();
         const bool hasOverriddenFixedUpdate = comp->HasOverriddenFixedUpdate();
 
-        comp->m_PendingRemoval = true;
+        comp->m_Flags |= Component::kFlagPendingRemoval;
+        ++m_PendingRemovalCount;
         const bool wasEnabledAndActive = comp->IsEnabled() && IsActiveInHierarchy();
-        comp->m_Enabled = false;
+        comp->m_Flags &= static_cast<uint8_t>(~Component::kFlagEnabled);
+        UnregisterComponentPhases(comp);
 
         if (wasEnabledAndActive) {
             comp->OnDisable();
@@ -677,8 +719,10 @@ private:
     std::string m_PoolKey;
     bool m_InFreeList{ false };
     bool m_Active{ true };
+    bool m_ActiveInHierarchy{ true };
     EntityLifecycle m_LifecycleState{ EntityLifecycle::Alive };
     uint32_t m_ComponentIterationDepth{ 0 };
+    uint16_t m_PendingRemovalCount{ 0 };
     uint16_t m_FixedUpdateComponentCount{ 0 };
     uint32_t m_TagBucketIndex{ kInvalidRegistryIndex };
     uint32_t m_FixedUpdateIndex{ kInvalidRegistryIndex };
