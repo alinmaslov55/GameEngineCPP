@@ -9,6 +9,7 @@
 #include "Scripts/RunSessionManager.h"
 #include "Scripts/RunTransitionService.h"
 #include "Scripts/SanctuaryHubComponents.h"
+#include "Scripts/SceneContext.h"
 #include "Scripts/TorchComponent.h"
 #include "Scripts/UIOverlaySystem.h"
 #include "Scripts/UIWidgetBuilder.h"
@@ -53,13 +54,13 @@ public:
             m_PulseTime += deltaTime * 6.0f;
         }
 
-        auto* player = scene->FindFirstGameObjectWithTag(Engine::EntityTag::Player);
+        auto* player = Sandbox::SceneContext::GetPlayer(*scene);
         auto* stats = player ? player->GetComponent<PlayerStatsComponent>() : nullptr;
         auto* playerHealth = player ? player->GetComponent<HealthComponent>() : nullptr;
-        auto* torch = ResolveTorch(player);
+        auto* torch = Sandbox::SceneContext::GetTorch<TorchComponent>(*scene);
         auto* runeCaster = player ? player->GetComponent<RuneCasterComponent>() : nullptr;
         auto* prog = player ? player->GetComponent<RunProgressionComponent>() : nullptr;
-        auto* director = FindWaveDirector(*scene);
+        auto* director = Sandbox::SceneContext::GetWaveDirector<WaveDirectorComponent>(*scene);
 
         const float currentHP = stats ? stats->HP : (playerHealth ? playerHealth->CurrentHP : 0.0f);
         const float maxHP = stats ? stats->MaxHP : (playerHealth ? playerHealth->MaxHP : 0.0f);
@@ -148,7 +149,9 @@ public:
             const glm::vec3 pPos = player->GetTransform()->GetWorldPosition();
             m_FogSystem->UpdateFromScene(*scene, { pPos.x, pPos.z });
             m_FogSystem->ClearPins();
-            for (Engine::GameObject* brazier : scene->FindGameObjectsWithTag(Engine::EntityTag::SafeZoneBrazier)) {
+            m_BrazierScratch.clear();
+            scene->FindGameObjectsWithTag(Engine::EntityTag::SafeZoneBrazier, m_BrazierScratch);
+            for (Engine::GameObject* brazier : m_BrazierScratch) {
                 if (!brazier || brazier->IsPendingDestroy()) {
                     continue;
                 }
@@ -401,6 +404,7 @@ private:
     Engine::UILabel* m_HotkeyStripLabel = nullptr;
     Engine::UIRadialWheelComponent* m_RadialWheel = nullptr;
     Engine::UILabel* m_PromptLabel = nullptr;
+    std::vector<Engine::GameObject*> m_BrazierScratch;
 };
 
 #endif // SANDBOX_ALPHA_HUD_CONTROLLER_H

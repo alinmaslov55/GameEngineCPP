@@ -2411,4 +2411,68 @@ TEST(SandboxUnitTest, PickupSpecAndPoolingReusesCollectedPickups) {
     EXPECT_EQ(stats->RunAshes, 10);
 }
 
+TEST(SandboxUnitTest, SceneContextCachesByUUIDAndHandlesDestroyedEntities) {
+    Engine::Scene scene("SceneContextTest");
+    Sandbox::SceneContext::Invalidate(scene);
+
+    auto* player = scene.CreateGameObject("Player");
+    player->SetTag(Engine::EntityTag::Player);
+    auto* torchGo = scene.CreateGameObject("TorchSocket");
+    torchGo->GetTransform()->SetParent(player->GetTransform(), false);
+    auto* torch = torchGo->AddComponent<TorchComponent>();
+
+    auto* ppGo = scene.CreateGameObject("PostProcess");
+    auto* pp = ppGo->AddComponent<Engine::PostProcessComponent>();
+
+    auto* wdGo = scene.CreateGameObject("WaveDirector");
+    auto* wd = wdGo->AddComponent<WaveDirectorComponent>();
+
+    EXPECT_EQ(Sandbox::SceneContext::GetPlayer(scene), player);
+    EXPECT_EQ(Sandbox::SceneContext::GetTorch<TorchComponent>(scene), torch);
+    EXPECT_EQ(Sandbox::SceneContext::GetPostProcess<Engine::PostProcessComponent>(scene), pp);
+    EXPECT_EQ(Sandbox::SceneContext::GetWaveDirector<WaveDirectorComponent>(scene), wd);
+
+    // Destroy original player and create a replacement: SceneContext must invalidate stale UUID
+    scene.DestroyGameObject(player);
+    scene.FlushEntityLifecycleQueues();
+    EXPECT_EQ(Sandbox::SceneContext::GetPlayer(scene), nullptr);
+
+    auto* player2 = scene.CreateGameObject("Player2");
+    player2->SetTag(Engine::EntityTag::Player);
+    EXPECT_EQ(Sandbox::SceneContext::GetPlayer(scene), player2);
+
+    Sandbox::SceneContext::Invalidate(scene);
+}
+
+TEST(SandboxUnitTest, ArenaStreamingDriverSkipsHarvestableScanWhenNoChunksLoad) {
+    Engine::Scene scene("StreamingHarvestableTest");
+    auto* terrain = scene.CreateGameObject("Terrain");
+    terrain->AddComponent<Engine::TerrainChunkManager>(16.0f, 33u, 1, 2);
+
+    auto* player = scene.CreateGameObject("Player");
+    auto* driver = player->AddComponent<Sandbox::ArenaStreamingDriver>();
+
+    auto* tree1 = scene.CreateGameObject("Tree1");
+    tree1->SetTag(Engine::EntityTag::HarvestableTree);
+    auto* chunkMgr = terrain->GetComponent<Engine::TerrainChunkManager>();
+    driver->Update(1.0f / 60.0f);
+    for (int i = 0; i < 16; ++i) {
+        chunkMgr->FlushPendingGenerations();
+        chunkMgr->DrainReadyPayloads();
+        driver->Update(1.0f / 60.0f);
+        if (chunkMgr->GetPendingUploadCount() == 0u && chunkMgr->GetLastFrameUploadCount() == 0u) {
+            break;
+        }
+    }
+    EXPECT_NE(tree1->GetComponent<HarvestableComponent>(), nullptr);
+
+    // On steady frames where no new chunks load/upload, ArenaStreamingDriver skips full-scene harvestable scan
+    auto* tree2 = scene.CreateGameObject("Tree2");
+    tree2->SetTag(Engine::EntityTag::HarvestableTree);
+    driver->Update(1.0f / 60.0f);
+    EXPECT_EQ(tree2->GetComponent<HarvestableComponent>(), nullptr);
+
+    Sandbox::SceneContext::Invalidate(scene);
+}
+
 } // namespace

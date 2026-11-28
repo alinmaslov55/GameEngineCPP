@@ -10,7 +10,10 @@
 #include "Scripts/CombatDamageHelper.h"
 #include "Scripts/HarvestableComponent.h"
 #include "Scripts/HealthComponent.h"
+#include "Scripts/SceneContext.h"
 #include "Scripts/StatusEffectsComponent.h"
+
+#include <vector>
 
 namespace Sandbox {
 
@@ -41,15 +44,19 @@ public:
         if (!scene) {
             return;
         }
-        for (const auto& goPtr : scene->GetGameObjects()) {
-            if (goPtr && goPtr->GetName() == "Terrain") {
-                if (auto* chunkMgr = goPtr->GetComponent<Engine::TerrainChunkManager>()) {
-                    chunkMgr->UpdateStreaming(owner->GetTransform()->GetWorldPosition());
-                }
-                break;
+        auto* chunkMgr = Sandbox::SceneContext::GetTerrainChunkManager<Engine::TerrainChunkManager>(*scene);
+        if (chunkMgr) {
+            chunkMgr->UpdateStreaming(owner->GetTransform()->GetWorldPosition());
+            const size_t totalChunks = chunkMgr->GetTotalChunkCount();
+            if (!m_InitialHarvestablesBound || totalChunks != m_LastChunkCount || chunkMgr->GetLastFrameUploadCount() > 0u) {
+                m_InitialHarvestablesBound = true;
+                m_LastChunkCount = totalChunks;
+                BindHarvestableProps(*scene);
             }
+        } else if (!m_InitialHarvestablesBound) {
+            m_InitialHarvestablesBound = true;
+            BindHarvestableProps(*scene);
         }
-        BindHarvestableProps(*scene);
 
         // Tick FireHazard damage (14 DPS) for enemies crossing active TerrainFireGrid cells
         if (std::isfinite(deltaTime) && deltaTime > 0.0f) {
@@ -57,7 +64,9 @@ public:
             if (m_FireTickTimer >= 0.25f) {
                 const float tickDt = m_FireTickTimer;
                 m_FireTickTimer = 0.0f;
-                for (Engine::GameObject* enemy : scene->FindGameObjectsWithTag(Engine::EntityTag::Enemy)) {
+                m_EnemyScratch.clear();
+                scene->FindGameObjectsWithTag(Engine::EntityTag::Enemy, m_EnemyScratch);
+                for (Engine::GameObject* enemy : m_EnemyScratch) {
                     if (!enemy || enemy->IsPendingDestroy()) continue;
                     const glm::vec3 ePos = enemy->GetTransform()->GetWorldPosition();
                     if (!scene->IsBurningAtXZ(ePos.x, ePos.z)) continue;
@@ -77,6 +86,9 @@ public:
 
 private:
     float m_FireTickTimer = 0.0f;
+    bool m_InitialHarvestablesBound = false;
+    size_t m_LastChunkCount = 0;
+    std::vector<Engine::GameObject*> m_EnemyScratch;
 };
 
 } // namespace Sandbox

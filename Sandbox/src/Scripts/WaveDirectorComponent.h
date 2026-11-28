@@ -3,6 +3,7 @@
 
 #include "Scripts/EnemyAIController.h"
 #include "Scripts/HealthComponent.h"
+#include "Scripts/SceneContext.h"
 
 #include <Engine/Physics/PhysicsComponents.h>
 #include <Engine/Physics/PhysicsLayer.h>
@@ -143,7 +144,7 @@ public:
         }
 
         glm::vec3 playerPos{ 0.0f };
-        if (auto* player = scene->FindFirstGameObjectWithTag(Engine::EntityTag::Player)) {
+        if (auto* player = Sandbox::SceneContext::GetPlayer(*scene)) {
             playerPos = player->GetTransform()->GetWorldPosition();
         }
 
@@ -312,7 +313,9 @@ private:
         }
 
         // Dissolve remaining shadows to ash
-        for (Engine::GameObject* enemy : scene.FindGameObjectsWithTag(Engine::EntityTag::Enemy)) {
+        m_EnemyScratch.clear();
+        scene.FindGameObjectsWithTag(Engine::EntityTag::Enemy, m_EnemyScratch);
+        for (Engine::GameObject* enemy : m_EnemyScratch) {
             if (!enemy || enemy->IsPendingDestroy()) {
                 continue;
             }
@@ -339,7 +342,9 @@ private:
             return;
         }
 
-        const size_t activeCount = scene->FindGameObjectsWithTag(Engine::EntityTag::Enemy).size();
+        m_EnemyScratch.clear();
+        scene->FindGameObjectsWithTag(Engine::EntityTag::Enemy, m_EnemyScratch);
+        const size_t activeCount = m_EnemyScratch.size();
         if (activeCount >= MaxActiveEnemies) {
             m_SpawnTimer = 1.5f;
             return;
@@ -515,6 +520,7 @@ private:
     uint32_t m_RngState = 0xA511E9B3u;
     std::vector<NightPhaseConfig> m_PhaseConfigs;
     std::vector<uint64_t> m_ActiveBossUUIDs;
+    std::vector<Engine::GameObject*> m_EnemyScratch;
     std::unordered_map<std::string, std::shared_ptr<Engine::Prefab>> m_Prefabs;
 };
 

@@ -4,6 +4,7 @@
 #include "Scripts/AudioCueHelper.h"
 #include "Scripts/CombatDamageHelper.h"
 #include "Scripts/PlayerStatsComponent.h"
+#include "Scripts/SceneContext.h"
 
 #include <Engine/Core/ResourceManager.h>
 #include <Engine/Physics/PhysicsComponents.h>
@@ -239,7 +240,7 @@ public:
             return;
         }
 
-        auto* player = scene->FindFirstGameObjectWithTag(Engine::EntityTag::Player);
+        auto* player = Sandbox::SceneContext::GetPlayer(*scene);
         if (!player || player->IsPendingDestroy()) {
             return;
         }

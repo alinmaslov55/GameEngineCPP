@@ -5,6 +5,7 @@
 #include "Scripts/HealthComponent.h"
 #include "Scripts/PlayerController.h"
 #include "Scripts/PlayerStatsComponent.h"
+#include "Scripts/SceneContext.h"
 
 #include <Engine/Audio/AudioClip.h>
 #include <Engine/Audio/AudioManager.h>
@@ -103,7 +104,9 @@ public:
                 scene->IgniteAtXZ({ pos.x, pos.z }, StokeIgniteRadius);
                 if (stats->SolarFlareBlindSec > 0.0f) {
                     const float blindRSq = m_CurrentRadius * m_CurrentRadius;
-                    for (Engine::GameObject* enemy : scene->FindGameObjectsWithTag(Engine::EntityTag::Enemy)) {
+                    m_EnemyScratch.clear();
+                    scene->FindGameObjectsWithTag(Engine::EntityTag::Enemy, m_EnemyScratch);
+                    for (Engine::GameObject* enemy : m_EnemyScratch) {
                         if (!enemy || enemy->IsPendingDestroy()) continue;
                         const glm::vec3 ePos = enemy->GetTransform()->GetWorldPosition();
                         const float dx = ePos.x - pos.x;
@@ -271,8 +274,9 @@ private:
         const float rMaxSq = rMax * rMax;
 
         uint32_t nearbyCount = 0;
-        const auto enemies = scene.FindGameObjectsWithTag(Engine::EntityTag::Enemy);
-        for (Engine::GameObject* enemy : enemies) {
+        m_EnemyScratch.clear();
+        scene.FindGameObjectsWithTag(Engine::EntityTag::Enemy, m_EnemyScratch);
+        for (Engine::GameObject* enemy : m_EnemyScratch) {
             if (!enemy || enemy->IsPendingDestroy()) {
                 continue;
             }
@@ -297,7 +301,7 @@ private:
         const float tickDt = m_SearingTimer;
         m_SearingTimer = 0.0f;
 
-        for (Engine::GameObject* enemy : enemies) {
+        for (Engine::GameObject* enemy : m_EnemyScratch) {
             if (!enemy || enemy->IsPendingDestroy()) {
                 continue;
             }
@@ -337,15 +341,7 @@ private:
     }
 
     void UpdateAshFrenzyVignette(Engine::Scene& scene, bool frenzyActive, float deltaTime) {
-        Engine::PostProcessComponent* pp = nullptr;
-        for (const auto& goPtr : scene.GetGameObjects()) {
-            if (goPtr && !goPtr->IsPendingDestroy()) {
-                if (auto* comp = goPtr->GetComponent<Engine::PostProcessComponent>()) {
-                    pp = comp;
-                    break;
-                }
-            }
-        }
+        Engine::PostProcessComponent* pp = Sandbox::SceneContext::GetPostProcess<Engine::PostProcessComponent>(scene);
         if (!pp) {
             return;
         }
@@ -399,6 +395,7 @@ private:
     bool m_BaselineVignetteEnabled = false;
     glm::vec3 m_BaselineVignetteColor{ 0.06f, 0.04f, 0.10f };
     float m_BaselineVignetteIntensity = 0.36f;
+    std::vector<Engine::GameObject*> m_EnemyScratch;
 };
 
 #endif // SANDBOX_TORCH_COMPONENT_H

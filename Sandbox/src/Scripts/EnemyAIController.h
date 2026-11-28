@@ -329,7 +329,9 @@ private:
         targetXZ = archetype.ModifyChaseTarget(*scene, selfXZ, targetXZ, dist);
 
         m_NeighborScratch.clear();
-        for (Engine::GameObject* other : scene->FindGameObjectsWithTag(Engine::EntityTag::Enemy)) {
+        m_EnemyScratch.clear();
+        scene->FindGameObjectsWithTag(Engine::EntityTag::Enemy, m_EnemyScratch);
+        for (Engine::GameObject* other : m_EnemyScratch) {
             if (other && other != go && !other->IsPendingDestroy()) {
                 const glm::vec3 oPos = other->GetTransform()->GetWorldPosition();
                 m_NeighborScratch.push_back({ oPos.x, oPos.z });
@@ -496,6 +498,7 @@ private:
     float m_AttackCooldown = 0.0f;
     float m_SpecialCooldown = 0.5f;
     std::vector<glm::vec2> m_NeighborScratch;
+    std::vector<Engine::GameObject*> m_EnemyScratch;
 };
 
 #endif // SANDBOX_ENEMY_AI_CONTROLLER_H

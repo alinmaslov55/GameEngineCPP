@@ -4,6 +4,7 @@
 #include "Scripts/DeployableStructures.h"
 #include "Scripts/PlayerController.h"
 #include "Scripts/PlayerStatsComponent.h"
+#include "Scripts/SceneContext.h"
 
 #include <Engine/Core/Input.h>
 #include <Engine/Core/ResourceManager.h>
@@ -154,14 +155,7 @@ public:
 private:
 
     [[nodiscard]] static Engine::UIRadialWheelComponent* FindRadialWheel(Engine::Scene& scene) noexcept {
-        for (const auto& goPtr : scene.GetGameObjects()) {
-            if (goPtr && !goPtr->IsPendingDestroy()) {
-                if (auto* wheel = goPtr->GetComponent<Engine::UIRadialWheelComponent>()) {
-                    return wheel;
-                }
-            }
-        }
-        return nullptr;
+        return Sandbox::SceneContext::GetRadialWheel<Engine::UIRadialWheelComponent>(scene);
     }
 
     Engine::GameObject* InstantiateStructure(Engine::Scene& scene,
