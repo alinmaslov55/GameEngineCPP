@@ -8,6 +8,21 @@
 
 namespace Engine {
 
+namespace {
+[[nodiscard]] uint64_t HashLightSources(const std::vector<glm::vec3>& lights) noexcept {
+    uint64_t h = 14695981039346656037ULL ^ static_cast<uint64_t>(lights.size());
+    for (const auto& l : lights) {
+        const auto qx = static_cast<uint32_t>(static_cast<int32_t>(std::round(l.x * 2.0f)));
+        const auto qz = static_cast<uint32_t>(static_cast<int32_t>(std::round(l.y * 2.0f)));
+        const auto qr = static_cast<uint32_t>(static_cast<int32_t>(std::round(l.z * 2.0f)));
+        h ^= qx; h *= 1099511628211ULL;
+        h ^= qz; h *= 1099511628211ULL;
+        h ^= qr; h *= 1099511628211ULL;
+    }
+    return h;
+}
+} // namespace
+
 MinimapFogSystem::MinimapFogSystem() {
     m_ToroidalGrid.resize(TextureSize * TextureSize);
     m_DisplayBuffer.resize(TextureSize * TextureSize * 4, 0);
@@ -29,6 +44,10 @@ void MinimapFogSystem::Reset() {
     m_ActivePins.clear();
     RebuildDisplayBuffer();
     m_TextureDirty = true;
+    m_GridContentDirty = true;
+    m_HasUpdatedOnce = false;
+    m_LastTorchRadius = -1.0f;
+    m_LastLightsHash = 0;
 }
 
 uint8_t MinimapFogSystem::BiomeToColorID(BiomeType biome) noexcept {
@@ -49,10 +68,8 @@ glm::ivec2 MinimapFogSystem::WorldToGridCoord(const glm::vec2& worldXZ) noexcept
 }
 
 glm::ivec2 MinimapFogSystem::GridToToroidalTexel(const glm::ivec2& gridCoord) noexcept {
-    const int size = static_cast<int>(TextureSize);
-    const int tx = (gridCoord.x % size + size) % size;
-    const int tz = (gridCoord.y % size + size) % size;
-    return { tx, tz };
+    static_assert((TextureSize & (TextureSize - 1u)) == 0u, "TextureSize must be a power of 2 for bitmasking");
+    return { gridCoord.x & 255, gridCoord.y & 255 };
 }
 
 void MinimapFogSystem::Update(const glm::vec2& viewerWorldXZ,
@@ -61,6 +78,14 @@ void MinimapFogSystem::Update(const glm::vec2& viewerWorldXZ,
                              const WorldBiomeGenerator* biomeGen) {
     const glm::ivec2 newCenter = WorldToGridCoord(viewerWorldXZ);
     const glm::ivec2 oldCenter = m_CurrentGridCenter;
+    const uint64_t lightsHash = HashLightSources(lightSources);
+
+    if (m_HasUpdatedOnce && !m_GridContentDirty &&
+        newCenter == oldCenter &&
+        std::abs(heroTorchRadius - m_LastTorchRadius) <= 0.5f &&
+        lightsHash == m_LastLightsHash) {
+        return;
+    }
 
     // 1. Toroidal window scrolling: update biomes and clear wrapped-out territory
     if (newCenter != oldCenter) {
@@ -171,11 +196,16 @@ void MinimapFogSystem::Update(const glm::vec2& viewerWorldXZ,
     // 5. Rebuild display buffer with circular vignette
     RebuildDisplayBuffer();
     m_TextureDirty = true;
+    m_GridContentDirty = false;
+    m_HasUpdatedOnce = true;
+    m_LastTorchRadius = heroTorchRadius;
+    m_LastLightsHash = lightsHash;
 }
 
 void MinimapFogSystem::StampExploration(const glm::vec2& worldXZ, float radiusMeters, bool isLiveLit) {
     if (radiusMeters <= 0.0f) return;
 
+    const float radSq = radiusMeters * radiusMeters;
     const int radiusTexels = static_cast<int>(std::ceil(radiusMeters / TexelWorldSize));
     const glm::ivec2 centerGrid = WorldToGridCoord(worldXZ);
 
@@ -190,9 +220,11 @@ void MinimapFogSystem::StampExploration(const glm::vec2& worldXZ, float radiusMe
 
             const glm::vec2 cellWorldPos(static_cast<float>(gCoord.x) * TexelWorldSize + TexelWorldSize * 0.5f,
                                          static_cast<float>(gCoord.y) * TexelWorldSize + TexelWorldSize * 0.5f);
-            const float dist = glm::distance(cellWorldPos, worldXZ);
+            const glm::vec2 delta = cellWorldPos - worldXZ;
+            const float distSq = glm::dot(delta, delta);
 
-            if (dist <= radiusMeters) {
+            if (distSq <= radSq) {
+                const float dist = std::sqrt(distSq);
                 const glm::ivec2 tCoord = GridToToroidalTexel(gCoord);
                 auto& cell = m_ToroidalGrid[tCoord.y * TextureSize + tCoord.x];
 
@@ -204,6 +236,7 @@ void MinimapFogSystem::StampExploration(const glm::vec2& worldXZ, float radiusMe
                     const uint8_t litVal = static_cast<uint8_t>(factor * 255.0f);
                     cell.LiveLit = std::max(cell.LiveLit, litVal);
                 }
+                m_GridContentDirty = true;
             }
         }
     }
@@ -221,6 +254,7 @@ void MinimapFogSystem::SetBiomeAtWorld(const glm::vec2& worldXZ, BiomeType biome
     const glm::ivec2 tCoord = GridToToroidalTexel(gCoord);
     m_ToroidalGrid[tCoord.y * TextureSize + tCoord.x].BiomeColorID = BiomeToColorID(biome);
     m_TextureDirty = true;
+    m_GridContentDirty = true;
 }
 
 glm::u8vec4 MinimapFogSystem::GetTexelAtWorld(const glm::vec2& worldXZ) const noexcept {
@@ -324,10 +358,13 @@ void MinimapFogSystem::RebuildDisplayBuffer() {
 }
 
 void MinimapFogSystem::SyncGpuTexture() {
-    if (m_FogTexture && m_FogTexture->GetRendererID() != 0 && m_TextureDirty) {
-        m_FogTexture->SetData(m_DisplayBuffer.data(), static_cast<uint32_t>(m_DisplayBuffer.size()));
-        m_TextureDirty = false;
+    if (!m_TextureDirty) {
+        return;
     }
+    if (m_FogTexture && m_FogTexture->GetRendererID() != 0) {
+        m_FogTexture->SetData(m_DisplayBuffer.data(), static_cast<uint32_t>(m_DisplayBuffer.size()));
+    }
+    m_TextureDirty = false;
 }
 
 void MinimapFogSystem::UpdateFromScene(const Scene& scene, const glm::vec2& viewerWorldXZ) {

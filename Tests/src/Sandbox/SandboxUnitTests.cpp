@@ -2646,4 +2646,27 @@ TEST(SandboxUnitTest, BurnDoTThrottlesToQuarterSecondTicksWithIdenticalDPS) {
     EXPECT_NEAR(health->CurrentHP, 80.0f, 0.05f);
 }
 
+TEST(SandboxUnitTest, AlphaHUDControllerUpdatesLabelsWhenValuesChange) {
+    Engine::Scene scene("HUDLabelCacheTestScene");
+    auto* player = scene.CreateGameObject("Player");
+    player->SetTag(Engine::EntityTag::Player);
+    auto* stats = player->AddComponent<Sandbox::PlayerStatsComponent>();
+    stats->HP = 100.0f;
+    stats->MaxHP = 100.0f;
+    stats->Wood = 5;
+    stats->RunAshes = 10;
+
+    auto* hudGo = scene.CreateGameObject("HUD");
+    auto* hud = hudGo->AddComponent<Sandbox::AlphaHUDController>();
+    scene.Update(0.016f);
+
+    ASSERT_NE(hud->GetResourcesLabel(), nullptr);
+    EXPECT_EQ(hud->GetResourcesLabel()->text, "Wood: 5   Ashes: 10");
+
+    stats->Wood = 12;
+    stats->RunAshes = 25;
+    scene.Update(0.016f);
+    EXPECT_EQ(hud->GetResourcesLabel()->text, "Wood: 12   Ashes: 25");
+}
+
 } // namespace

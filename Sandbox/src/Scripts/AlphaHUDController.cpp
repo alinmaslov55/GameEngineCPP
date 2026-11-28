@@ -12,10 +12,12 @@
 #include "Scripts/TorchComponent.h"
 #include "Scripts/UIWidgetBuilder.h"
 
+#include <Engine/Scene/Components/LightComponents.h>
 #include <Engine/Scene/EntityTag.h>
 #include <Engine/Scene/GameObject.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/Transform.h>
+#include <Engine/Terrain/TerrainChunkManager.h>
 #include <Engine/UI/MinimapFogSystem.h>
 #include <Engine/UI/UILabel.h>
 #include <Engine/UI/UIMinimapComponent.h>
@@ -59,9 +61,15 @@ void AlphaHUDController::Update(float deltaTime) {
     if (m_HealthBar && (playerHealth || stats)) {
         m_HealthBar->fillAmount = (maxHP > 1e-4f) ? std::clamp(currentHP / maxHP, 0.0f, 1.0f) : 0.0f;
         if (m_HealthLabel) {
-            char buf[48];
-            std::snprintf(buf, sizeof(buf), "HP %d / %d", static_cast<int>(std::ceil(currentHP)), static_cast<int>(maxHP));
-            m_HealthLabel->text = buf;
+            const int hpInt = static_cast<int>(std::ceil(currentHP));
+            const int maxHpInt = static_cast<int>(maxHP);
+            if (hpInt != m_LastHP || maxHpInt != m_LastMaxHP) {
+                m_LastHP = hpInt;
+                m_LastMaxHP = maxHpInt;
+                char buf[48];
+                std::snprintf(buf, sizeof(buf), "HP %d / %d", hpInt, maxHpInt);
+                m_HealthLabel->text = buf;
+            }
         }
     }
 
@@ -77,9 +85,13 @@ void AlphaHUDController::Update(float deltaTime) {
             m_TorchBar->color = { 1.0f, 0.62f, 0.18f, 0.96f };
         }
         if (m_TorchLabel) {
-            char buf[48];
-            std::snprintf(buf, sizeof(buf), "TORCH %d%%", static_cast<int>(std::round(fuel01 * 100.0f)));
-            m_TorchLabel->text = buf;
+            const int torchPct = static_cast<int>(std::round(fuel01 * 100.0f));
+            if (torchPct != m_LastTorchPct) {
+                m_LastTorchPct = torchPct;
+                char buf[48];
+                std::snprintf(buf, sizeof(buf), "TORCH %d%%", torchPct);
+                m_TorchLabel->text = buf;
+            }
         }
     }
 
@@ -88,22 +100,26 @@ void AlphaHUDController::Update(float deltaTime) {
         const float cd = runeCaster->GetCooldownRemaining();
         const float maxCd = std::max(0.01f, rune.CooldownSec);
         m_RuneCooldownPanel->fillAmount = std::clamp(1.0f - (cd / maxCd), 0.0f, 1.0f);
-        if (m_RuneLabel) {
+        if (m_RuneLabel && m_LastRuneName != rune.Name) {
+            m_LastRuneName = rune.Name;
             m_RuneLabel->text = rune.Name + " [Q]";
         }
     }
 
     // 2. Top-Center: Clock, Phase Banner, Level/XP, Boss Bar
     if (director) {
-        const float elapsed = director->GetElapsedSeconds();
-        const int mins = static_cast<int>(elapsed) / 60;
-        const int secs = static_cast<int>(elapsed) % 60;
-        if (m_ClockLabel) {
+        const int totalSec = static_cast<int>(director->GetElapsedSeconds());
+        if (m_ClockLabel && totalSec != m_LastClockSec) {
+            m_LastClockSec = totalSec;
+            const int mins = totalSec / 60;
+            const int secs = totalSec % 60;
             char buf[32];
             std::snprintf(buf, sizeof(buf), "%02d:%02d / 05:00", mins, secs);
             m_ClockLabel->text = buf;
         }
-        if (m_PhaseLabel) {
+        const int phaseInt = static_cast<int>(director->GetCurrentPhase());
+        if (m_PhaseLabel && phaseInt != m_LastPhase) {
+            m_LastPhase = phaseInt;
             m_PhaseLabel->text = PhaseToString(director->GetCurrentPhase());
         }
 
@@ -116,8 +132,12 @@ void AlphaHUDController::Update(float deltaTime) {
                     : 1.0f;
                 m_BossBar->fillAmount = ratio;
                 m_BossBar->color = { 0.82f, 0.14f, 0.22f, 0.95f };
-                m_BossLabel->text = "APEX WENDIGO";
-            } else {
+                if (!m_LastHasBoss) {
+                    m_LastHasBoss = true;
+                    m_BossLabel->text = "APEX WENDIGO";
+                }
+            } else if (m_LastHasBoss) {
+                m_LastHasBoss = false;
                 m_BossBar->fillAmount = 0.0f;
                 m_BossBar->color = { 0.0f, 0.0f, 0.0f, 0.0f };
                 m_BossLabel->text.clear();
@@ -129,43 +149,92 @@ void AlphaHUDController::Update(float deltaTime) {
         const int lvl = prog ? prog->GetLevel() : 0;
         const int next = prog ? prog->GetNextLevelThreshold() : 15;
         m_XPBar->fillAmount = (next > 0) ? std::clamp(static_cast<float>(stats->XP) / static_cast<float>(next), 0.0f, 1.0f) : 0.0f;
-        char buf[48];
-        std::snprintf(buf, sizeof(buf), "Lv.%d  XP %d/%d", lvl, stats->XP, next);
-        m_XPLabel->text = buf;
+        if (lvl != m_LastLvl || stats->XP != m_LastXP || next != m_LastNextXP) {
+            m_LastLvl = lvl;
+            m_LastXP = stats->XP;
+            m_LastNextXP = next;
+            char buf[48];
+            std::snprintf(buf, sizeof(buf), "Lv.%d  XP %d/%d", lvl, stats->XP, next);
+            m_XPLabel->text = buf;
+        }
     }
 
-    // 3. Top-Right: Circular MinimapFogSystem
+    // 3. Top-Right: Circular MinimapFogSystem (throttled to ~8 Hz, fed directly from PointLightEntities & tag bucket)
     if (m_Minimap && m_FogSystem && player) {
-        const glm::vec3 pPos = player->GetTransform()->GetWorldPosition();
-        m_FogSystem->UpdateFromScene(*scene, { pPos.x, pPos.z });
-        m_FogSystem->ClearPins();
-        m_BrazierScratch.clear();
-        scene->FindGameObjectsWithTag(Engine::EntityTag::SafeZoneBrazier, m_BrazierScratch);
-        for (Engine::GameObject* brazier : m_BrazierScratch) {
-            if (!brazier || brazier->IsPendingDestroy()) {
-                continue;
-            }
-            const glm::vec3 bPos = brazier->GetTransform()->GetWorldPosition();
-            Engine::MinimapPOIPin pin;
-            pin.EntityUUID = brazier->GetUUID();
-            auto* ds = brazier->GetComponent<DeployableStructureComponent>();
-            pin.Type = (ds && ds->GetKind() == Engine::RadialWheelItem::FlarePeg)
-                ? Engine::POIType::FlarePeg
-                : Engine::POIType::IgnitedBrazier;
-            pin.WorldXZ = { bPos.x, bPos.z };
-            pin.Label = brazier->GetName();
-            pin.IconColor = { 1.0f, 0.72f, 0.24f, 1.0f };
-            pin.Discovered = true;
-            m_FogSystem->AddPin(pin);
+        constexpr float kMinimapUpdateInterval = 0.125f;
+        if (std::isfinite(deltaTime) && deltaTime > 0.0f) {
+            m_MinimapUpdateTimer += deltaTime;
         }
-        m_FogSystem->SyncGpuTexture();
+        if (!m_MinimapInitialized || m_MinimapUpdateTimer >= kMinimapUpdateInterval) {
+            m_MinimapInitialized = true;
+            m_MinimapUpdateTimer = 0.0f;
+
+            if (!m_CachedChunkManager) {
+                for (const auto& obj : scene->GetGameObjects()) {
+                    if (obj && !obj->IsPendingDestroy()) {
+                        if (auto* tcm = obj->GetComponent<Engine::TerrainChunkManager>()) {
+                            m_CachedChunkManager = tcm;
+                            break;
+                        }
+                    }
+                }
+            }
+            const Engine::WorldBiomeGenerator* biomeGen = m_CachedChunkManager ? m_CachedChunkManager->GetBiomeGenerator() : nullptr;
+
+            float heroTorchRadius = 0.0f;
+            m_LightScratch.clear();
+            for (Engine::GameObject* lightGo : scene->GetPointLightEntities()) {
+                if (!lightGo || lightGo->IsPendingDestroy() || !lightGo->IsActiveInHierarchy()) {
+                    continue;
+                }
+                auto* pl = lightGo->GetComponent<Engine::PointLightComponent>();
+                if (!pl || !pl->IsEnabled() || pl->Intensity <= 0.0f) {
+                    continue;
+                }
+                if (pl->Priority == Engine::LightPriority::Critical_HeroTorch) {
+                    heroTorchRadius = pl->Radius;
+                } else if (pl->Semantic == Engine::LightSemantic::SafeLifeline) {
+                    const glm::vec3 lPos = lightGo->GetTransform()->GetWorldPosition();
+                    m_LightScratch.emplace_back(lPos.x, lPos.z, pl->Radius);
+                }
+            }
+
+            const glm::vec3 pPos = player->GetTransform()->GetWorldPosition();
+            m_FogSystem->Update({ pPos.x, pPos.z }, heroTorchRadius, m_LightScratch, biomeGen);
+
+            m_FogSystem->ClearPins();
+            m_BrazierScratch.clear();
+            scene->FindGameObjectsWithTag(Engine::EntityTag::SafeZoneBrazier, m_BrazierScratch);
+            for (Engine::GameObject* brazier : m_BrazierScratch) {
+                if (!brazier || brazier->IsPendingDestroy()) {
+                    continue;
+                }
+                const glm::vec3 bPos = brazier->GetTransform()->GetWorldPosition();
+                Engine::MinimapPOIPin pin;
+                pin.EntityUUID = brazier->GetUUID();
+                auto* ds = brazier->GetComponent<DeployableStructureComponent>();
+                pin.Type = (ds && ds->GetKind() == Engine::RadialWheelItem::FlarePeg)
+                    ? Engine::POIType::FlarePeg
+                    : Engine::POIType::IgnitedBrazier;
+                pin.WorldXZ = { bPos.x, bPos.z };
+                pin.Label = brazier->GetName();
+                pin.IconColor = { 1.0f, 0.72f, 0.24f, 1.0f };
+                pin.Discovered = true;
+                m_FogSystem->AddPin(pin);
+            }
+            m_FogSystem->SyncGpuTexture();
+        }
     }
 
     // 4. Bottom-Left: Wood & Run-Ash counters + quick-drop hotkey strip
     if (m_ResourcesLabel && stats) {
-        char buf[64];
-        std::snprintf(buf, sizeof(buf), "Wood: %d   Ashes: %d", stats->Wood, stats->RunAshes);
-        m_ResourcesLabel->text = buf;
+        if (stats->Wood != m_LastWood || stats->RunAshes != m_LastAshes) {
+            m_LastWood = stats->Wood;
+            m_LastAshes = stats->RunAshes;
+            char buf[64];
+            std::snprintf(buf, sizeof(buf), "Wood: %d   Ashes: %d", stats->Wood, stats->RunAshes);
+            m_ResourcesLabel->text = buf;
+        }
     }
 
     // 5. Center Interaction Prompt (nearest interactable station or low torch stoke)
@@ -176,10 +245,20 @@ void AlphaHUDController::Update(float deltaTime) {
             nearest = PlayerInteractionSensor::FindNearest(*scene, { pPos.x, pPos.y }, player);
         }
         if (nearest.Station && nearest.PromptText && nearest.PromptText[0] != '\0') {
-            m_PromptLabel->text = nearest.PromptText;
+            if (m_LastPromptPtr != nearest.PromptText || m_LastPromptIsLowTorch) {
+                m_LastPromptPtr = nearest.PromptText;
+                m_LastPromptIsLowTorch = false;
+                m_PromptLabel->text = nearest.PromptText;
+            }
         } else if (torch && stats && torch->GetFuel01() <= 0.50f && stats->Wood >= torch->StokeWoodCost) {
-            m_PromptLabel->text = "[E] Stoke Torch (2 Wood)";
-        } else {
+            if (!m_LastPromptIsLowTorch) {
+                m_LastPromptPtr = nullptr;
+                m_LastPromptIsLowTorch = true;
+                m_PromptLabel->text = "[E] Stoke Torch (2 Wood)";
+            }
+        } else if (m_LastPromptPtr != nullptr || m_LastPromptIsLowTorch) {
+            m_LastPromptPtr = nullptr;
+            m_LastPromptIsLowTorch = false;
             m_PromptLabel->text.clear();
         }
     }

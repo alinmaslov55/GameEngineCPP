@@ -85,6 +85,7 @@ public:
 
     [[nodiscard]] const std::vector<uint8_t>& GetPixelBuffer() const noexcept { return m_DisplayBuffer; }
     [[nodiscard]] const std::shared_ptr<Texture>& GetFogTexture() const noexcept { return m_FogTexture; }
+    [[nodiscard]] bool IsTextureDirty() const noexcept { return m_TextureDirty; }
 
     [[nodiscard]] const std::vector<MinimapPOIPin>& GetActivePins() const noexcept { return m_ActivePins; }
     void AddPin(const MinimapPOIPin& pin);
@@ -104,6 +105,10 @@ private:
     glm::ivec2 m_CurrentGridCenter{ 0, 0 };
     std::vector<MinimapPOIPin> m_ActivePins;
     bool m_TextureDirty = true;
+    bool m_GridContentDirty = true;
+    bool m_HasUpdatedOnce = false;
+    float m_LastTorchRadius = -1.0f;
+    uint64_t m_LastLightsHash = 0;
 };
 
 } // namespace Engine

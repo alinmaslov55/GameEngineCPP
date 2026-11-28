@@ -5,14 +5,17 @@
 #include "Scripts/WaveDirectorComponent.h"
 
 #include <Engine/Scene/Component.h>
+#include <glm/vec3.hpp>
 
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace Engine {
 class GameObject;
 class MinimapFogSystem;
 class Scene;
+class TerrainChunkManager;
 class UILabel;
 class UIMinimapComponent;
 class UIPanel;
@@ -73,6 +76,25 @@ private:
     Engine::UIRadialWheelComponent* m_RadialWheel = nullptr;
     Engine::UILabel* m_PromptLabel = nullptr;
     std::vector<Engine::GameObject*> m_BrazierScratch;
+    std::vector<glm::vec3> m_LightScratch;
+    Engine::TerrainChunkManager* m_CachedChunkManager = nullptr;
+    float m_MinimapUpdateTimer = 0.0f;
+    bool m_MinimapInitialized = false;
+
+    int m_LastHP = -1;
+    int m_LastMaxHP = -1;
+    int m_LastTorchPct = -1;
+    std::string m_LastRuneName;
+    int m_LastClockSec = -1;
+    int m_LastPhase = -1;
+    bool m_LastHasBoss = false;
+    int m_LastLvl = -1;
+    int m_LastXP = -1;
+    int m_LastNextXP = -1;
+    int m_LastWood = -1;
+    int m_LastAshes = -1;
+    const char* m_LastPromptPtr = nullptr;
+    bool m_LastPromptIsLowTorch = false;
 };
 
 } // namespace Sandbox

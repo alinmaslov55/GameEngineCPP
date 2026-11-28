@@ -338,4 +338,23 @@ TEST(MinimapFogTest, BoundaryDzMinus128StampedAndNoNorthSouthWrap) {
     EXPECT_GT(buf[northCenterIdx + 1], 0u);
 }
 
+TEST(MinimapFogTest, StationaryUpdateSkipsTextureDirtyAndNegativeToroidalWrap) {
+    EXPECT_EQ(Engine::MinimapFogSystem::GridToToroidalTexel({ -1, -257 }), glm::ivec2(255, 255));
+    EXPECT_EQ(Engine::MinimapFogSystem::GridToToroidalTexel({ -256, 0 }), glm::ivec2(0, 0));
+
+    Engine::MinimapFogSystem fog;
+    fog.Update(glm::vec2(0.0f, 0.0f), 10.0f);
+    EXPECT_TRUE(fog.IsTextureDirty());
+    fog.SyncGpuTexture();
+    EXPECT_FALSE(fog.IsTextureDirty());
+
+    // Stationary update within same grid cell and <= 0.5f torch delta must NOT dirty texture
+    fog.Update(glm::vec2(0.2f, 0.2f), 10.2f);
+    EXPECT_FALSE(fog.IsTextureDirty());
+
+    // Moving to a new grid cell or changing torch radius > 0.5f dirties the texture
+    fog.Update(glm::vec2(5.0f, 0.0f), 10.2f);
+    EXPECT_TRUE(fog.IsTextureDirty());
+}
+
 } // namespace
