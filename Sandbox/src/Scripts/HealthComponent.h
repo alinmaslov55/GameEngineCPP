@@ -6,6 +6,7 @@
 #include <Engine/Audio/AudioClip.h>
 #include <Engine/Audio/AudioManager.h>
 #include <Engine/Audio/AudioSource.h>
+#include <Engine/Core/ResourceManager.h>
 #include <Engine/Core/Time.h>
 #include <Engine/Particles/DecalManager.h>
 #include <Engine/Particles/ParticleSystem.h>

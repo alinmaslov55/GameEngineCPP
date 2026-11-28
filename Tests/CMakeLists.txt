@@ -2,9 +2,7 @@ file(GLOB_RECURSE TEST_SOURCES CONFIGURE_DEPENDS
     "src/*.cpp"
 )
 
-add_executable(EngineTests ${TEST_SOURCES}
-    "${CMAKE_SOURCE_DIR}/Sandbox/src/Scene/AlphaRunScene.cpp"
-)
+add_executable(EngineTests ${TEST_SOURCES})
 
 # Apply strict compiler warnings
 target_compile_options(EngineTests PRIVATE ${ENGINE_COMPILER_WARNINGS})
@@ -16,6 +14,7 @@ target_include_directories(EngineTests PRIVATE
 
 target_link_libraries(EngineTests PRIVATE
     Engine
+    SandboxGameplay
     GTest::gtest
     GTest::gtest_main
 )

@@ -1,7 +1,21 @@
-# Automatically gather all Sandbox C++ source files
+# Shared Sandbox gameplay library (Scenes + Scripts) linked by both EngineSandbox and EngineTests
+file(GLOB_RECURSE SANDBOX_GAMEPLAY_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/Scene/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/Scripts/*.cpp"
+)
+
+add_library(SandboxGameplay STATIC ${SANDBOX_GAMEPLAY_SOURCES})
+target_compile_options(SandboxGameplay PRIVATE ${ENGINE_COMPILER_WARNINGS})
+target_include_directories(SandboxGameplay PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+target_link_libraries(SandboxGameplay PUBLIC Engine)
+
+# Gather Sandbox application / editor / runtime sources
 file(GLOB_RECURSE SANDBOX_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
 )
+list(FILTER SANDBOX_SOURCES EXCLUDE REGEX "[\\\\/]src[\\\\/](Scene|Scripts)[\\\\/]")
 
 if(ENGINE_BUILD_EDITOR)
     list(FILTER SANDBOX_SOURCES EXCLUDE REGEX "[\\\\/]src[\\\\/]Runtime[\\\\/]")
@@ -19,8 +33,8 @@ target_include_directories(EngineSandbox PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )
 
-# Link the Engine library
-target_link_libraries(EngineSandbox PRIVATE Engine)
+# Link the Engine and SandboxGameplay libraries
+target_link_libraries(EngineSandbox PRIVATE Engine SandboxGameplay)
 
 # Standalone player packaging flags when building without the Editor
 if(NOT ENGINE_BUILD_EDITOR)

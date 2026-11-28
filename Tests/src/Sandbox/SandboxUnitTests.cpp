@@ -26,6 +26,10 @@
 #include "Engine/Terrain/TerrainChunkManager.h"
 #include "Engine/Terrain/TerrainComponent.h"
 #include "Engine/Scene/Components/LightComponents.h"
+#include "Engine/UI/UILabel.h"
+#include "Engine/UI/UIMinimapComponent.h"
+#include "Engine/UI/UIPanel.h"
+#include "Engine/UI/UIRadialWheelComponent.h"
 #include "Scene/AlphaRunScene.h"
 #include "Scene/SceneBootstrapper.h"
 #include "Scene/ScenePrefabs.h"
@@ -52,6 +56,7 @@
 #include "Scripts/StructurePlacerComponent.h"
 #include "Scripts/TorchComponent.h"
 #include "Scripts/WaveDirectorComponent.h"
+#include "Scripts/WeaponArchetypes.h"
 #include "Scripts/WeaponController.h"
 #include "Utils/FilenameUtils.h"
 
