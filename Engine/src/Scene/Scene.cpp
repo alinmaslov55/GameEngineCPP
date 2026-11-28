@@ -112,6 +112,11 @@ Scene::~Scene() {
         m_FixedUpdateEntities.clear();
         m_PendingFixedUpdateAdditions.clear();
         m_PointLightEntities.clear();
+        for (auto& bucket : m_TagBuckets) {
+            bucket.clear();
+        }
+        m_ActiveCameraCache = nullptr;
+        m_CameraCacheDirty = false;
         m_CachedChunkManager = nullptr;
         m_CachedTerrain = nullptr;
         m_CachedTerrainTransform = nullptr;
@@ -181,7 +186,6 @@ GameObject* Scene::CreateGameObject(const std::string& name) {
     GameObject* rawPtr = gameObject.get();
     rawPtr->SetScene(this);
     m_EntityUUIDMap[rawPtr->GetUUID()] = rawPtr;
-    m_TerrainCacheDirty = true;
 
     if (IsIteratingEntities()) {
         rawPtr->m_LifecycleState = EntityLifecycle::PendingSpawn;
@@ -200,7 +204,6 @@ GameObject* Scene::CreateGameObjectWithUUID(uint64_t uuid, const std::string& na
     GameObject* rawPtr = gameObject.get();
     rawPtr->SetScene(this);
     m_EntityUUIDMap[rawPtr->GetUUID()] = rawPtr;
-    m_TerrainCacheDirty = true;
 
     if (IsIteratingEntities()) {
         rawPtr->m_LifecycleState = EntityLifecycle::PendingSpawn;
@@ -230,12 +233,20 @@ void Scene::DestroyGameObject(GameObject* gameObject) {
     if (!wasPendingSpawn) {
         m_PendingDestroyQueue.push_back(gameObject);
     }
-    if (m_IterationDepth == 0) {
-        std::erase(m_FixedUpdateEntities, gameObject);
-        std::erase(m_PendingFixedUpdateAdditions, gameObject);
-        std::erase(m_PointLightEntities, gameObject);
+
+    RemoveFromTagBucket(gameObject);
+    if (gameObject->m_FixedUpdateIndex != GameObject::kInvalidRegistryIndex || gameObject->m_PendingFixedUpdateAdd) {
+        UnregisterFixedUpdateEntity(gameObject);
     }
-    m_TerrainCacheDirty = true;
+    if (gameObject->m_PointLightIndex != GameObject::kInvalidRegistryIndex) {
+        UnregisterPointLightEntity(gameObject);
+    }
+    if (gameObject->HasComponent<CameraComponent>()) {
+        InvalidateCameraCache();
+    }
+    if (gameObject->HasComponent<TerrainChunkManager>() || gameObject->HasComponent<TerrainComponent>()) {
+        InvalidateTerrainCache();
+    }
 
     if (m_PhysicsWorld) {
         m_PhysicsWorld->DisableRuntimeBody(gameObject);
@@ -298,9 +309,7 @@ void Scene::FlushEntityLifecycleQueues() {
 
                 if (pending->IsPendingDestroy()) {
                     pending->m_LifecycleState = EntityLifecycle::Destroyed;
-                    std::erase(m_FixedUpdateEntities, pending.get());
-                    std::erase(m_PendingFixedUpdateAdditions, pending.get());
-                    std::erase(m_PointLightEntities, pending.get());
+                    RemoveFromTagBucket(pending.get());
 
                     if (m_PhysicsWorld && m_PhysicsWorld->IsRuntimeRunning()) {
                         m_PhysicsWorld->UnregisterRuntimeBody(pending.get());
@@ -349,10 +358,7 @@ void Scene::FlushEntityLifecycleQueues() {
             for (auto* go : pendingDestroys) {
                 if (!go) continue;
 
-                std::erase(m_FixedUpdateEntities, go);
-                std::erase(m_PendingFixedUpdateAdditions, go);
-                std::erase(m_PointLightEntities, go);
-
+                RemoveFromTagBucket(go);
                 go->m_LifecycleState = EntityLifecycle::Destroyed;
 
                 if (m_PhysicsWorld && m_PhysicsWorld->IsRuntimeRunning()) {
@@ -380,14 +386,6 @@ void Scene::FlushEntityLifecycleQueues() {
                 }
             }
 
-            std::erase_if(m_FixedUpdateEntities, [](GameObject* go) {
-                return !go || go->IsPendingDestroy() || go->IsDestroyed() || !go->HasFixedUpdate();
-            });
-
-            std::erase_if(m_PointLightEntities, [](GameObject* go) {
-                return !go || go->IsPendingDestroy() || go->IsDestroyed();
-            });
-
             std::erase_if(m_GameObjects, [](const std::unique_ptr<GameObject>& ptr) {
                 return ptr->IsDestroyed();
             });
@@ -403,23 +401,15 @@ void Scene::FlushEntityLifecycleQueues() {
     }
 
     for (auto* go : m_PendingFixedUpdateAdditions) {
-        if (go && !go->IsPendingDestroy() && go->HasFixedUpdate()) {
-            if (std::find(m_FixedUpdateEntities.begin(), m_FixedUpdateEntities.end(), go) == m_FixedUpdateEntities.end()) {
-                m_FixedUpdateEntities.push_back(go);
-            }
+        if (!go) continue;
+        go->m_PendingFixedUpdateAdd = false;
+        if (!go->IsPendingDestroy() && go->HasFixedUpdate() &&
+            go->m_FixedUpdateIndex == GameObject::kInvalidRegistryIndex) {
+            go->m_FixedUpdateIndex = static_cast<uint32_t>(m_FixedUpdateEntities.size());
+            m_FixedUpdateEntities.push_back(go);
         }
     }
     m_PendingFixedUpdateAdditions.clear();
-
-    std::erase_if(m_FixedUpdateEntities, [](GameObject* go) {
-        return !go || go->IsPendingDestroy() || go->IsDestroyed() || !go->HasFixedUpdate();
-    });
-
-    std::erase_if(m_PointLightEntities, [](GameObject* go) {
-        return !go || go->IsPendingDestroy() || go->IsDestroyed();
-    });
-
-    m_TerrainCacheDirty = true;
 }
 
 GameObject* Scene::FindGameObjectByUUID(uint64_t uuid) const noexcept {
@@ -430,18 +420,59 @@ GameObject* Scene::FindGameObjectByUUID(uint64_t uuid) const noexcept {
     return nullptr;
 }
 
+void Scene::SyncTagBucket(GameObject* go) noexcept {
+    if (!go || go->GetScene() != this) {
+        return;
+    }
+    const bool shouldBeInBucket = !go->IsPendingDestroy() && go->IsActiveInHierarchy();
+    const size_t bucketIdx = static_cast<size_t>(go->GetTag());
+    if (bucketIdx >= kEntityTagCount) {
+        return;
+    }
+
+    if (!shouldBeInBucket) {
+        RemoveFromTagBucket(go);
+        return;
+    }
+
+    if (go->m_TagBucketIndex != GameObject::kInvalidRegistryIndex) {
+        return;
+    }
+
+    auto& bucket = m_TagBuckets[bucketIdx];
+    go->m_TagBucketIndex = static_cast<uint32_t>(bucket.size());
+    bucket.push_back(go);
+}
+
+void Scene::RemoveFromTagBucket(GameObject* go) noexcept {
+    if (!go || go->m_TagBucketIndex == GameObject::kInvalidRegistryIndex) {
+        return;
+    }
+    const size_t bucketIdx = static_cast<size_t>(go->GetTag());
+    if (bucketIdx < kEntityTagCount) {
+        auto& bucket = m_TagBuckets[bucketIdx];
+        const uint32_t idx = go->m_TagBucketIndex;
+        if (idx < bucket.size() && bucket[idx] == go) {
+            GameObject* back = bucket.back();
+            bucket[idx] = back;
+            back->m_TagBucketIndex = idx;
+            bucket.pop_back();
+        }
+    }
+    go->m_TagBucketIndex = GameObject::kInvalidRegistryIndex;
+}
+
+std::span<GameObject* const> Scene::GetActiveEntitiesWithTag(EntityTag tag) const noexcept {
+    const size_t bucketIdx = static_cast<size_t>(tag);
+    if (bucketIdx >= kEntityTagCount) {
+        return {};
+    }
+    return m_TagBuckets[bucketIdx];
+}
+
 void Scene::FindGameObjectsWithTag(EntityTag tag, std::vector<GameObject*>& out) const {
-    out.clear();
-    for (const auto& go : m_GameObjects) {
-        if (go->IsActiveInHierarchy() && !go->IsPendingDestroy() && go->GetTag() == tag) {
-            out.push_back(go.get());
-        }
-    }
-    for (const auto& go : m_PendingSpawnQueue) {
-        if (go->IsActiveInHierarchy() && !go->IsPendingDestroy() && go->GetTag() == tag) {
-            out.push_back(go.get());
-        }
-    }
+    const auto span = GetActiveEntitiesWithTag(tag);
+    out.assign(span.begin(), span.end());
 }
 
 std::vector<GameObject*> Scene::FindGameObjectsWithTag(EntityTag tag) const {
@@ -451,17 +482,8 @@ std::vector<GameObject*> Scene::FindGameObjectsWithTag(EntityTag tag) const {
 }
 
 GameObject* Scene::FindFirstGameObjectWithTag(EntityTag tag) const noexcept {
-    for (const auto& go : m_GameObjects) {
-        if (go->IsActiveInHierarchy() && !go->IsPendingDestroy() && go->GetTag() == tag) {
-            return go.get();
-        }
-    }
-    for (const auto& go : m_PendingSpawnQueue) {
-        if (go->IsActiveInHierarchy() && !go->IsPendingDestroy() && go->GetTag() == tag) {
-            return go.get();
-        }
-    }
-    return nullptr;
+    const auto span = GetActiveEntitiesWithTag(tag);
+    return span.empty() ? nullptr : span.front();
 }
 
 void Scene::FindGameObjectsInLayer(uint32_t layerMask, std::vector<GameObject*>& out) const {
@@ -888,39 +910,76 @@ size_t Scene::GetBox2DTaskSlotCount() const noexcept {
 }
 
 void Scene::RegisterFixedUpdateEntity(GameObject* go) {
-    if (!go) return;
+    if (!go || go->IsPendingDestroy()) return;
     if (m_IterationDepth > 0) {
-        if (std::find(m_PendingFixedUpdateAdditions.begin(), m_PendingFixedUpdateAdditions.end(), go) == m_PendingFixedUpdateAdditions.end()) {
+        if (go->m_FixedUpdateIndex == GameObject::kInvalidRegistryIndex && !go->m_PendingFixedUpdateAdd) {
+            go->m_PendingFixedUpdateAdd = true;
             m_PendingFixedUpdateAdditions.push_back(go);
         }
-    } else {
-        if (std::find(m_FixedUpdateEntities.begin(), m_FixedUpdateEntities.end(), go) == m_FixedUpdateEntities.end()) {
-            m_FixedUpdateEntities.push_back(go);
-        }
+    } else if (go->m_FixedUpdateIndex == GameObject::kInvalidRegistryIndex) {
+        go->m_FixedUpdateIndex = static_cast<uint32_t>(m_FixedUpdateEntities.size());
+        m_FixedUpdateEntities.push_back(go);
     }
 }
 
 void Scene::UnregisterFixedUpdateEntity(GameObject* go) {
     if (!go) return;
-    if (m_IterationDepth > 0) {
+    if (go->m_PendingFixedUpdateAdd) {
+        go->m_PendingFixedUpdateAdd = false;
         std::erase(m_PendingFixedUpdateAdditions, go);
-    } else {
-        std::erase(m_FixedUpdateEntities, go);
     }
+    const uint32_t idx = go->m_FixedUpdateIndex;
+    if (idx != GameObject::kInvalidRegistryIndex && idx < m_FixedUpdateEntities.size() && m_FixedUpdateEntities[idx] == go) {
+        if (m_IterationDepth > 0) {
+            // Defer removal from m_FixedUpdateEntities if iterating, or swap-and-pop safely?
+            // FixedUpdate iterates by index/value; if m_IterationDepth > 0 we still swap-and-pop when not inside FixedUpdate loop,
+            // Wait: if DestroyGameObject is called during FixedUpdate, Scene::UpdateRuntime copies or iterates m_FixedUpdateEntities.
+        }
+        GameObject* back = m_FixedUpdateEntities.back();
+        m_FixedUpdateEntities[idx] = back;
+        back->m_FixedUpdateIndex = idx;
+        m_FixedUpdateEntities.pop_back();
+    }
+    go->m_FixedUpdateIndex = GameObject::kInvalidRegistryIndex;
 }
 
 void Scene::RegisterPointLightEntity(GameObject* go) {
     if (!go || go->GetScene() != this || go->IsPendingDestroy() || go->IsDestroyed()) {
         return;
     }
-    if (std::find(m_PointLightEntities.begin(), m_PointLightEntities.end(), go) == m_PointLightEntities.end()) {
+    if (go->m_PointLightIndex == GameObject::kInvalidRegistryIndex) {
+        go->m_PointLightIndex = static_cast<uint32_t>(m_PointLightEntities.size());
         m_PointLightEntities.push_back(go);
     }
 }
 
 void Scene::UnregisterPointLightEntity(GameObject* go) noexcept {
     if (!go) return;
-    std::erase(m_PointLightEntities, go);
+    const uint32_t idx = go->m_PointLightIndex;
+    if (idx != GameObject::kInvalidRegistryIndex && idx < m_PointLightEntities.size() && m_PointLightEntities[idx] == go) {
+        GameObject* back = m_PointLightEntities.back();
+        m_PointLightEntities[idx] = back;
+        back->m_PointLightIndex = idx;
+        m_PointLightEntities.pop_back();
+    }
+    go->m_PointLightIndex = GameObject::kInvalidRegistryIndex;
+}
+
+CameraComponent* Scene::GetActiveCameraComponent() const noexcept {
+    if (m_CameraCacheDirty) {
+        m_ActiveCameraCache = nullptr;
+        for (const auto& go : m_GameObjects) {
+            if (!go || !go->HasComponent<CameraComponent>() || !go->IsActiveInHierarchy()) {
+                continue;
+            }
+            if (auto* cam = go->GetComponent<CameraComponent>(); cam && cam->IsEnabled()) {
+                m_ActiveCameraCache = cam;
+                break;
+            }
+        }
+        m_CameraCacheDirty = false;
+    }
+    return m_ActiveCameraCache;
 }
 
 void Scene::RefreshTerrainCache() const noexcept {

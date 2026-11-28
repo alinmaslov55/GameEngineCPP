@@ -12,6 +12,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -29,6 +30,7 @@ class EntityPoolManager;
 class SceneRenderer;
 class DecalManager;
 class Prefab;
+class CameraComponent;
 class TerrainChunkManager;
 class TerrainComponent;
 class TerrainFireGrid;
@@ -62,9 +64,12 @@ public:
     void DestroyGameObject(GameObject* gameObject);
     void FlushEntityLifecycleQueues();
     [[nodiscard]] GameObject* FindGameObjectByUUID(uint64_t uuid) const noexcept;
+    [[nodiscard]] std::span<GameObject* const> GetActiveEntitiesWithTag(EntityTag tag) const noexcept;
     void FindGameObjectsWithTag(EntityTag tag, std::vector<GameObject*>& out) const;
     [[nodiscard]] std::vector<GameObject*> FindGameObjectsWithTag(EntityTag tag) const;
     [[nodiscard]] GameObject* FindFirstGameObjectWithTag(EntityTag tag) const noexcept;
+    void SyncTagBucket(GameObject* go) noexcept;
+    void RemoveFromTagBucket(GameObject* go) noexcept;
     void FindGameObjectsInLayer(uint32_t layerMask, std::vector<GameObject*>& out) const;
     [[nodiscard]] std::vector<GameObject*> FindGameObjectsInLayer(uint32_t layerMask) const;
     [[nodiscard]] size_t GetEntityUUIDMapCount() const noexcept { return m_EntityUUIDMap.size(); }
@@ -168,7 +173,10 @@ public:
     void ExtinguishInBoundsXZ(const glm::vec2& minXZ, const glm::vec2& maxXZ);
     [[nodiscard]] bool IsBurningAtXZ(float worldX, float worldZ) const noexcept;
     void InvalidateTerrainCache() noexcept { m_TerrainCacheDirty = true; }
+    [[nodiscard]] bool IsTerrainCacheDirty() const noexcept { return m_TerrainCacheDirty; }
     void RefreshTerrainCache() const noexcept;
+    void InvalidateCameraCache() noexcept { m_CameraCacheDirty = true; }
+    [[nodiscard]] CameraComponent* GetActiveCameraComponent() const noexcept;
     [[nodiscard]] TerrainFireGrid* GetFiniteFireGrid() noexcept { return m_FiniteFireGrid.get(); }
     [[nodiscard]] const TerrainFireGrid* GetFiniteFireGrid() const noexcept { return m_FiniteFireGrid.get(); }
 
@@ -260,6 +268,11 @@ private:
 
     // Active PointLight entity registry for O(N_lights) queries
     std::vector<GameObject*> m_PointLightEntities;
+
+    // O(1) Tag buckets & cached active camera
+    std::array<std::vector<GameObject*>, kEntityTagCount> m_TagBuckets;
+    mutable CameraComponent* m_ActiveCameraCache{ nullptr };
+    mutable bool m_CameraCacheDirty{ true };
 };
 
 } // namespace Engine

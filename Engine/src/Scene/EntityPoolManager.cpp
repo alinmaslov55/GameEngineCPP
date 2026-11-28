@@ -196,6 +196,7 @@ void EntityPoolManager::ClearPool(const std::string& poolKey) {
                      poolKey, it->second.allInstances.size());
     auto instances = std::move(it->second.allInstances);
     m_Pools.erase(it);
+    Scene::ScopedIterationGuard guard(*m_Scene);
     for (auto* instance : instances) {
         if (instance && !instance->IsPendingDestroy()) {
             m_Scene->DestroyGameObject(instance);
@@ -211,6 +212,7 @@ void EntityPoolManager::ClearAllPools() {
     }
     auto pools = std::move(m_Pools);
     m_Pools.clear();
+    Scene::ScopedIterationGuard guard(*m_Scene);
     for (auto& [key, pool] : pools) {
         for (auto* instance : pool.allInstances) {
             if (instance && !instance->IsPendingDestroy()) {

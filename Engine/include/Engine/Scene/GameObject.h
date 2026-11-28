@@ -71,7 +71,7 @@ public:
 
     [[nodiscard]] ComponentMask128 GetComponentMask() const noexcept { return m_ComponentMask; }
 
-    void SetTag(EntityTag tag) noexcept { m_Tag = tag; }
+    void SetTag(EntityTag tag) noexcept;
     [[nodiscard]] EntityTag GetTag() const noexcept { return m_Tag; }
     [[nodiscard]] bool HasTag(EntityTag tag) const noexcept { return m_Tag == tag; }
 
@@ -198,6 +198,7 @@ public:
             }
         }
         NotifyStaticSpatialColliderStateChanged();
+        SyncSceneHierarchyCaches();
         if (m_Transform) {
             const auto& children = m_Transform->GetChildren();
             if (children.empty()) {
@@ -661,8 +662,11 @@ public:
 private:
     friend class Scene;
 
+    static constexpr uint32_t kInvalidRegistryIndex = UINT32_MAX;
+
     void NotifyPhysicsComponentAdded();
     void NotifyPhysicsComponentRemoved(bool removedIsTilemap, bool removedIsRigidbody, Component* removedComp = nullptr);
+    void SyncSceneHierarchyCaches() noexcept;
 
     Scene* m_Scene{ nullptr };
     Transform* m_Transform{nullptr};
@@ -676,6 +680,10 @@ private:
     EntityLifecycle m_LifecycleState{ EntityLifecycle::Alive };
     uint32_t m_ComponentIterationDepth{ 0 };
     uint16_t m_FixedUpdateComponentCount{ 0 };
+    uint32_t m_TagBucketIndex{ kInvalidRegistryIndex };
+    uint32_t m_FixedUpdateIndex{ kInvalidRegistryIndex };
+    uint32_t m_PointLightIndex{ kInvalidRegistryIndex };
+    bool m_PendingFixedUpdateAdd{ false };
 };
 
 } // namespace Engine

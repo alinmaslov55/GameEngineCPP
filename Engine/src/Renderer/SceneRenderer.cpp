@@ -131,11 +131,8 @@ void SceneRenderer::OnViewportResize(Scene& scene, uint32_t width, uint32_t heig
 }
 
 const PerspectiveCamera& SceneRenderer::GetActiveCamera(const Scene& scene) const {
-    for (const auto& go : scene.GetGameObjects()) {
-        if (!go->IsActiveInHierarchy()) continue;
-        if (auto* cameraComp = go->GetComponent<CameraComponent>()) {
-            return cameraComp->Camera;
-        }
+    if (auto* cameraComp = scene.GetActiveCameraComponent()) {
+        return cameraComp->Camera;
     }
     return m_Camera;
 }

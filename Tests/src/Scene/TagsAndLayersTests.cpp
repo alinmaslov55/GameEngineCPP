@@ -2,6 +2,9 @@
 #include "Engine/Scene/ComponentMask128.h"
 #include "Engine/Scene/EntityTag.h"
 #include "Engine/Scene/GameObject.h"
+#include "Engine/Scene/Components/CameraComponent.h"
+#include "Engine/Scene/EntityPoolManager.h"
+#include "Engine/Scene/Prefab.h"
 #include "Engine/Scene/Scene.h"
 #include "Engine/Scene/SceneSerializer.h"
 
@@ -300,6 +303,99 @@ TEST(TagsAndLayersTest, ComponentMask128LimitEnforcedAtBoundary) {
         },
         "ComponentMask128 limit exceeded");
 #endif
+}
+
+TEST(TagsAndLayersTest, TagBucketsSyncAcrossTagActivePoolAndDestroy) {
+    Engine::Scene scene("TagBucketTest");
+    auto* a = scene.CreateGameObject("A");
+    auto* b = scene.CreateGameObject("B");
+    a->SetTag(Engine::EntityTag::Enemy);
+    b->SetTag(Engine::EntityTag::Enemy);
+
+    EXPECT_EQ(scene.GetActiveEntitiesWithTag(Engine::EntityTag::Enemy).size(), 2u);
+    EXPECT_EQ(scene.FindFirstGameObjectWithTag(Engine::EntityTag::Enemy), a);
+
+    // Deactivate A -> removed from Enemy bucket, B remains
+    a->SetActive(false);
+    EXPECT_EQ(scene.GetActiveEntitiesWithTag(Engine::EntityTag::Enemy).size(), 1u);
+    EXPECT_EQ(scene.FindFirstGameObjectWithTag(Engine::EntityTag::Enemy), b);
+
+    // Re-activate A and change B's tag -> only A in Enemy bucket
+    a->SetActive(true);
+    b->SetTag(Engine::EntityTag::Player);
+    EXPECT_EQ(scene.GetActiveEntitiesWithTag(Engine::EntityTag::Enemy).size(), 1u);
+    EXPECT_EQ(scene.FindFirstGameObjectWithTag(Engine::EntityTag::Enemy), a);
+    EXPECT_EQ(scene.FindFirstGameObjectWithTag(Engine::EntityTag::Player), b);
+
+    // Reparent A under inactive parent -> removed from Enemy bucket
+    auto* parent = scene.CreateGameObject("Parent");
+    parent->SetActive(false);
+    a->GetTransform()->SetParent(parent->GetTransform(), false);
+    EXPECT_EQ(scene.GetActiveEntitiesWithTag(Engine::EntityTag::Enemy).size(), 0u);
+    parent->SetActive(true);
+    EXPECT_EQ(scene.GetActiveEntitiesWithTag(Engine::EntityTag::Enemy).size(), 1u);
+
+    // Pool acquire/release syncs tag bucket
+    nlohmann::json prefabJson = {
+        { "Name", "PooledEnemy" },
+        { "Tag", "Enemy" },
+        { "Components", nlohmann::json::object() }
+    };
+    Engine::Prefab prefab(std::move(prefabJson));
+    scene.PrewarmPool("pool_test_enemy", prefab, 2u);
+    EXPECT_EQ(scene.GetActiveEntitiesWithTag(Engine::EntityTag::Enemy).size(), 1u);
+
+    auto* pooled = scene.AcquirePooled("pool_test_enemy", prefab);
+    ASSERT_NE(pooled, nullptr);
+    EXPECT_EQ(scene.GetActiveEntitiesWithTag(Engine::EntityTag::Enemy).size(), 2u);
+
+    scene.ReleaseToPool("pool_test_enemy", pooled);
+    EXPECT_EQ(scene.GetActiveEntitiesWithTag(Engine::EntityTag::Enemy).size(), 1u);
+
+    // Destroy A -> removed immediately
+    scene.DestroyGameObject(a);
+    EXPECT_EQ(scene.GetActiveEntitiesWithTag(Engine::EntityTag::Enemy).size(), 0u);
+}
+
+TEST(TagsAndLayersTest, ActiveCameraCacheUpdatesOnToggleAndDestroy) {
+    Engine::Scene scene("ActiveCameraCacheTest");
+    auto* camGo1 = scene.CreateGameObject("Cam1");
+    auto* cam1 = camGo1->AddComponent<Engine::CameraComponent>();
+    cam1->Camera.SetFOVDegrees(45.0f);
+
+    auto* camGo2 = scene.CreateGameObject("Cam2");
+    auto* cam2 = camGo2->AddComponent<Engine::CameraComponent>();
+    cam2->Camera.SetFOVDegrees(60.0f);
+
+    EXPECT_EQ(scene.GetActiveCameraComponent(), cam1);
+    EXPECT_FLOAT_EQ(scene.GetActiveCamera().GetFOVDegrees(), 45.0f);
+
+    // Disable camGo1 -> cache falls through to cam2
+    camGo1->SetActive(false);
+    EXPECT_EQ(scene.GetActiveCameraComponent(), cam2);
+    EXPECT_FLOAT_EQ(scene.GetActiveCamera().GetFOVDegrees(), 60.0f);
+
+    // Re-enable camGo1 -> cam1 is first again
+    camGo1->SetActive(true);
+    EXPECT_EQ(scene.GetActiveCameraComponent(), cam1);
+
+    // Destroy camGo1 -> switches to cam2
+    scene.DestroyGameObject(camGo1);
+    scene.FlushEntityLifecycleQueues();
+    EXPECT_EQ(scene.GetActiveCameraComponent(), cam2);
+}
+
+TEST(TagsAndLayersTest, NonTerrainSpawnDestroyDoesNotDirtyTerrainCache) {
+    Engine::Scene scene("TerrainCacheDirtyTest");
+    scene.RefreshTerrainCache();
+    EXPECT_FALSE(scene.IsTerrainCacheDirty());
+
+    auto* prop = scene.CreateGameObject("SomeProp");
+    EXPECT_FALSE(scene.IsTerrainCacheDirty());
+
+    scene.DestroyGameObject(prop);
+    scene.FlushEntityLifecycleQueues();
+    EXPECT_FALSE(scene.IsTerrainCacheDirty());
 }
 
 } // namespace

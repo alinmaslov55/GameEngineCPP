@@ -1,6 +1,9 @@
 #include "Engine/Scene/GameObject.h"
 #include "Engine/Scene/Scene.h"
+#include "Engine/Scene/Components/CameraComponent.h"
 #include "Engine/Scene/Components/PointLightComponent.h"
+#include "Engine/Terrain/TerrainChunkManager.h"
+#include "Engine/Terrain/TerrainComponent.h"
 #include "Engine/Terrain/Tilemap.h"
 #include "Engine/Physics/PhysicsComponents.h"
 #include "Engine/Physics/PhysicsWorld2D.h"
@@ -189,10 +192,37 @@ void GameObject::OnPoolRelease() {
     }
 }
 
+void GameObject::SetTag(EntityTag tag) noexcept {
+    if (m_Tag == tag) {
+        return;
+    }
+    if (m_Scene) {
+        m_Scene->RemoveFromTagBucket(this);
+    }
+    m_Tag = tag;
+    if (m_Scene) {
+        m_Scene->SyncTagBucket(this);
+    }
+}
+
+void GameObject::SyncSceneHierarchyCaches() noexcept {
+    if (!m_Scene) {
+        return;
+    }
+    m_Scene->SyncTagBucket(this);
+    if (HasComponent<CameraComponent>()) {
+        m_Scene->InvalidateCameraCache();
+    }
+    if (HasComponent<TerrainChunkManager>() || HasComponent<TerrainComponent>()) {
+        m_Scene->InvalidateTerrainCache();
+    }
+}
+
 void GameObject::SetScene(Scene* scene) noexcept {
     if (m_Scene == scene) return;
     const bool hasPointLight = (m_ComponentMask & Detail::GetComponentTypeMask<PointLightComponent>()) != 0;
     if (m_Scene) {
+        m_Scene->RemoveFromTagBucket(this);
         if (HasFixedUpdate()) {
             m_Scene->UnregisterFixedUpdateEntity(this);
         }
@@ -202,6 +232,7 @@ void GameObject::SetScene(Scene* scene) noexcept {
     }
     m_Scene = scene;
     if (m_Scene) {
+        m_Scene->SyncTagBucket(this);
         if (HasFixedUpdate()) {
             m_Scene->RegisterFixedUpdateEntity(this);
         }

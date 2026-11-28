@@ -21,6 +21,8 @@ enum class EntityTag : uint16_t {
     Projectile
 };
 
+inline constexpr size_t kEntityTagCount = 12;
+
 namespace EntityLayer {
     constexpr uint32_t Default       = 1U << 0;
     constexpr uint32_t Environment   = 1U << 1;

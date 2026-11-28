@@ -44,6 +44,10 @@ public:
     CameraComponent();
     ~CameraComponent() override = default;
 
+    void OnEnable() override;
+    void OnDisable() override;
+    void OnDestroy() override;
+
     /// @brief Applies static projection and orientation settings to the underlying PerspectiveCamera
     void ApplySettings();
 

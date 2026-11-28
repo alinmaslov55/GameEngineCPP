@@ -1,5 +1,7 @@
 #include "Engine/Scene/Components/CameraComponent.h"
 #include "Engine/Core/Time.h"
+#include "Engine/Scene/GameObject.h"
+#include "Engine/Scene/Scene.h"
 #include "Engine/Utils/Logger.h"
 
 #include <cmath>
@@ -24,6 +26,30 @@ CameraComponent::CameraComponent()
     : Camera(32.0f, 16.0f / 9.0f, 0.1f, 250.0f),
       m_CurrentDistance(Distance) {
     ApplySettings();
+}
+
+void CameraComponent::OnEnable() {
+    if (auto* go = GetGameObject()) {
+        if (auto* scene = go->GetScene()) {
+            scene->InvalidateCameraCache();
+        }
+    }
+}
+
+void CameraComponent::OnDisable() {
+    if (auto* go = GetGameObject()) {
+        if (auto* scene = go->GetScene()) {
+            scene->InvalidateCameraCache();
+        }
+    }
+}
+
+void CameraComponent::OnDestroy() {
+    if (auto* go = GetGameObject()) {
+        if (auto* scene = go->GetScene()) {
+            scene->InvalidateCameraCache();
+        }
+    }
 }
 
 void CameraComponent::ApplySettings() {
