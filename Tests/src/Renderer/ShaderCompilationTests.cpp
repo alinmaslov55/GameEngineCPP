@@ -100,6 +100,42 @@ TEST(ShaderCompilationTest, Batch2DCompilesAndLinksCleanly) {
     EXPECT_NE(shader.GetUniformLocation("u_Textures"), -1);
 }
 
+TEST(ShaderCompilationTest, SplitBatch2DShadersCompileAndLinkCleanly) {
+    struct VariantExpectation {
+        const char* path;
+        bool expectLightSpace;
+        bool expectTextures;
+    };
+    const VariantExpectation variants[] = {
+        { "Sandbox/assets/shaders/Batch2D_Shadow.glsl",       false, true },
+        { "Sandbox/assets/shaders/Batch2D_Particle.glsl",     false, true },
+        { "Sandbox/assets/shaders/Batch2D_UI.glsl",           false, true },
+        { "Sandbox/assets/shaders/Batch2D_OpaqueGround.glsl", true,  true },
+        { "Sandbox/assets/shaders/Batch2D_Cutout.glsl",       true,  true },
+    };
+
+    for (const auto& v : variants) {
+        ASSERT_TRUE(std::filesystem::exists(v.path)) << "Missing split shader: " << v.path;
+    }
+
+    ScopedGLContext gl;
+    if (!gl.valid) {
+        GTEST_SKIP() << "No OpenGL context available for live split Batch2D shader compilation test.";
+    }
+
+    for (const auto& v : variants) {
+        Engine::Shader shader(v.path);
+        ASSERT_NE(shader.GetRendererID(), 0u) << v.path << " failed to compile or link!";
+        EXPECT_NE(shader.GetUniformLocation("u_ViewProjection"), -1) << v.path;
+        if (v.expectTextures) {
+            EXPECT_NE(shader.GetUniformLocation("u_Textures"), -1) << v.path;
+        }
+        if (v.expectLightSpace) {
+            EXPECT_NE(shader.GetUniformLocation("u_LightSpaceMatrix"), -1) << v.path;
+        }
+    }
+}
+
 TEST(ShaderCompilationTest, PostProcessShadersCompileAndLinkCleanly) {
     ScopedGLContext gl;
     if (!gl.valid) {

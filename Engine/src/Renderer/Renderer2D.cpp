@@ -46,6 +46,8 @@ struct Renderer2DStorage {
 
     std::shared_ptr<VertexArray> QuadVertexArray;
     std::shared_ptr<VertexBuffer> QuadVertexBuffer;
+    std::array<std::shared_ptr<Shader>, static_cast<size_t>(Renderer2D::BatchShaderVariant::Count)> Shaders{};
+    Renderer2D::BatchShaderVariant ActiveVariant = Renderer2D::BatchShaderVariant::Cutout;
     std::shared_ptr<Shader> TextureShader;
     uint32_t WhiteTexture = 0;
     uint32_t DissolveNoiseTexture = 0;
@@ -202,14 +204,33 @@ void Renderer2D::Init() {
         samplers[i] = static_cast<int32_t>(i);
     }
 
-    std::string shaderPath = ResourceManager::ResolvePath("assets/shaders/Batch2D.glsl");
-    s_Data->TextureShader = std::make_shared<Shader>(shaderPath);
-    s_Data->TextureShader->Bind();
-    s_Data->TextureShader->SetIntArray("u_Textures", samplers, Renderer2DStorage::MaxTextureSlots);
-    s_Data->TextureShader->SetInt("u_ShadowMap", static_cast<int>(Renderer2DStorage::ShadowMapTextureSlot));
-    s_Data->TextureShader->SetInt("u_TorchShadowMap", static_cast<int>(Renderer2DStorage::TorchShadowMapTextureSlot));
-    s_Data->TextureShader->SetInt("u_DissolveNoise", static_cast<int>(Renderer2DStorage::DissolveNoiseTextureSlot));
-    s_Data->TextureShader->BindUniformBlock("PointLightBlock", SceneLightingData::PointLightUBOBinding);
+    auto loadVariant = [&](Renderer2D::BatchShaderVariant variant, const char* relPath,
+                           bool hasShadows, bool hasPointLights, bool hasDissolve) {
+        const std::string shaderPath = ResourceManager::ResolvePath(relPath);
+        auto shader = std::make_shared<Shader>(shaderPath);
+        shader->Bind();
+        shader->SetIntArray("u_Textures", samplers, Renderer2DStorage::MaxTextureSlots);
+        if (hasShadows) {
+            shader->SetInt("u_ShadowMap", static_cast<int>(Renderer2DStorage::ShadowMapTextureSlot));
+            shader->SetInt("u_TorchShadowMap", static_cast<int>(Renderer2DStorage::TorchShadowMapTextureSlot));
+        }
+        if (hasDissolve) {
+            shader->SetInt("u_DissolveNoise", static_cast<int>(Renderer2DStorage::DissolveNoiseTextureSlot));
+        }
+        if (hasPointLights) {
+            shader->BindUniformBlock("PointLightBlock", SceneLightingData::PointLightUBOBinding);
+        }
+        s_Data->Shaders[static_cast<size_t>(variant)] = std::move(shader);
+    };
+
+    loadVariant(Renderer2D::BatchShaderVariant::Cutout,       "assets/shaders/Batch2D_Cutout.glsl",       true,  true,  true);
+    loadVariant(Renderer2D::BatchShaderVariant::Shadow,       "assets/shaders/Batch2D_Shadow.glsl",       false, false, true);
+    loadVariant(Renderer2D::BatchShaderVariant::Particle,     "assets/shaders/Batch2D_Particle.glsl",     false, true,  false);
+    loadVariant(Renderer2D::BatchShaderVariant::UI,           "assets/shaders/Batch2D_UI.glsl",           false, false, false);
+    loadVariant(Renderer2D::BatchShaderVariant::OpaqueGround, "assets/shaders/Batch2D_OpaqueGround.glsl", true,  true,  false);
+
+    s_Data->ActiveVariant = Renderer2D::BatchShaderVariant::Cutout;
+    s_Data->TextureShader = s_Data->Shaders[static_cast<size_t>(Renderer2D::BatchShaderVariant::Cutout)];
 
     // Initialize 3D / 2.5D Line Batching (EDT-02)
     s_Data->LineVertexArray = std::make_shared<VertexArray>();
@@ -275,7 +296,13 @@ void Renderer2D::ApplyLightingUniforms(const SceneLightingData* lighting) {
     auto& shader = *s_Data->TextureShader;
     shader.Bind();
 
-    if (lighting && lighting->LightingActive) {
+    const bool supportsLighting = (s_Data->ActiveVariant == Renderer2D::BatchShaderVariant::Cutout ||
+                                   s_Data->ActiveVariant == Renderer2D::BatchShaderVariant::OpaqueGround ||
+                                   s_Data->ActiveVariant == Renderer2D::BatchShaderVariant::Particle);
+    const bool supportsShadows = (s_Data->ActiveVariant == Renderer2D::BatchShaderVariant::Cutout ||
+                                  s_Data->ActiveVariant == Renderer2D::BatchShaderVariant::OpaqueGround);
+
+    if (lighting && lighting->LightingActive && supportsLighting) {
         s_Data->BoundShadowTextureID = (lighting->ShadowsEnabled && lighting->ShadowMapTextureID != 0)
             ? lighting->ShadowMapTextureID
             : s_Data->WhiteTexture;
@@ -290,25 +317,27 @@ void Renderer2D::ApplyLightingUniforms(const SceneLightingData* lighting) {
         shader.SetFloat3("u_AmbientColor", lighting->AmbientColor);
         shader.SetFloat("u_AmbientIntensity", lighting->AmbientIntensity);
 
-        shader.SetInt("u_ShadowsEnabled", (lighting->ShadowsEnabled && lighting->ShadowMapTextureID != 0) ? 1 : 0);
-        shader.SetMat4("u_LightSpaceMatrix", lighting->LightSpaceMatrix);
-        shader.SetFloat("u_ShadowTexelSize", lighting->ShadowMapTexelSize);
-        shader.SetFloat("u_ShadowSoftness", lighting->ShadowSoftness);
-        shader.SetFloat("u_ShadowBias", lighting->ShadowBias);
+        if (supportsShadows) {
+            shader.SetInt("u_ShadowsEnabled", (lighting->ShadowsEnabled && lighting->ShadowMapTextureID != 0) ? 1 : 0);
+            shader.SetMat4("u_LightSpaceMatrix", lighting->LightSpaceMatrix);
+            shader.SetFloat("u_ShadowTexelSize", lighting->ShadowMapTexelSize);
+            shader.SetFloat("u_ShadowSoftness", lighting->ShadowSoftness);
+            shader.SetFloat("u_ShadowBias", lighting->ShadowBias);
 
-        const bool torchActive = (lighting->TorchShadowsEnabled && lighting->TorchShadowMapTextureID != 0);
-        shader.SetInt("u_TorchShadowsEnabled", torchActive ? 1 : 0);
-        if (torchActive) {
-            shader.SetFloat4("u_TorchShadowPosRadius", lighting->TorchShadowPosRadius);
-            shader.SetFloat2("u_TorchShadowTexelSize", lighting->TorchShadowTexelSize);
-            shader.SetFloat("u_TorchShadowSoftness", lighting->TorchShadowSoftness);
-            shader.SetFloat("u_TorchShadowBias", lighting->TorchShadowBias);
-            static constexpr const char* kTorchMatNames[4] = {
-                "u_TorchLightMatrices[0]", "u_TorchLightMatrices[1]",
-                "u_TorchLightMatrices[2]", "u_TorchLightMatrices[3]"
-            };
-            for (int q = 0; q < 4; ++q) {
-                shader.SetMat4(kTorchMatNames[q], lighting->TorchLightMatrices[static_cast<size_t>(q)]);
+            const bool torchActive = (lighting->TorchShadowsEnabled && lighting->TorchShadowMapTextureID != 0);
+            shader.SetInt("u_TorchShadowsEnabled", torchActive ? 1 : 0);
+            if (torchActive) {
+                shader.SetFloat4("u_TorchShadowPosRadius", lighting->TorchShadowPosRadius);
+                shader.SetFloat2("u_TorchShadowTexelSize", lighting->TorchShadowTexelSize);
+                shader.SetFloat("u_TorchShadowSoftness", lighting->TorchShadowSoftness);
+                shader.SetFloat("u_TorchShadowBias", lighting->TorchShadowBias);
+                static constexpr const char* kTorchMatNames[4] = {
+                    "u_TorchLightMatrices[0]", "u_TorchLightMatrices[1]",
+                    "u_TorchLightMatrices[2]", "u_TorchLightMatrices[3]"
+                };
+                for (int q = 0; q < 4; ++q) {
+                    shader.SetMat4(kTorchMatNames[q], lighting->TorchLightMatrices[static_cast<size_t>(q)]);
+                }
             }
         }
     } else {
@@ -323,13 +352,21 @@ void Renderer2D::ApplyLightingUniforms(const SceneLightingData* lighting) {
             glActiveTexture(GL_TEXTURE0);
         }
 
-        shader.SetInt("u_LightingEnabled", 0);
-        shader.SetInt("u_ShadowsEnabled", 0);
-        shader.SetInt("u_TorchShadowsEnabled", 0);
+        if (supportsLighting) {
+            shader.SetInt("u_LightingEnabled", 0);
+        }
+        if (supportsShadows) {
+            shader.SetInt("u_ShadowsEnabled", 0);
+            shader.SetInt("u_TorchShadowsEnabled", 0);
+        }
     }
 }
 
 void Renderer2D::ApplyWindUniforms(const SceneWindData* wind) {
+    if (s_Data->ActiveVariant != Renderer2D::BatchShaderVariant::Cutout &&
+        s_Data->ActiveVariant != Renderer2D::BatchShaderVariant::Shadow) {
+        return;
+    }
     auto& shader = *s_Data->TextureShader;
     shader.Bind();
 
@@ -347,8 +384,18 @@ void Renderer2D::ApplyWindUniforms(const SceneWindData* wind) {
     }
 }
 
-void Renderer2D::BeginScene(const PerspectiveCamera& camera, bool depthTest, float defaultAlphaCutoff) {
+static void SelectBatchShader(Renderer2DStorage& data, Renderer2D::BatchShaderVariant variant) noexcept {
+    data.ActiveVariant = variant;
+    const auto& selected = data.Shaders[static_cast<size_t>(variant)];
+    if (selected) {
+        data.TextureShader = selected;
+    }
+}
+
+void Renderer2D::BeginScene(const PerspectiveCamera& camera, bool depthTest, float defaultAlphaCutoff,
+                            BatchShaderVariant variant) {
     if (!s_Data) return;
+    SelectBatchShader(*s_Data, variant);
     Renderer::SetDepthTest(depthTest);
     s_Data->DefaultAlphaCutoff = defaultAlphaCutoff;
     ApplyLightingUniforms(nullptr);
@@ -361,8 +408,10 @@ void Renderer2D::BeginScene(const PerspectiveCamera& camera, bool depthTest, flo
 void Renderer2D::BeginScene(const PerspectiveCamera& camera,
                             const SceneLightingData& lighting,
                             bool depthTest,
-                            float defaultAlphaCutoff) {
+                            float defaultAlphaCutoff,
+                            BatchShaderVariant variant) {
     if (!s_Data) return;
+    SelectBatchShader(*s_Data, variant);
     Renderer::SetDepthTest(depthTest);
     s_Data->DefaultAlphaCutoff = defaultAlphaCutoff;
     ApplyLightingUniforms(&lighting);
@@ -374,9 +423,10 @@ void Renderer2D::BeginScene(const PerspectiveCamera& camera,
 
 void Renderer2D::BeginShadowPass(const glm::mat4& lightSpaceMatrix, float defaultAlphaCutoff) {
     if (!s_Data) return;
+    SelectBatchShader(*s_Data, BatchShaderVariant::Shadow);
     Renderer::SetDepthTest(true);
     s_Data->DefaultAlphaCutoff = defaultAlphaCutoff;
-    ApplyLightingUniforms(nullptr); // Unbinds ShadowMap from slot 15 to prevent FBO feedback loop
+    ApplyLightingUniforms(nullptr); // Unbinds ShadowMap from slot 13/14 to prevent FBO feedback loop
     ApplyWindUniforms(nullptr);
     s_Data->CurrentViewProjection = lightSpaceMatrix;
     s_Data->TextureShader->SetMat4("u_ViewProjection", s_Data->CurrentViewProjection);
@@ -385,6 +435,7 @@ void Renderer2D::BeginShadowPass(const glm::mat4& lightSpaceMatrix, float defaul
 
 void Renderer2D::BeginScene(const OrthographicCamera& camera) {
     if (!s_Data) return;
+    SelectBatchShader(*s_Data, BatchShaderVariant::UI);
     Renderer::SetDepthTest(false);
     s_Data->DefaultAlphaCutoff = 0.0f;
     ApplyLightingUniforms(nullptr);
@@ -394,8 +445,10 @@ void Renderer2D::BeginScene(const OrthographicCamera& camera) {
     StartBatch();
 }
 
-void Renderer2D::BeginScene(const glm::mat4& projectionMatrix, bool depthTest, float defaultAlphaCutoff) {
+void Renderer2D::BeginScene(const glm::mat4& projectionMatrix, bool depthTest, float defaultAlphaCutoff,
+                            BatchShaderVariant variant) {
     if (!s_Data) return;
+    SelectBatchShader(*s_Data, variant);
     Renderer::SetDepthTest(depthTest);
     s_Data->DefaultAlphaCutoff = defaultAlphaCutoff;
     ApplyLightingUniforms(nullptr);

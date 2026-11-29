@@ -56,10 +56,11 @@ TEST(DeferredLifecycleTest, DeferredSpawnInsideUpdateLoop) {
 }
 
 TEST(DeferredLifecycleTest, DeferredDestroyInsideUpdateLoop) {
+    std::vector<int> externalDestroyCounts(5, 0);
+    std::vector<Engine::GameObject*> victims;
+    std::vector<Engine::GameObject*> targetsToDestroy;
     Engine::Scene scene("DeferredDestroyTest");
 
-    std::vector<Engine::GameObject*> victims;
-    std::vector<int> externalDestroyCounts(5, 0);
     for (int i = 0; i < 5; ++i) {
         auto* obj = scene.CreateGameObject("Victim_" + std::to_string(i));
         victims.push_back(obj);
@@ -67,7 +68,7 @@ TEST(DeferredLifecycleTest, DeferredDestroyInsideUpdateLoop) {
         tracker->externalDestroyCount = &externalDestroyCounts[i];
     }
 
-    std::vector<Engine::GameObject*> targetsToDestroy = { victims[1], victims[3] };
+    targetsToDestroy = { victims[1], victims[3] };
     auto* destroyerObj = scene.CreateGameObject("Destroyer");
     auto* destroyerComp = destroyerObj->AddComponent<CallbackLifecycleComponent>();
     destroyerComp->onUpdate = [&](Engine::GameObject*, float) {

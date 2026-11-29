@@ -578,10 +578,30 @@ SceneRenderContext SceneRenderer::GatherRenderContext(Scene& scene, const Perspe
     return ctx;
 }
 
+namespace {
+uint32_t ResolveStandeeTexID(const StandeeRenderCommand& cmd) noexcept {
+    const auto* sprite = cmd.sprite;
+    if (!sprite) return 0;
+    if (const auto& subTexture = sprite->GetSubTexture()) {
+        if (const auto& tex = subTexture->GetTexture()) {
+            return tex->GetRendererID();
+        }
+    } else if (const auto& tex = sprite->GetTexture()) {
+        return tex->GetRendererID();
+    }
+    return 0;
+}
+} // namespace
+
 void SceneRenderer::RenderPassShadowMap(SceneRenderContext& ctx) {
     if (!ctx.dirLight || !ctx.dirLight->CastShadows || ctx.dirLight->SunIntensity <= 0.001f || !ShadowMap::IsValid()) {
         return;
     }
+
+    std::sort(m_ShadowStandeeCommands.begin(), m_ShadowStandeeCommands.end(),
+              [](const StandeeRenderCommand& a, const StandeeRenderCommand& b) noexcept {
+                  return ResolveStandeeTexID(a) < ResolveStandeeTexID(b);
+              });
 
     const glm::vec3 sunRightXZ = ctx.dirLight->GetSunRightXZ();
     const glm::vec3 worldUp = { 0.0f, 1.0f, 0.0f };
@@ -650,6 +670,11 @@ void SceneRenderer::RenderPassTorchShadowMap(SceneRenderContext& ctx) {
             continue;
         }
 
+        std::sort(m_TorchQuadrantScratch.begin(), m_TorchQuadrantScratch.end(),
+                  [](const StandeeRenderCommand& a, const StandeeRenderCommand& b) noexcept {
+                      return ResolveStandeeTexID(a) < ResolveStandeeTexID(b);
+                  });
+
         TorchShadowMap::BeginQuadrant(quadrant);
         Renderer2D::BeginShadowPass(lightVP, 0.15f);
         if (ctx.windComp) {
@@ -681,9 +706,10 @@ void SceneRenderer::RenderPassGroundPlane(SceneRenderContext& ctx) {
         hasSplatTerrain = true;
     }
 
-    // 1B. Discrete XZ Tilemaps (layered cleanly at +0.002f above splatmap when coexisting)
+    // 1B. Discrete XZ Tilemaps (no discard -> Early-Z enabled via OpaqueGround shader)
     Renderer::SetPolygonOffset(true, hasSplatTerrain ? 0.5f : 1.0f, hasSplatTerrain ? 0.5f : 1.0f);
-    Renderer2D::BeginScene(*ctx.activeCam, ctx.lighting, /*depthTest=*/true, /*defaultAlphaCutoff=*/0.0f);
+    Renderer2D::BeginScene(*ctx.activeCam, ctx.lighting, /*depthTest=*/true, /*defaultAlphaCutoff=*/0.0f,
+                           Renderer2D::BatchShaderVariant::OpaqueGround);
 
     const glm::mat4 groundFlatRotation = glm::rotate(glm::mat4(1.0f), glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
     const float tileOverlayLift = hasSplatTerrain ? 0.002f : 0.0f;
@@ -733,6 +759,13 @@ void SceneRenderer::RenderPassGroundPlane(SceneRenderContext& ctx) {
                 Renderer2D::DrawGroundTile(worldPos, tileSize, subTexture, glm::vec4(1.0f), 0.0f, 0.0f, 0.02f);
             }
         }
+    }
+
+    // Switch to Cutout shader if decals/flat sprites use alpha cutoff or dissolve
+    if (!m_FlatDecalScratch.empty() || (ctx.decalManager && ctx.decalManager->GetActiveCount() > 0u)) {
+        Renderer2D::EndScene();
+        Renderer2D::BeginScene(*ctx.activeCam, ctx.lighting, /*depthTest=*/true, /*defaultAlphaCutoff=*/0.0f,
+                               Renderer2D::BatchShaderVariant::Cutout);
     }
 
     // Render FlatGround decal sprites just above the tilemap
@@ -785,16 +818,18 @@ void SceneRenderer::RenderPassGroundPlane(SceneRenderContext& ctx) {
 }
 
 void SceneRenderer::RenderPassCutoutStandees(SceneRenderContext& ctx) {
-    // Schwartzian transform sort: back-to-front by precalculated viewDepth (NaN-safe strict weak ordering)
+    // Sort front-to-back by precalculated viewDepth for maximum Early-Z rejection on hard cutouts
     std::sort(m_StandeeCommands.begin(), m_StandeeCommands.end(), [](const auto& a, const auto& b) noexcept {
         const bool aFin = std::isfinite(a.viewDepth);
         const bool bFin = std::isfinite(b.viewDepth);
         if (aFin != bFin) return aFin;
-        return aFin ? (a.viewDepth > b.viewDepth) : false;
+        return aFin ? (a.viewDepth < b.viewDepth) : false;
     });
 
     const glm::vec3 camRightXZ = ctx.activeCam->GetRightXZ();
-    Renderer2D::BeginScene(*ctx.activeCam, ctx.lighting, /*depthTest=*/true, /*defaultAlphaCutoff=*/0.15f);
+    if (glad_glDisable) glDisable(GL_BLEND);
+    Renderer2D::BeginScene(*ctx.activeCam, ctx.lighting, /*depthTest=*/true, /*defaultAlphaCutoff=*/0.15f,
+                           Renderer2D::BatchShaderVariant::Cutout);
     if (ctx.windComp) {
         Renderer2D::SetWindData(ctx.BuildWindUniforms(camRightXZ));
     }
@@ -802,6 +837,7 @@ void SceneRenderer::RenderPassCutoutStandees(SceneRenderContext& ctx) {
     Renderer2D::DrawStandeesParallel(m_StandeeCommands, ctx.activeCam->GetRight(), ctx.activeCam->GetUp(), camRightXZ, /*isShadowPass=*/false);
 
     Renderer2D::EndScene();
+    if (glad_glEnable) glEnable(GL_BLEND);
 
     // Canopy Occlusion / Shadow Sight Silhouette Pass:
     // Second lightweight draw state for entities flagged RenderSilhouette == true occluded by foreground geometry.
@@ -835,7 +871,8 @@ void SceneRenderer::RenderPassCutoutStandees(SceneRenderContext& ctx) {
 
 void SceneRenderer::RenderPassParticles(SceneRenderContext& ctx) {
     Renderer::SetDepthMask(false);
-    Renderer2D::BeginScene(*ctx.activeCam, ctx.lighting, /*depthTest=*/true, /*defaultAlphaCutoff=*/0.0f);
+    Renderer2D::BeginScene(*ctx.activeCam, ctx.lighting, /*depthTest=*/true, /*defaultAlphaCutoff=*/0.0f,
+                           Renderer2D::BatchShaderVariant::Particle);
 
     for (ParticleSystem* particleSystem : m_ParticleScratch) {
         if (!particleSystem) continue;

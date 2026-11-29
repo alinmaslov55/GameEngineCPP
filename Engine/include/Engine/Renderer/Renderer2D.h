@@ -38,15 +38,27 @@ static_assert(sizeof(LineVertex) == 28, "LineVertex layout size must be 28 bytes
 
 class Renderer2D {
 public:
+    enum class BatchShaderVariant : uint8_t {
+        Cutout = 0,
+        Shadow,
+        Particle,
+        UI,
+        OpaqueGround,
+        Count
+    };
+
     static void Init();
     static void Shutdown();
     [[nodiscard]] static bool IsInitialized() noexcept;
 
-    static void BeginScene(const PerspectiveCamera& camera, bool depthTest = true, float defaultAlphaCutoff = 0.0f);
-    static void BeginScene(const PerspectiveCamera& camera, const SceneLightingData& lighting, bool depthTest = true, float defaultAlphaCutoff = 0.0f);
+    static void BeginScene(const PerspectiveCamera& camera, bool depthTest = true, float defaultAlphaCutoff = 0.0f,
+                           BatchShaderVariant variant = BatchShaderVariant::Cutout);
+    static void BeginScene(const PerspectiveCamera& camera, const SceneLightingData& lighting, bool depthTest = true,
+                           float defaultAlphaCutoff = 0.0f, BatchShaderVariant variant = BatchShaderVariant::Cutout);
     static void BeginShadowPass(const glm::mat4& lightSpaceMatrix, float defaultAlphaCutoff = 0.15f);
     static void BeginScene(const OrthographicCamera& camera);
-    static void BeginScene(const glm::mat4& projectionMatrix, bool depthTest = false, float defaultAlphaCutoff = 0.0f);
+    static void BeginScene(const glm::mat4& projectionMatrix, bool depthTest = false, float defaultAlphaCutoff = 0.0f,
+                           BatchShaderVariant variant = BatchShaderVariant::UI);
     static void EndScene();
     static void Flush();
     static void NextBatch();
