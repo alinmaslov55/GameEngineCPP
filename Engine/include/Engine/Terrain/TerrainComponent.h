@@ -16,10 +16,19 @@ namespace Engine {
 
 struct TerrainLayer {
     std::shared_ptr<Texture> LayerTexture = nullptr;
+    std::string DiffusePath;
     std::string HeightMapPath;
     std::string NormalMapPath;
     float TilingScale = 0.45f; // UV repeats per world meter
     float Glossiness = 0.15f;  // Specular glossiness [0..1] packed into NormalRoughnessArray.a
+
+    [[nodiscard]] const std::string& GetDiffuseFilepath() const noexcept {
+        if (!DiffusePath.empty()) {
+            return DiffusePath;
+        }
+        static const std::string kEmpty;
+        return LayerTexture ? LayerTexture->GetFilepath() : kEmpty;
+    }
 };
 
 class TerrainComponent final : public Component {
@@ -61,6 +70,7 @@ public:
     void SetEdgeDarkening(float darkening);
 
     void SetLayerTexture(uint32_t layerIndex, const std::shared_ptr<Texture>& texture);
+    void SetLayerTexturePath(uint32_t layerIndex, const std::string& path);
     void SetLayerHeightMapPath(uint32_t layerIndex, const std::string& path);
     void SetLayerNormalMapPath(uint32_t layerIndex, const std::string& path);
     void SetLayerTilingScale(uint32_t layerIndex, float tilingScale);

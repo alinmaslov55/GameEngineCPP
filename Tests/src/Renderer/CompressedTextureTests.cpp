@@ -1,7 +1,9 @@
 #include <gtest/gtest.h>
 #include "Engine/Core/ResourceManager.h"
 #include "Engine/Core/JobSystem.h"
+#include "Engine/Renderer/TerrainTexturePacker.h"
 #include "Engine/Renderer/Texture.h"
+#include "Engine/Renderer/Texture2DArray.h"
 #include <stb_image_write.h>
 
 #include <algorithm>
@@ -411,6 +413,66 @@ TEST(CompressedTextureTest, CompressedSetDataGuard) {
     tex.SetData(dummyRgba.data(), static_cast<uint32_t>(dummyRgba.size()));
     tex.SetSubData(0, 0, 8, 8, dummyRgba.data());
     EXPECT_TRUE(tex.IsCompressed());
+}
+
+TEST(CompressedTextureTest, CompressedBC7AndBC5TerrainSlicesAndTexture2DArray) {
+    const std::filesystem::path tempDir = std::filesystem::temp_directory_path() / "perf11_dds_slice_test";
+    std::error_code ec;
+    std::filesystem::remove_all(tempDir, ec);
+    std::filesystem::create_directories(tempDir, ec);
+
+    const std::filesystem::path bc7Path = tempDir / "grass_ah.dds";
+    const std::filesystem::path bc5Path = tempDir / "grass_n.dds";
+
+    {
+        auto bc7Bytes = CreateSyntheticDDS(16, 16, 3, 98 /* DXGI_FORMAT_BC7_UNORM */);
+        std::ofstream out(bc7Path, std::ios::binary);
+        ASSERT_TRUE(out.is_open());
+        out.write(reinterpret_cast<const char*>(bc7Bytes.data()), static_cast<std::streamsize>(bc7Bytes.size()));
+    }
+    {
+        auto bc5Bytes = CreateSyntheticDDS(16, 16, 3, 83 /* DXGI_FORMAT_BC5_UNORM */);
+        std::ofstream out(bc5Path, std::ios::binary);
+        ASSERT_TRUE(out.is_open());
+        out.write(reinterpret_cast<const char*>(bc5Bytes.data()), static_cast<std::streamsize>(bc5Bytes.size()));
+    }
+
+    Engine::PackedTerrainSlice bc7Slice;
+    ASSERT_TRUE(Engine::TerrainTexturePacker::LoadCompressedDDSSlice(bc7Path.string(), bc7Slice));
+    EXPECT_TRUE(bc7Slice.IsCompressed());
+    EXPECT_EQ(bc7Slice.Width, 16u);
+    EXPECT_EQ(bc7Slice.Height, 16u);
+    EXPECT_EQ(bc7Slice.MipCount, 3u);
+    EXPECT_EQ(bc7Slice.CompressedGLFormat, GL_COMPRESSED_RGBA_BPTC_UNORM);
+    ASSERT_EQ(bc7Slice.MipSizes.size(), 3u);
+
+    Engine::PackedTerrainSlice bc5Slice;
+    ASSERT_TRUE(Engine::TerrainTexturePacker::LoadCompressedDDSSlice(bc5Path.string(), bc5Slice));
+    EXPECT_TRUE(bc5Slice.IsCompressed());
+    EXPECT_EQ(bc5Slice.CompressedGLFormat, GL_COMPRESSED_RG_RGTC2);
+
+    // Fallback compressed mip-chain generators match exact dimensions and mip counts
+    Engine::PackedTerrainSlice solidBC7;
+    Engine::TerrainTexturePacker::BuildSolidBC7MipChain(16u, 16u, 3u, GL_COMPRESSED_RGBA_BPTC_UNORM, { 62, 98, 66, 255 }, solidBC7);
+    EXPECT_EQ(solidBC7.MipSizes, bc7Slice.MipSizes);
+
+    Engine::PackedTerrainSlice flatBC5;
+    Engine::TerrainTexturePacker::BuildFlatBC5MipChain(16u, 16u, 3u, GL_COMPRESSED_RG_RGTC2, flatBC5);
+    EXPECT_EQ(flatBC5.MipSizes, bc5Slice.MipSizes);
+
+    // Upload into compressed Texture2DArray (headless-safe)
+    Engine::Texture2DArray compressedArray(16u, 16u, 8u, GL_COMPRESSED_RGBA_BPTC_UNORM, 3u, true, true);
+    EXPECT_TRUE(compressedArray.IsCompressed());
+    EXPECT_EQ(compressedArray.GetCompressedGLFormat(), GL_COMPRESSED_RGBA_BPTC_UNORM);
+    EXPECT_EQ(compressedArray.GetMipCount(), 3u);
+    for (uint32_t m = 0; m < bc7Slice.MipCount; ++m) {
+        compressedArray.SetCompressedLayerData(0u, m, bc7Slice.MipDimensions[m].x, bc7Slice.MipDimensions[m].y,
+                                               bc7Slice.MipSizes[m], bc7Slice.Data.data() + bc7Slice.MipOffsets[m]);
+    }
+    EXPECT_TRUE(compressedArray.HasUploadedLayer(0u));
+    EXPECT_FALSE(compressedArray.HasUploadedLayer(1u));
+
+    std::filesystem::remove_all(tempDir, ec);
 }
 
 } // namespace

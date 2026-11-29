@@ -99,6 +99,8 @@ void ParticleSystem::Emit(const ParticleProps& particleProps) {
     } else {
         particle.flipbookStartFrame = 0u;
     }
+
+    ExpandBoundsForParticle(particle);
 }
 
 void ParticleSystem::EmitBurst(const ParticleProps& props, uint32_t count) {
@@ -186,6 +188,53 @@ void ParticleSystem::Update(float deltaTime) {
             ++i;
         }
     }
+
+    RecomputeBounds();
+}
+
+void ParticleSystem::ExpandBoundsForParticle(const Particle& particle) noexcept {
+    const float halfSize = std::max(particle.sizeBegin, particle.sizeEnd) * 0.5f + 0.1f;
+    const glm::vec3 pMin = particle.position - glm::vec3(halfSize);
+    const glm::vec3 pMax = particle.position + glm::vec3(halfSize);
+    if (!m_HasValidBounds) {
+        m_BoundsMin = pMin;
+        m_BoundsMax = pMax;
+        m_HasValidBounds = true;
+    } else {
+        m_BoundsMin = glm::min(m_BoundsMin, pMin);
+        m_BoundsMax = glm::max(m_BoundsMax, pMax);
+    }
+    m_BoundsCenter = 0.5f * (m_BoundsMin + m_BoundsMax);
+    m_BoundsRadius = std::max(0.1f, glm::length(0.5f * (m_BoundsMax - m_BoundsMin)));
+}
+
+void ParticleSystem::RecomputeBounds() noexcept {
+    if (m_ActiveParticleCount == 0) {
+        m_HasValidBounds = false;
+        m_BoundsMin = glm::vec3(0.0f);
+        m_BoundsMax = glm::vec3(0.0f);
+        m_BoundsCenter = glm::vec3(0.0f);
+        m_BoundsRadius = 0.0f;
+        return;
+    }
+
+    const Particle& first = m_ParticlePool[0];
+    const float firstHalf = std::max(first.sizeBegin, first.sizeEnd) * 0.5f + 0.1f;
+    glm::vec3 minP = first.position - glm::vec3(firstHalf);
+    glm::vec3 maxP = first.position + glm::vec3(firstHalf);
+
+    for (uint32_t i = 1; i < m_ActiveParticleCount; ++i) {
+        const Particle& p = m_ParticlePool[i];
+        const float half = std::max(p.sizeBegin, p.sizeEnd) * 0.5f + 0.1f;
+        minP = glm::min(minP, p.position - glm::vec3(half));
+        maxP = glm::max(maxP, p.position + glm::vec3(half));
+    }
+
+    m_BoundsMin = minP;
+    m_BoundsMax = maxP;
+    m_BoundsCenter = 0.5f * (minP + maxP);
+    m_BoundsRadius = std::max(0.1f, glm::length(0.5f * (maxP - minP)));
+    m_HasValidBounds = true;
 }
 
 void ParticleSystem::Reset() noexcept {
@@ -197,6 +246,11 @@ void ParticleSystem::Reset() noexcept {
     m_ActiveParticleCount = 0;
     m_PoolIndex = 0;
     m_EmitAccumulator = 0.0f;
+    m_HasValidBounds = false;
+    m_BoundsMin = glm::vec3(0.0f);
+    m_BoundsMax = glm::vec3(0.0f);
+    m_BoundsCenter = glm::vec3(0.0f);
+    m_BoundsRadius = 0.0f;
 }
 
 uint32_t ParticleSystem::ComputeFlipbookFrameIndex(

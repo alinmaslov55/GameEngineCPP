@@ -3,6 +3,7 @@
 
 #include "Engine/Terrain/TerrainComponent.h"
 #include "Engine/Terrain/SurfaceSample.h"
+#include "Engine/Core/ResourceManager.h"
 
 #include <algorithm>
 #include <array>
@@ -25,6 +26,17 @@ inline void SetLayerTexture(std::array<TerrainLayer, TerrainComponent::MaxLayers
         texture->SetWrapRepeat(true);
     }
     layers[layerIndex].LayerTexture = texture;
+    layers[layerIndex].DiffusePath = texture ? texture->GetFilepath() : std::string{};
+}
+
+inline void SetLayerTexturePath(std::array<TerrainLayer, TerrainComponent::MaxLayers>& layers,
+                                uint32_t layerIndex,
+                                const std::string& path) {
+    if (layerIndex >= TerrainComponent::MaxLayers) {
+        return;
+    }
+    layers[layerIndex].LayerTexture.reset();
+    layers[layerIndex].DiffusePath = path.empty() ? std::string{} : ResourceManager::ResolvePath(path);
 }
 
 inline void SetLayerHeightMapPath(std::array<TerrainLayer, TerrainComponent::MaxLayers>& layers,

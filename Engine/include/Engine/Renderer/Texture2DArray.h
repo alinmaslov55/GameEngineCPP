@@ -24,6 +24,13 @@ public:
                    uint32_t layers = MaxLayers,
                    bool linearFilter = true,
                    bool repeatWrap = true);
+    Texture2DArray(uint32_t width,
+                   uint32_t height,
+                   uint32_t layers,
+                   uint32_t compressedGLFormat,
+                   uint32_t mipCount,
+                   bool linearFilter = true,
+                   bool repeatWrap = true);
     ~Texture2DArray();
 
     Texture2DArray(const Texture2DArray&) = delete;
@@ -36,6 +43,13 @@ public:
 
     /// @brief Uploads tightly packed RGBA8 pixel data (width * height * 4 bytes) to `layerIndex`.
     void SetLayerData(uint32_t layerIndex, const void* rgba8Data, bool generateMips = true);
+    /// @brief Uploads one mip level of pre-compressed block data (BC7, BC5, S3TC, etc.) to `layerIndex`.
+    void SetCompressedLayerData(uint32_t layerIndex,
+                                uint32_t mipLevel,
+                                uint32_t mipWidth,
+                                uint32_t mipHeight,
+                                uint32_t sizeBytes,
+                                const void* compressedData);
     void GenerateMipmaps();
 
     [[nodiscard]] uint32_t GetWidth() const noexcept { return m_Width; }
@@ -43,6 +57,9 @@ public:
     [[nodiscard]] uint32_t GetLayers() const noexcept { return m_Layers; }
     [[nodiscard]] uint32_t GetRendererID() const noexcept { return m_RendererID; }
     [[nodiscard]] float GetAppliedAnisotropy() const noexcept { return m_AppliedAnisotropy; }
+    [[nodiscard]] bool IsCompressed() const noexcept { return m_CompressedGLFormat != 0u; }
+    [[nodiscard]] uint32_t GetCompressedGLFormat() const noexcept { return m_CompressedGLFormat; }
+    [[nodiscard]] uint32_t GetMipCount() const noexcept { return m_MipCount; }
     [[nodiscard]] bool HasUploadedLayer(uint32_t layerIndex) const noexcept {
         return layerIndex < m_UploadedLayers.size() && m_UploadedLayers[layerIndex];
     }
@@ -120,6 +137,8 @@ private:
     bool m_LinearFilter = true;
     bool m_RepeatWrap = true;
     float m_AppliedAnisotropy = 1.0f;
+    uint32_t m_CompressedGLFormat = 0;
+    uint32_t m_MipCount = 1;
     std::vector<uint8_t> m_UploadedLayers;
 };
 

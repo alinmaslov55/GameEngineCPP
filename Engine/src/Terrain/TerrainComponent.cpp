@@ -113,6 +113,13 @@ void TerrainComponent::SetLayerTexture(uint32_t layerIndex, const std::shared_pt
     }
 }
 
+void TerrainComponent::SetLayerTexturePath(uint32_t layerIndex, const std::string& path) {
+    TerrainHelpers::SetLayerTexturePath(m_Layers, layerIndex, path);
+    if (layerIndex < MaxLayers) {
+        ENGINE_CORE_DEBUG("TerrainComponent: Set layer {} texture path '{}'", layerIndex, path);
+    }
+}
+
 void TerrainComponent::SetLayerHeightMapPath(uint32_t layerIndex, const std::string& path) {
     TerrainHelpers::SetLayerHeightMapPath(m_Layers, layerIndex, path);
 }

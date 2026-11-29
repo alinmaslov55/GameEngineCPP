@@ -1,6 +1,7 @@
 #ifndef RENDERER_TERRAINRENDERER_H
 #define RENDERER_TERRAINRENDERER_H
 
+#include "Engine/Math/Frustum.h"
 #include "Engine/Renderer/PerspectiveCamera.h"
 #include "Engine/Renderer/SceneLighting.h"
 #include "Engine/Terrain/TerrainComponent.h"
@@ -32,9 +33,23 @@ public:
                                    const PerspectiveCamera& camera,
                                    const SceneLightingData* lighting = nullptr);
 
+    [[nodiscard]] static bool IsTerrainVisible(const Frustum& frustum,
+                                               const glm::vec3& origin,
+                                               float worldWidth,
+                                               float worldDepth) noexcept;
+
+    [[nodiscard]] static bool IsChunkVisible(const Frustum& frustum,
+                                             const glm::vec3& chunkOrigin,
+                                             float chunkSize) noexcept;
+
     static void SyncLayerTextures(const std::array<TerrainLayer, TerrainComponent::MaxLayers>& layers);
-    static size_t GetCachedLayerSetCount();
-    static uint64_t GetActiveLayerSetHash();
+    static void FlushAsyncLayerLoads();
+    [[nodiscard]] static uint64_t ComputeLayerSetSignatureHash(const std::array<TerrainLayer, TerrainComponent::MaxLayers>& layers) noexcept;
+    [[nodiscard]] static size_t GetCachedLayerSetCount();
+    [[nodiscard]] static uint64_t GetActiveLayerSetHash();
+    [[nodiscard]] static bool IsActiveLayerSetReady();
+    [[nodiscard]] static uint32_t GetLastRenderedChunkCount();
+    [[nodiscard]] static uint32_t GetLastCulledChunkCount();
 };
 
 } // namespace Engine

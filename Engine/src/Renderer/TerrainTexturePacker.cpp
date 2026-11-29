@@ -1,4 +1,5 @@
 #include "Engine/Renderer/TerrainTexturePacker.h"
+#include "Engine/Renderer/DDSLoader.h"
 #include "Engine/Core/ResourceManager.h"
 #include "Engine/Utils/Logger.h"
 
@@ -8,6 +9,7 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 
 namespace Engine {
@@ -107,6 +109,12 @@ std::string ProbeCompanionSuffix(const std::filesystem::path& diffusePath,
         std::string resolved;
         const std::string candidate = (dir / name).string();
         if (FileExistsResolved(candidate, resolved)) {
+            return resolved;
+        }
+        // Also probe pre-compressed .dds sibling if source suffix file wasn't matched directly
+        std::filesystem::path ddsCandidate(candidate);
+        ddsCandidate.replace_extension(".dds");
+        if (FileExistsResolved(ddsCandidate.string(), resolved)) {
             return resolved;
         }
     }
@@ -468,6 +476,128 @@ bool TerrainTexturePacker::BuildNormalGlossSliceFromFiles(const std::string& nor
                                 targetW,
                                 targetH,
                                 outRgba8);
+}
+
+bool TerrainTexturePacker::LoadCompressedDDSSlice(const std::string& ddsPath, PackedTerrainSlice& outSlice) {
+    outSlice = PackedTerrainSlice{};
+    std::string resolvedPath;
+    if (!FileExistsResolved(ddsPath, resolvedPath) || !DDSLoader::IsDDS(resolvedPath)) {
+        return false;
+    }
+
+    std::ifstream file(resolvedPath, std::ios::binary | std::ios::ate);
+    if (!file) {
+        return false;
+    }
+    const std::streamsize fileSize = file.tellg();
+    if (fileSize < 128) {
+        return false;
+    }
+    file.seekg(0, std::ios::beg);
+    std::vector<uint8_t> raw(static_cast<size_t>(fileSize));
+    if (!file.read(reinterpret_cast<char*>(raw.data()), fileSize)) {
+        return false;
+    }
+
+    const DDSInfo info = DDSLoader::ParseDDS(raw.data(), raw.size());
+    if (!info.Valid || info.Mips.empty() || info.GLFormat == 0u) {
+        return false;
+    }
+
+    outSlice.Width = static_cast<uint32_t>(info.Width);
+    outSlice.Height = static_cast<uint32_t>(info.Height);
+    outSlice.MipCount = info.MipCount;
+    outSlice.CompressedGLFormat = info.GLFormat;
+
+    size_t totalBytes = 0;
+    for (const auto& mip : info.Mips) {
+        totalBytes += mip.SizeBytes;
+    }
+    outSlice.Data.resize(totalBytes);
+    outSlice.MipOffsets.reserve(info.Mips.size());
+    outSlice.MipSizes.reserve(info.Mips.size());
+    outSlice.MipDimensions.reserve(info.Mips.size());
+
+    size_t writeOffset = 0;
+    for (const auto& mip : info.Mips) {
+        outSlice.MipOffsets.push_back(static_cast<uint32_t>(writeOffset));
+        outSlice.MipSizes.push_back(mip.SizeBytes);
+        outSlice.MipDimensions.emplace_back(static_cast<uint32_t>(mip.Width), static_cast<uint32_t>(mip.Height));
+        std::memcpy(outSlice.Data.data() + writeOffset, mip.Data, mip.SizeBytes);
+        writeOffset += mip.SizeBytes;
+    }
+    return true;
+}
+
+namespace {
+void BuildUniformCompressedMipChain(uint32_t width,
+                                    uint32_t height,
+                                    uint32_t mipCount,
+                                    uint32_t compressedGLFormat,
+                                    const uint8_t block16[16],
+                                    PackedTerrainSlice& outSlice) {
+    outSlice = PackedTerrainSlice{};
+    outSlice.Width = std::max(1u, width);
+    outSlice.Height = std::max(1u, height);
+    outSlice.MipCount = std::max(1u, mipCount);
+    outSlice.CompressedGLFormat = compressedGLFormat;
+
+    uint32_t curW = outSlice.Width;
+    uint32_t curH = outSlice.Height;
+    size_t totalBytes = 0;
+    for (uint32_t m = 0; m < outSlice.MipCount; ++m) {
+        const uint32_t blocksX = std::max(1u, (curW + 3u) / 4u);
+        const uint32_t blocksY = std::max(1u, (curH + 3u) / 4u);
+        const uint32_t mipSize = blocksX * blocksY * 16u;
+        outSlice.MipOffsets.push_back(static_cast<uint32_t>(totalBytes));
+        outSlice.MipSizes.push_back(mipSize);
+        outSlice.MipDimensions.emplace_back(curW, curH);
+        totalBytes += mipSize;
+        curW = std::max(1u, curW / 2u);
+        curH = std::max(1u, curH / 2u);
+    }
+
+    outSlice.Data.resize(totalBytes);
+    for (size_t offset = 0; offset < totalBytes; offset += 16u) {
+        std::memcpy(outSlice.Data.data() + offset, block16, 16u);
+    }
+}
+} // namespace
+
+void TerrainTexturePacker::BuildSolidBC7MipChain(uint32_t width,
+                                                 uint32_t height,
+                                                 uint32_t mipCount,
+                                                 uint32_t compressedGLFormat,
+                                                 const glm::u8vec4& rgba,
+                                                 PackedTerrainSlice& outSlice) {
+    // Encode exact BC7 Mode 6 constant block (7-bit endpoints + P-bit=0, indices=0)
+    const uint64_t r7 = static_cast<uint64_t>(rgba.r >> 1);
+    const uint64_t g7 = static_cast<uint64_t>(rgba.g >> 1);
+    const uint64_t b7 = static_cast<uint64_t>(rgba.b >> 1);
+    const uint64_t a7 = static_cast<uint64_t>(rgba.a >> 1);
+    const uint64_t word0 = 0x40ULL |
+                           (r7 << 7)  | (r7 << 14) |
+                           (g7 << 21) | (g7 << 28) |
+                           (b7 << 35) | (b7 << 42) |
+                           (a7 << 49) | (a7 << 56);
+    const uint64_t word1 = 0ULL;
+    uint8_t block[16]{};
+    std::memcpy(block + 0, &word0, 8);
+    std::memcpy(block + 8, &word1, 8);
+    BuildUniformCompressedMipChain(width, height, mipCount, compressedGLFormat, block, outSlice);
+}
+
+void TerrainTexturePacker::BuildFlatBC5MipChain(uint32_t width,
+                                                uint32_t height,
+                                                uint32_t mipCount,
+                                                uint32_t compressedGLFormat,
+                                                PackedTerrainSlice& outSlice) {
+    // BC5 RGTC2 block: 8 bytes R (128,128) + 8 bytes G (128,128) -> flat tangent normal (0, 0, +1)
+    const uint8_t block[16] = {
+        128u, 128u, 0u, 0u, 0u, 0u, 0u, 0u,
+        128u, 128u, 0u, 0u, 0u, 0u, 0u, 0u
+    };
+    BuildUniformCompressedMipChain(width, height, mipCount, compressedGLFormat, block, outSlice);
 }
 
 } // namespace Engine

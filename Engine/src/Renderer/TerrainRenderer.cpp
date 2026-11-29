@@ -1,16 +1,19 @@
 #include "Engine/Renderer/TerrainRenderer.h"
+#include "Engine/Renderer/DDSLoader.h"
 #include "Engine/Renderer/RHI/Buffer.h"
 #include "Engine/Renderer/RHI/Renderer.h"
 #include "Engine/Renderer/RHI/Shader.h"
 #include "Engine/Renderer/Texture.h"
 #include "Engine/Renderer/Texture2DArray.h"
 #include "Engine/Renderer/RHI/VertexArray.h"
+#include "Engine/Core/JobSystem.h"
 #include "Engine/Core/ResourceManager.h"
 #include "Engine/Utils/Logger.h"
 
 #include <glad/glad.h>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -21,6 +24,20 @@
 namespace Engine {
 
 namespace {
+
+constexpr uint32_t kMaxSlicesPerFrame = 2;
+constexpr uint32_t kGLCompressedRG_RGTC2 = 0x8DBD;
+constexpr uint32_t kGLCompressedSignedRG_RGTC2 = 0x8DBE;
+constexpr uint32_t kGLCompressedRGBA_BPTC_UNORM = 0x8E8C;
+constexpr uint32_t kGLCompressedSRGB_Alpha_BPTC_UNORM = 0x8E8D;
+
+bool IsBC7Format(uint32_t glFormat) noexcept {
+    return glFormat == kGLCompressedRGBA_BPTC_UNORM || glFormat == kGLCompressedSRGB_Alpha_BPTC_UNORM;
+}
+
+bool IsBC5Format(uint32_t glFormat) noexcept {
+    return glFormat == kGLCompressedRG_RGTC2 || glFormat == kGLCompressedSignedRG_RGTC2;
+}
 
 struct TerrainVertex {
     glm::vec3 LocalPosition;
@@ -38,12 +55,30 @@ static const std::array<glm::u8vec4, TerrainComponent::MaxLayers> kFallbackLayer
     glm::u8vec4( 90,  86,  78, 255)  // 7: Spare 2
 }};
 
+struct AsyncLayerBuildState {
+    struct LayerResult {
+        PackedTerrainSlice AlbedoHeight;
+        PackedTerrainSlice NormalGloss;
+        bool HasAlbedoSource = false;
+        bool HasNormalSource = false;
+    };
+
+    std::atomic<bool> Cancelled{ false };
+    std::atomic<uint32_t> CompletedLayers{ 0 };
+    std::vector<JobHandle> WorkerJobs;
+    std::array<LayerResult, TerrainComponent::MaxLayers> Results{};
+    bool StorageAllocated = false;
+    uint32_t NextUploadLayer = 0;
+};
+
 struct TerrainLayerSetEntry {
     uint64_t SetHash = 0;
     std::shared_ptr<Texture2DArray> AlbedoHeightArray;
     std::shared_ptr<Texture2DArray> NormalRoughnessArray;
     std::array<uint64_t, TerrainComponent::MaxLayers> LayerHashes{};
     uint64_t LastUsedFrame = 0;
+    bool Ready = false;
+    std::shared_ptr<AsyncLayerBuildState> AsyncState;
 };
 
 struct TerrainRendererStorage {
@@ -57,6 +92,10 @@ struct TerrainRendererStorage {
     std::unordered_map<uint64_t, std::unique_ptr<TerrainLayerSetEntry>> LayerSetCache;
     TerrainLayerSetEntry* ActiveLayerSet = nullptr;
     uint64_t FrameCounter = 0;
+
+    // 1x1x8 fallback arrays rendered seamlessly while worker threads pack/stream the 1024x1024 arrays
+    std::shared_ptr<Texture2DArray> FallbackAlbedoArray;
+    std::shared_ptr<Texture2DArray> FallbackNormalArray;
 
     std::shared_ptr<Texture> FallbackSplatTex0;
     std::shared_ptr<Texture> FallbackSplatTex1;
@@ -73,6 +112,9 @@ struct TerrainRendererStorage {
     glm::vec2 BrushCenterXZ = { 0.0f, 0.0f };
     float BrushRadiusWorld = 1.25f;
     float BrushFalloff = 0.65f;
+
+    uint32_t LastRenderedChunkCount = 0;
+    uint32_t LastCulledChunkCount = 0;
 };
 
 std::unique_ptr<TerrainRendererStorage> s_TerrainData = nullptr;
@@ -90,19 +132,25 @@ inline uint64_t Fnv1a64Str(const std::string& str, uint64_t hash = 1469598103934
     return Fnv1a64(str.data(), str.size(), hash);
 }
 
+std::string NormalizeLayerPath(const std::string& rawPath) {
+    if (rawPath.empty()) {
+        return {};
+    }
+    return ResourceManager::ResolvePath(rawPath);
+}
+
 uint64_t ComputeLayerSignatureHash(const TerrainLayer& layer, uint32_t layerIndex) noexcept {
     uint64_t hash = 14695981039346656037ull;
     hash = Fnv1a64(&layerIndex, sizeof(layerIndex), hash);
 
-    const std::string& diffusePath = layer.LayerTexture ? layer.LayerTexture->GetFilepath() : "";
-    const uint32_t texId = layer.LayerTexture ? layer.LayerTexture->GetRendererID() : 0u;
-    const uint8_t loaded = (layer.LayerTexture && layer.LayerTexture->IsLoaded()) ? 1u : 0u;
+    // Hash only resolved file paths (ignoring GPU rendererID/loaded state) so async loads never thrash the hash
+    const std::string diffusePath = NormalizeLayerPath(layer.GetDiffuseFilepath());
+    const std::string heightPath  = NormalizeLayerPath(layer.HeightMapPath);
+    const std::string normalPath  = NormalizeLayerPath(layer.NormalMapPath);
 
-    hash = Fnv1a64(&texId, sizeof(texId), hash);
-    hash = Fnv1a64(&loaded, sizeof(loaded), hash);
     hash = Fnv1a64Str(diffusePath, hash);
-    hash = Fnv1a64Str(layer.HeightMapPath, hash);
-    hash = Fnv1a64Str(layer.NormalMapPath, hash);
+    hash = Fnv1a64Str(heightPath, hash);
+    hash = Fnv1a64Str(normalPath, hash);
 
     return hash;
 }
@@ -116,6 +164,235 @@ uint64_t ComputeLayerSetHash(const std::array<TerrainLayer, TerrainComponent::Ma
     return setHash;
 }
 
+void BuildLayerWorkerTask(uint32_t layerIndex,
+                          const std::string& diffusePath,
+                          const std::string& heightPath,
+                          const std::string& normalPath,
+                          AsyncLayerBuildState& state) {
+    if (state.Cancelled.load(std::memory_order_acquire)) {
+        state.CompletedLayers.fetch_add(1u, std::memory_order_release);
+        return;
+    }
+
+    auto& out = state.Results[layerIndex];
+    const ResolvedTerrainMaps resolved = TerrainTexturePacker::ResolveTerrainMapCompanions(
+        diffusePath,
+        heightPath,
+        normalPath
+    );
+    const std::string& effectiveDiffuse = !resolved.DiffusePath.empty() ? resolved.DiffusePath : diffusePath;
+    out.HasAlbedoSource = !effectiveDiffuse.empty() || !resolved.HeightPath.empty();
+    out.HasNormalSource = !resolved.NormalPath.empty();
+
+    bool loadedCompressedAlbedo = false;
+    if (!effectiveDiffuse.empty() && resolved.HeightPath.empty() && DDSLoader::IsDDS(effectiveDiffuse)) {
+        loadedCompressedAlbedo = TerrainTexturePacker::LoadCompressedDDSSlice(effectiveDiffuse, out.AlbedoHeight);
+    }
+    if (!loadedCompressedAlbedo) {
+        if (TerrainTexturePacker::BuildAlbedoHeightSliceFromFiles(
+                effectiveDiffuse,
+                resolved.HeightPath,
+                Texture2DArray::DefaultWidth,
+                Texture2DArray::DefaultHeight,
+                kFallbackLayerColors[layerIndex],
+                out.AlbedoHeight.Data)) {
+            out.AlbedoHeight.Width = Texture2DArray::DefaultWidth;
+            out.AlbedoHeight.Height = Texture2DArray::DefaultHeight;
+            out.AlbedoHeight.CompressedGLFormat = 0u;
+            out.AlbedoHeight.MipCount = 1u;
+        }
+    }
+
+    if (state.Cancelled.load(std::memory_order_acquire)) {
+        state.CompletedLayers.fetch_add(1u, std::memory_order_release);
+        return;
+    }
+
+    bool loadedCompressedNormal = false;
+    if (!resolved.NormalPath.empty() && DDSLoader::IsDDS(resolved.NormalPath)) {
+        loadedCompressedNormal = TerrainTexturePacker::LoadCompressedDDSSlice(resolved.NormalPath, out.NormalGloss);
+    }
+    if (!loadedCompressedNormal) {
+        if (TerrainTexturePacker::BuildNormalGlossSliceFromFiles(
+                resolved.NormalPath,
+                1.0f,
+                Texture2DArray::DefaultWidth,
+                Texture2DArray::DefaultHeight,
+                out.NormalGloss.Data)) {
+            out.NormalGloss.Width = Texture2DArray::DefaultWidth;
+            out.NormalGloss.Height = Texture2DArray::DefaultHeight;
+            out.NormalGloss.CompressedGLFormat = 0u;
+            out.NormalGloss.MipCount = 1u;
+        }
+    }
+
+    state.CompletedLayers.fetch_add(1u, std::memory_order_release);
+}
+
+void AllocateLayerSetArrays(TerrainLayerSetEntry& entry, AsyncLayerBuildState& state) {
+    // Check if all active albedo slices use a uniform pre-compressed BC7 DDS format
+    bool hasCompressedAlbedo = false;
+    bool compatibleCompressedAlbedo = true;
+    uint32_t albedoW = 0, albedoH = 0, albedoFmt = 0, albedoMips = 1;
+    for (uint32_t i = 0; i < TerrainComponent::MaxLayers; ++i) {
+        const auto& res = state.Results[i];
+        if (!res.HasAlbedoSource) {
+            continue;
+        }
+        if (!res.AlbedoHeight.IsCompressed()) {
+            compatibleCompressedAlbedo = false;
+            break;
+        }
+        if (!hasCompressedAlbedo) {
+            hasCompressedAlbedo = true;
+            albedoW = res.AlbedoHeight.Width;
+            albedoH = res.AlbedoHeight.Height;
+            albedoFmt = res.AlbedoHeight.CompressedGLFormat;
+            albedoMips = res.AlbedoHeight.MipCount;
+        } else if (res.AlbedoHeight.Width != albedoW ||
+                   res.AlbedoHeight.Height != albedoH ||
+                   res.AlbedoHeight.CompressedGLFormat != albedoFmt ||
+                   res.AlbedoHeight.MipCount != albedoMips) {
+            compatibleCompressedAlbedo = false;
+            break;
+        }
+    }
+
+    if (hasCompressedAlbedo && compatibleCompressedAlbedo && IsBC7Format(albedoFmt)) {
+        for (uint32_t i = 0; i < TerrainComponent::MaxLayers; ++i) {
+            if (!state.Results[i].AlbedoHeight.IsCompressed()) {
+                TerrainTexturePacker::BuildSolidBC7MipChain(
+                    albedoW, albedoH, albedoMips, albedoFmt, kFallbackLayerColors[i], state.Results[i].AlbedoHeight
+                );
+            }
+        }
+        entry.AlbedoHeightArray = std::make_shared<Texture2DArray>(
+            albedoW, albedoH, TerrainComponent::MaxLayers, albedoFmt, albedoMips, true, true
+        );
+    } else {
+        entry.AlbedoHeightArray = std::make_shared<Texture2DArray>(
+            Texture2DArray::DefaultWidth, Texture2DArray::DefaultHeight, TerrainComponent::MaxLayers, true, true
+        );
+    }
+
+    // Check if all active normal slices use a uniform pre-compressed BC5/BC7 DDS format
+    bool hasCompressedNormal = false;
+    bool compatibleCompressedNormal = true;
+    uint32_t normW = 0, normH = 0, normFmt = 0, normMips = 1;
+    for (uint32_t i = 0; i < TerrainComponent::MaxLayers; ++i) {
+        const auto& res = state.Results[i];
+        if (!res.HasNormalSource) {
+            continue;
+        }
+        if (!res.NormalGloss.IsCompressed()) {
+            compatibleCompressedNormal = false;
+            break;
+        }
+        if (!hasCompressedNormal) {
+            hasCompressedNormal = true;
+            normW = res.NormalGloss.Width;
+            normH = res.NormalGloss.Height;
+            normFmt = res.NormalGloss.CompressedGLFormat;
+            normMips = res.NormalGloss.MipCount;
+        } else if (res.NormalGloss.Width != normW ||
+                   res.NormalGloss.Height != normH ||
+                   res.NormalGloss.CompressedGLFormat != normFmt ||
+                   res.NormalGloss.MipCount != normMips) {
+            compatibleCompressedNormal = false;
+            break;
+        }
+    }
+
+    if (hasCompressedNormal && compatibleCompressedNormal && (IsBC5Format(normFmt) || IsBC7Format(normFmt))) {
+        for (uint32_t i = 0; i < TerrainComponent::MaxLayers; ++i) {
+            if (!state.Results[i].NormalGloss.IsCompressed()) {
+                if (IsBC5Format(normFmt)) {
+                    TerrainTexturePacker::BuildFlatBC5MipChain(
+                        normW, normH, normMips, normFmt, state.Results[i].NormalGloss
+                    );
+                } else {
+                    TerrainTexturePacker::BuildSolidBC7MipChain(
+                        normW, normH, normMips, normFmt, glm::u8vec4(128, 128, 255, 255), state.Results[i].NormalGloss
+                    );
+                }
+            }
+        }
+        entry.NormalRoughnessArray = std::make_shared<Texture2DArray>(
+            normW, normH, TerrainComponent::MaxLayers, normFmt, normMips, true, true
+        );
+    } else {
+        entry.NormalRoughnessArray = std::make_shared<Texture2DArray>(
+            Texture2DArray::DefaultWidth, Texture2DArray::DefaultHeight, TerrainComponent::MaxLayers, true, true
+        );
+    }
+
+    state.StorageAllocated = true;
+}
+
+void UploadPackedSliceToLayer(Texture2DArray& array, uint32_t layerIndex, const PackedTerrainSlice& slice) {
+    if (array.IsCompressed() && slice.IsCompressed()) {
+        for (uint32_t m = 0; m < slice.MipCount && m < slice.MipOffsets.size(); ++m) {
+            array.SetCompressedLayerData(layerIndex,
+                                         m,
+                                         slice.MipDimensions[m].x,
+                                         slice.MipDimensions[m].y,
+                                         slice.MipSizes[m],
+                                         slice.Data.data() + slice.MipOffsets[m]);
+        }
+    } else if (!array.IsCompressed() && !slice.IsCompressed() && !slice.Data.empty()) {
+        array.SetLayerData(layerIndex, slice.Data.data(), /*generateMips=*/false);
+    }
+}
+
+void PumpLayerSetBuild(TerrainLayerSetEntry& entry, uint32_t maxSlicesThisCall) {
+    if (entry.Ready || !entry.AsyncState) {
+        return;
+    }
+
+    auto& state = *entry.AsyncState;
+    if (state.CompletedLayers.load(std::memory_order_acquire) < TerrainComponent::MaxLayers) {
+        return;
+    }
+
+    if (!state.StorageAllocated) {
+        AllocateLayerSetArrays(entry, state);
+    }
+
+    uint32_t uploaded = 0;
+    while (uploaded < maxSlicesThisCall && state.NextUploadLayer < TerrainComponent::MaxLayers) {
+        const uint32_t i = state.NextUploadLayer++;
+        auto& res = state.Results[i];
+        if (entry.AlbedoHeightArray) {
+            UploadPackedSliceToLayer(*entry.AlbedoHeightArray, i, res.AlbedoHeight);
+        }
+        if (entry.NormalRoughnessArray) {
+            UploadPackedSliceToLayer(*entry.NormalRoughnessArray, i, res.NormalGloss);
+        }
+        std::vector<uint8_t>().swap(res.AlbedoHeight.Data);
+        std::vector<uint8_t>().swap(res.NormalGloss.Data);
+        ++uploaded;
+    }
+
+    if (state.NextUploadLayer >= TerrainComponent::MaxLayers) {
+        if (entry.AlbedoHeightArray && !entry.AlbedoHeightArray->IsCompressed()) {
+            entry.AlbedoHeightArray->GenerateMipmaps();
+        }
+        if (entry.NormalRoughnessArray && !entry.NormalRoughnessArray->IsCompressed()) {
+            entry.NormalRoughnessArray->GenerateMipmaps();
+        }
+        if (!state.WorkerJobs.empty()) {
+            JobSystem::WaitAll(state.WorkerJobs);
+            state.WorkerJobs.clear();
+        }
+        entry.Ready = true;
+        entry.AsyncState.reset();
+        ENGINE_CORE_DEBUG("TerrainRenderer: Async terrain layer set ready (hash {:016x}, {}x{})",
+                          entry.SetHash,
+                          entry.AlbedoHeightArray ? entry.AlbedoHeightArray->GetWidth() : 0u,
+                          entry.AlbedoHeightArray ? entry.AlbedoHeightArray->GetHeight() : 0u);
+    }
+}
+
 void SyncLayerTextureArrays(const std::array<TerrainLayer, TerrainComponent::MaxLayers>& layers) {
     if (!s_TerrainData) {
         return;
@@ -123,6 +400,9 @@ void SyncLayerTextureArrays(const std::array<TerrainLayer, TerrainComponent::Max
 
     const uint64_t setHash = ComputeLayerSetHash(layers);
     if (s_TerrainData->ActiveLayerSet && s_TerrainData->ActiveLayerSet->SetHash == setHash) {
+        if (!s_TerrainData->ActiveLayerSet->Ready) {
+            PumpLayerSetBuild(*s_TerrainData->ActiveLayerSet, kMaxSlicesPerFrame);
+        }
         return;
     }
 
@@ -130,6 +410,9 @@ void SyncLayerTextureArrays(const std::array<TerrainLayer, TerrainComponent::Max
     if (it != s_TerrainData->LayerSetCache.end()) {
         s_TerrainData->ActiveLayerSet = it->second.get();
         s_TerrainData->ActiveLayerSet->LastUsedFrame = ++s_TerrainData->FrameCounter;
+        if (!s_TerrainData->ActiveLayerSet->Ready) {
+            PumpLayerSetBuild(*s_TerrainData->ActiveLayerSet, kMaxSlicesPerFrame);
+        }
         return;
     }
 
@@ -149,72 +432,50 @@ void SyncLayerTextureArrays(const std::array<TerrainLayer, TerrainComponent::Max
                 foundOldest = true;
             }
         }
-        if (foundOldest) {
-            s_TerrainData->LayerSetCache.erase(oldestKey);
-        } else {
-            s_TerrainData->LayerSetCache.erase(s_TerrainData->LayerSetCache.begin());
+        auto evictIt = foundOldest ? s_TerrainData->LayerSetCache.find(oldestKey) : s_TerrainData->LayerSetCache.begin();
+        if (evictIt != s_TerrainData->LayerSetCache.end()) {
+            if (evictIt->second && evictIt->second->AsyncState) {
+                evictIt->second->AsyncState->Cancelled.store(true, std::memory_order_release);
+                if (!evictIt->second->AsyncState->WorkerJobs.empty()) {
+                    JobSystem::WaitAll(evictIt->second->AsyncState->WorkerJobs);
+                }
+            }
+            s_TerrainData->LayerSetCache.erase(evictIt);
         }
     }
 
     auto newEntry = std::make_unique<TerrainLayerSetEntry>();
     newEntry->SetHash = setHash;
     newEntry->LastUsedFrame = ++s_TerrainData->FrameCounter;
-    newEntry->AlbedoHeightArray = std::make_shared<Texture2DArray>(
-        Texture2DArray::DefaultWidth,
-        Texture2DArray::DefaultHeight,
-        TerrainComponent::MaxLayers,
-        /*linearFilter=*/true,
-        /*repeatWrap=*/true
-    );
-    newEntry->NormalRoughnessArray = std::make_shared<Texture2DArray>(
-        Texture2DArray::DefaultWidth,
-        Texture2DArray::DefaultHeight,
-        TerrainComponent::MaxLayers,
-        /*linearFilter=*/true,
-        /*repeatWrap=*/true
-    );
 
-    const uint32_t arrayW = newEntry->AlbedoHeightArray->GetWidth();
-    const uint32_t arrayH = newEntry->AlbedoHeightArray->GetHeight();
-    std::vector<uint8_t> albedoHeightScratch;
-    std::vector<uint8_t> normalGlossScratch;
+    auto asyncState = std::make_shared<AsyncLayerBuildState>();
+    newEntry->AsyncState = asyncState;
+
+    const bool useAsyncJobs = JobSystem::IsInitialized();
+    if (useAsyncJobs) {
+        asyncState->WorkerJobs.reserve(TerrainComponent::MaxLayers);
+    }
 
     for (uint32_t i = 0; i < TerrainComponent::MaxLayers; ++i) {
         const auto& layer = layers[i];
         newEntry->LayerHashes[i] = ComputeLayerSignatureHash(layer, i);
 
-        const std::string diffusePath = layer.LayerTexture ? layer.LayerTexture->GetFilepath() : "";
-        const ResolvedTerrainMaps resolved = Texture2DArray::ResolveTerrainMapCompanions(
-            diffusePath,
-            layer.HeightMapPath,
-            layer.NormalMapPath
-        );
+        const std::string diffusePath = layer.GetDiffuseFilepath();
+        const std::string heightPath = layer.HeightMapPath;
+        const std::string normalPath = layer.NormalMapPath;
 
-        const std::string& effectiveDiffuse = !resolved.DiffusePath.empty() ? resolved.DiffusePath : diffusePath;
-        if (Texture2DArray::BuildAlbedoHeightSliceFromFiles(
-                effectiveDiffuse,
-                resolved.HeightPath,
-                arrayW,
-                arrayH,
-                kFallbackLayerColors[i],
-                albedoHeightScratch)) {
-            newEntry->AlbedoHeightArray->SetLayerData(i, albedoHeightScratch.data(), /*generateMips=*/false);
-        }
-
-        if (Texture2DArray::BuildNormalGlossSliceFromFiles(
-                resolved.NormalPath,
-                1.0f,
-                arrayW,
-                arrayH,
-                normalGlossScratch)) {
-            newEntry->NormalRoughnessArray->SetLayerData(i, normalGlossScratch.data(), /*generateMips=*/false);
+        if (useAsyncJobs) {
+            asyncState->WorkerJobs.push_back(JobSystem::Dispatch([i, diffusePath, heightPath, normalPath, asyncState]() {
+                BuildLayerWorkerTask(i, diffusePath, heightPath, normalPath, *asyncState);
+            }));
+        } else {
+            BuildLayerWorkerTask(i, diffusePath, heightPath, normalPath, *asyncState);
         }
     }
 
-    newEntry->AlbedoHeightArray->GenerateMipmaps();
-    newEntry->NormalRoughnessArray->GenerateMipmaps();
-    ENGINE_CORE_DEBUG("TerrainRenderer: Cached new terrain layer set (hash {:016x}, {}x{}) and generated mipmaps",
-                      setHash, arrayW, arrayH);
+    if (!useAsyncJobs) {
+        PumpLayerSetBuild(*newEntry, kMaxSlicesPerFrame);
+    }
 
     s_TerrainData->ActiveLayerSet = newEntry.get();
     s_TerrainData->LayerSetCache.emplace(setHash, std::move(newEntry));
@@ -261,10 +522,14 @@ void BindSplatShaderAndState(const std::array<TerrainLayer, TerrainComponent::Ma
                              const SceneLightingData* lighting) {
     SyncLayerTextureArrays(layers);
     if (s_TerrainData->ActiveLayerSet &&
+        s_TerrainData->ActiveLayerSet->Ready &&
         s_TerrainData->ActiveLayerSet->AlbedoHeightArray &&
         s_TerrainData->ActiveLayerSet->NormalRoughnessArray) {
         s_TerrainData->ActiveLayerSet->AlbedoHeightArray->Bind(2);
         s_TerrainData->ActiveLayerSet->NormalRoughnessArray->Bind(3);
+    } else if (s_TerrainData->FallbackAlbedoArray && s_TerrainData->FallbackNormalArray) {
+        s_TerrainData->FallbackAlbedoArray->Bind(2);
+        s_TerrainData->FallbackNormalArray->Bind(3);
     }
 
     std::array<float, TerrainComponent::MaxLayers> layerTiling{};
@@ -312,6 +577,28 @@ void BindSplatShaderAndState(const std::array<TerrainLayer, TerrainComponent::Ma
     Renderer::SetActiveTexture(0);
 }
 
+uint32_t ComputeBoundsLightMask(float minX, float minZ, float maxX, float maxZ, float groundY,
+                                const SceneLightingData* lighting) noexcept {
+    if (!lighting || !lighting->LightingActive || lighting->PointLightCount == 0u) {
+        return 0u;
+    }
+    const uint32_t count = std::min<uint32_t>(lighting->PointLightCount, 32u);
+    uint32_t mask = 0u;
+    for (uint32_t i = 0; i < count; ++i) {
+        const glm::vec4& pr = lighting->PointLights[i].PositionAndRadius;
+        const float cx = std::clamp(pr.x, minX, maxX);
+        const float cz = std::clamp(pr.z, minZ, maxZ);
+        const float dx = pr.x - cx;
+        const float dy = pr.y - groundY;
+        const float dz = pr.z - cz;
+        const float radius = std::max(pr.w, 0.05f);
+        if ((dx * dx + dy * dy + dz * dz) <= (radius * radius)) {
+            mask |= (1u << i);
+        }
+    }
+    return mask;
+}
+
 } // namespace
 
 void TerrainRenderer::Init() {
@@ -319,7 +606,7 @@ void TerrainRenderer::Init() {
         return;
     }
 
-    ENGINE_CORE_INFO("Initializing TerrainRenderer (8-Layer Texture2DArray + Height/Normal/Specular Shader)...");
+    ENGINE_CORE_INFO("Initializing TerrainRenderer (Async 8-Layer Texture2DArray + AABB Frustum Culling)...");
     s_TerrainData = std::make_unique<TerrainRendererStorage>();
 
     // Unit [0, 1] x [0, 1] XZ quad with upward +Y normal
@@ -351,6 +638,20 @@ void TerrainRenderer::Init() {
     s_TerrainData->FallbackSplatTex1 = std::make_shared<Texture>(
         1u, 1u, defaultSplatPixel1, /*linearFilter=*/false, /*repeatWrap=*/false
     );
+
+    s_TerrainData->FallbackAlbedoArray = std::make_shared<Texture2DArray>(
+        1u, 1u, TerrainComponent::MaxLayers, /*linearFilter=*/false, /*repeatWrap=*/true
+    );
+    s_TerrainData->FallbackNormalArray = std::make_shared<Texture2DArray>(
+        1u, 1u, TerrainComponent::MaxLayers, /*linearFilter=*/false, /*repeatWrap=*/true
+    );
+    const uint8_t flatNormal[4] = { 128u, 128u, 255u, 255u };
+    for (uint32_t i = 0; i < TerrainComponent::MaxLayers; ++i) {
+        const glm::u8vec4& c = kFallbackLayerColors[i];
+        const uint8_t solidPixel[4] = { c.r, c.g, c.b, 128u };
+        s_TerrainData->FallbackAlbedoArray->SetLayerData(i, solidPixel, false);
+        s_TerrainData->FallbackNormalArray->SetLayerData(i, flatNormal, false);
+    }
 
     if (glad_glGenTextures != nullptr) {
         glGenTextures(1, &s_TerrainData->FallbackShadowDepthID);
@@ -391,6 +692,16 @@ void TerrainRenderer::Shutdown() {
         return;
     }
     ENGINE_CORE_INFO("Shutting down TerrainRenderer...");
+    for (auto& [key, entryPtr] : s_TerrainData->LayerSetCache) {
+        (void)key;
+        if (entryPtr && entryPtr->AsyncState) {
+            entryPtr->AsyncState->Cancelled.store(true, std::memory_order_release);
+            if (!entryPtr->AsyncState->WorkerJobs.empty()) {
+                JobSystem::WaitAll(entryPtr->AsyncState->WorkerJobs);
+                entryPtr->AsyncState->WorkerJobs.clear();
+            }
+        }
+    }
     s_TerrainData.reset();
 }
 
@@ -413,35 +724,37 @@ void TerrainRenderer::ClearBrushPreview() {
     }
 }
 
-namespace {
-uint32_t ComputeBoundsLightMask(float minX, float minZ, float maxX, float maxZ, float groundY,
-                                const SceneLightingData* lighting) noexcept {
-    if (!lighting || !lighting->LightingActive || lighting->PointLightCount == 0u) {
-        return 0u;
-    }
-    const uint32_t count = std::min<uint32_t>(lighting->PointLightCount, 32u);
-    uint32_t mask = 0u;
-    for (uint32_t i = 0; i < count; ++i) {
-        const glm::vec4& pr = lighting->PointLights[i].PositionAndRadius;
-        const float cx = std::clamp(pr.x, minX, maxX);
-        const float cz = std::clamp(pr.z, minZ, maxZ);
-        const float dx = pr.x - cx;
-        const float dy = pr.y - groundY;
-        const float dz = pr.z - cz;
-        const float radius = std::max(pr.w, 0.05f);
-        if ((dx * dx + dy * dy + dz * dz) <= (radius * radius)) {
-            mask |= (1u << i);
-        }
-    }
-    return mask;
+bool TerrainRenderer::IsTerrainVisible(const Frustum& frustum,
+                                       const glm::vec3& origin,
+                                       float worldWidth,
+                                       float worldDepth) noexcept {
+    const float w = std::max(0.01f, worldWidth);
+    const float d = std::max(0.01f, worldDepth);
+    const glm::vec3 minBounds{ origin.x, origin.y - 0.5f, origin.z };
+    const glm::vec3 maxBounds{ origin.x + w, origin.y + 0.5f, origin.z + d };
+    return frustum.IntersectsAABB(minBounds, maxBounds);
 }
-} // namespace
+
+bool TerrainRenderer::IsChunkVisible(const Frustum& frustum,
+                                     const glm::vec3& chunkOrigin,
+                                     float chunkSize) noexcept {
+    const float s = std::max(1.0f, chunkSize);
+    const glm::vec3 minBounds{ chunkOrigin.x, chunkOrigin.y - 0.5f, chunkOrigin.z };
+    const glm::vec3 maxBounds{ chunkOrigin.x + s, chunkOrigin.y + 0.5f, chunkOrigin.z + s };
+    return frustum.IntersectsAABB(minBounds, maxBounds);
+}
 
 void TerrainRenderer::RenderTerrain(TerrainComponent& terrain,
                                     const glm::vec3& origin,
                                     const glm::vec3& scale,
                                     const PerspectiveCamera& camera,
                                     const SceneLightingData* lighting) {
+    const float totalWidth = std::max(0.01f, terrain.GetWidth() * std::abs(scale.x));
+    const float totalDepth = std::max(0.01f, terrain.GetDepth() * std::abs(scale.z));
+    if (!IsTerrainVisible(camera.GetFrustum(), origin, totalWidth, totalDepth)) {
+        return;
+    }
+
     if (!s_TerrainData || !s_TerrainData->SplatShader || !s_TerrainData->SplatShader->IsValid()) {
         return;
     }
@@ -450,9 +763,6 @@ void TerrainRenderer::RenderTerrain(TerrainComponent& terrain,
     if (!splatTex0 || splatTex0->GetRendererID() == 0) {
         return;
     }
-
-    const float totalWidth = std::max(0.01f, terrain.GetWidth() * std::abs(scale.x));
-    const float totalDepth = std::max(0.01f, terrain.GetDepth() * std::abs(scale.z));
 
     BindSplatShaderAndState(terrain.GetLayers(), terrain.GetBlendSharpness(), terrain.GetEdgeDarkening(), camera, lighting);
     splatTex0->Bind(0);
@@ -477,23 +787,20 @@ void TerrainRenderer::RenderChunkManager(TerrainChunkManager& chunkManager,
                                          float groundY,
                                          const PerspectiveCamera& camera,
                                          const SceneLightingData* lighting) {
-    if (!s_TerrainData || !s_TerrainData->SplatShader || !s_TerrainData->SplatShader->IsValid()) {
+    if (!s_TerrainData) {
         return;
     }
+    s_TerrainData->LastRenderedChunkCount = 0;
+    s_TerrainData->LastCulledChunkCount = 0;
 
     auto& chunks = chunkManager.GetChunks();
     if (chunks.empty()) {
         return;
     }
 
-    BindSplatShaderAndState(chunkManager.GetLayers(),
-                            chunkManager.GetBlendSharpness(),
-                            chunkManager.GetEdgeDarkening(),
-                            camera,
-                            lighting);
-
-    auto& shader = *s_TerrainData->SplatShader;
     const Frustum& frustum = camera.GetFrustum();
+    const bool shaderReady = (s_TerrainData->SplatShader && s_TerrainData->SplatShader->IsValid());
+    bool boundState = false;
     uint32_t boundResolution = 0;
     std::shared_ptr<VertexArray> activeVao;
 
@@ -505,9 +812,13 @@ void TerrainRenderer::RenderChunkManager(TerrainChunkManager& chunkManager,
 
         const float chunkSize = std::max(1.0f, chunk.ChunkSizeMeters);
         const glm::vec3 origin = chunk.GetWorldOrigin(groundY);
-        const glm::vec3 center = { origin.x + 0.5f * chunkSize, groundY, origin.z + 0.5f * chunkSize };
-        const float cullRadius = 0.75f * chunkSize;
-        if (!frustum.IntersectsSphere(center, cullRadius)) {
+        if (!IsChunkVisible(frustum, origin, chunkSize)) {
+            ++s_TerrainData->LastCulledChunkCount;
+            continue;
+        }
+
+        ++s_TerrainData->LastRenderedChunkCount;
+        if (!shaderReady) {
             continue;
         }
 
@@ -521,12 +832,22 @@ void TerrainRenderer::RenderChunkManager(TerrainChunkManager& chunkManager,
             ? chunk.GpuSplatTexture1
             : s_TerrainData->FallbackSplatTex1;
 
+        if (!boundState) {
+            BindSplatShaderAndState(chunkManager.GetLayers(),
+                                    chunkManager.GetBlendSharpness(),
+                                    chunkManager.GetEdgeDarkening(),
+                                    camera,
+                                    lighting);
+            boundState = true;
+        }
+
         if (!activeVao || boundResolution != chunk.SplatResolution) {
             boundResolution = chunk.SplatResolution;
             activeVao = GetOrCreateStitchedVAO(boundResolution);
             activeVao->Bind();
         }
 
+        auto& shader = *s_TerrainData->SplatShader;
         splatTex0->Bind(0);
         splatTex1->Bind(1);
         shader.SetFloat3("u_TerrainOrigin", origin);
@@ -535,12 +856,35 @@ void TerrainRenderer::RenderChunkManager(TerrainChunkManager& chunkManager,
         Renderer::DrawIndexed(activeVao, 6);
     }
 
-    shader.Unbind();
-    Renderer::SetActiveTexture(0);
+    if (boundState && s_TerrainData->SplatShader) {
+        s_TerrainData->SplatShader->Unbind();
+        Renderer::SetActiveTexture(0);
+    }
 }
 
 void TerrainRenderer::SyncLayerTextures(const std::array<TerrainLayer, TerrainComponent::MaxLayers>& layers) {
     SyncLayerTextureArrays(layers);
+}
+
+void TerrainRenderer::FlushAsyncLayerLoads() {
+    if (!s_TerrainData) {
+        return;
+    }
+    for (auto& [key, entryPtr] : s_TerrainData->LayerSetCache) {
+        (void)key;
+        if (!entryPtr || entryPtr->Ready || !entryPtr->AsyncState) {
+            continue;
+        }
+        if (!entryPtr->AsyncState->WorkerJobs.empty()) {
+            JobSystem::WaitAll(entryPtr->AsyncState->WorkerJobs);
+            entryPtr->AsyncState->WorkerJobs.clear();
+        }
+        PumpLayerSetBuild(*entryPtr, TerrainComponent::MaxLayers);
+    }
+}
+
+uint64_t TerrainRenderer::ComputeLayerSetSignatureHash(const std::array<TerrainLayer, TerrainComponent::MaxLayers>& layers) noexcept {
+    return ComputeLayerSetHash(layers);
 }
 
 size_t TerrainRenderer::GetCachedLayerSetCount() {
@@ -549,6 +893,18 @@ size_t TerrainRenderer::GetCachedLayerSetCount() {
 
 uint64_t TerrainRenderer::GetActiveLayerSetHash() {
     return (s_TerrainData && s_TerrainData->ActiveLayerSet) ? s_TerrainData->ActiveLayerSet->SetHash : 0ull;
+}
+
+bool TerrainRenderer::IsActiveLayerSetReady() {
+    return s_TerrainData && s_TerrainData->ActiveLayerSet && s_TerrainData->ActiveLayerSet->Ready;
+}
+
+uint32_t TerrainRenderer::GetLastRenderedChunkCount() {
+    return s_TerrainData ? s_TerrainData->LastRenderedChunkCount : 0u;
+}
+
+uint32_t TerrainRenderer::GetLastCulledChunkCount() {
+    return s_TerrainData ? s_TerrainData->LastCulledChunkCount : 0u;
 }
 
 } // namespace Engine

@@ -118,6 +118,7 @@ public:
     float GetEdgeDarkening() const noexcept { return m_EdgeDarkening; }
     void SetEdgeDarkening(float darkening) noexcept;
     void SetLayerTexture(uint32_t layerIndex, const std::shared_ptr<Texture>& texture);
+    void SetLayerTexturePath(uint32_t layerIndex, const std::string& path);
     void SetLayerHeightMapPath(uint32_t layerIndex, const std::string& path);
     void SetLayerNormalMapPath(uint32_t layerIndex, const std::string& path);
     void SetLayerTilingScale(uint32_t layerIndex, float tilingScale) noexcept;

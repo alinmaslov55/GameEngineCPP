@@ -421,4 +421,85 @@ TEST(TerrainComponentBoundsTest, DecodeSplatBase64RejectsInvalidDimensions) {
     EXPECT_FALSE(terrain.DecodeSplat1Base64(dummyData, 4096u, 4096u));
 }
 
+TEST(TerrainRendererTest, LayerSetHashRemainsStableAcrossAsyncTextureLoadAndPathOnlyAssignment) {
+    Engine::TerrainRenderer::Init();
+
+    // Unloaded placeholder Texture (rendererID = 0, isLoaded = false)
+    std::array<Engine::TerrainLayer, Engine::TerrainComponent::MaxLayers> layersPlaceholder{};
+    layersPlaceholder[0].LayerTexture = Engine::Texture::CreatePlaceholder("assets/diorama/grass_seamless.png");
+    layersPlaceholder[1].LayerTexture = Engine::Texture::CreatePlaceholder("assets/diorama/dirt_seamless.png");
+
+    // Path-only assignment (zero standalone GPU Texture allocation)
+    std::array<Engine::TerrainLayer, Engine::TerrainComponent::MaxLayers> layersPathOnly{};
+    Engine::TerrainHelpers::SetLayerTexturePath(layersPathOnly, 0u, "assets/diorama/grass_seamless.png");
+    Engine::TerrainHelpers::SetLayerTexturePath(layersPathOnly, 1u, "assets/diorama/dirt_seamless.png");
+
+    const uint64_t hashPlaceholder = Engine::TerrainRenderer::ComputeLayerSetSignatureHash(layersPlaceholder);
+    const uint64_t hashPathOnly = Engine::TerrainRenderer::ComputeLayerSetSignatureHash(layersPathOnly);
+    EXPECT_NE(hashPlaceholder, 0ull);
+    EXPECT_EQ(hashPlaceholder, hashPathOnly);
+
+    Engine::TerrainRenderer::SyncLayerTextures(layersPlaceholder);
+    EXPECT_EQ(Engine::TerrainRenderer::GetCachedLayerSetCount(), 1u);
+    EXPECT_EQ(Engine::TerrainRenderer::GetActiveLayerSetHash(), hashPlaceholder);
+
+    // Simulated async completion (switching to path-only or loaded handle) must hit the exact same cache entry
+    Engine::TerrainRenderer::SyncLayerTextures(layersPathOnly);
+    EXPECT_EQ(Engine::TerrainRenderer::GetCachedLayerSetCount(), 1u);
+    EXPECT_EQ(Engine::TerrainRenderer::GetActiveLayerSetHash(), hashPlaceholder);
+
+    Engine::TerrainRenderer::FlushAsyncLayerLoads();
+    EXPECT_TRUE(Engine::TerrainRenderer::IsActiveLayerSetReady());
+
+    Engine::TerrainRenderer::Shutdown();
+}
+
+TEST(TerrainRendererTest, TerrainAndChunkManagerFrustumAABBCulling) {
+    Engine::TerrainRenderer::Init();
+
+    Engine::PerspectiveCamera cam(32.0f, 16.0f / 9.0f, 0.1f, 250.0f);
+    cam.SetFocalPoint({ 8.0f, 0.0f, 8.0f });
+    cam.SetDistance(14.0f);
+    const Engine::Frustum& frustum = cam.GetFrustum();
+
+    EXPECT_TRUE(Engine::TerrainRenderer::IsTerrainVisible(frustum, { 0.0f, 0.0f, 0.0f }, 16.0f, 16.0f));
+    EXPECT_FALSE(Engine::TerrainRenderer::IsTerrainVisible(frustum, { 500.0f, 0.0f, 500.0f }, 16.0f, 16.0f));
+
+    Engine::Scene scene("ChunkCullScene");
+    auto* go = scene.CreateGameObject("ChunkTerrain");
+    auto* mgr = go->AddComponent<Engine::TerrainChunkManager>(16.0f, 17u, 1, 1);
+
+    // Center camera at (8,0,8) -> chunks around (0,0) visible, far chunk at (20,20) [320m..336m] culled
+    mgr->EnsureEditableChunk({ 0, 0 });
+    mgr->EnsureEditableChunk({ 20, 20 });
+
+    Engine::TerrainRenderer::RenderChunkManager(*mgr, 0.0f, cam, nullptr);
+    EXPECT_EQ(Engine::TerrainRenderer::GetLastRenderedChunkCount(), 1u);
+    EXPECT_EQ(Engine::TerrainRenderer::GetLastCulledChunkCount(), 1u);
+
+    Engine::TerrainRenderer::Shutdown();
+}
+
+TEST(TerrainRendererTest, AsyncJobSystemLayerPackingAndIncrementalSliceUpload) {
+    const bool hadJobSystem = Engine::JobSystem::IsInitialized();
+    if (!hadJobSystem) {
+        Engine::JobSystem::Init(2);
+    }
+    Engine::TerrainRenderer::Init();
+
+    std::array<Engine::TerrainLayer, Engine::TerrainComponent::MaxLayers> layers{};
+    Engine::TerrainHelpers::SetLayerTexturePath(layers, 0u, "virtual_async_grass.png");
+
+    Engine::TerrainRenderer::SyncLayerTextures(layers);
+    EXPECT_EQ(Engine::TerrainRenderer::GetCachedLayerSetCount(), 1u);
+
+    Engine::TerrainRenderer::FlushAsyncLayerLoads();
+    EXPECT_TRUE(Engine::TerrainRenderer::IsActiveLayerSetReady());
+
+    Engine::TerrainRenderer::Shutdown();
+    if (!hadJobSystem) {
+        Engine::JobSystem::Shutdown();
+    }
+}
+
 } // namespace

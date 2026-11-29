@@ -14,6 +14,19 @@ struct ResolvedTerrainMaps {
     std::string NormalPath;
 };
 
+struct PackedTerrainSlice {
+    uint32_t Width = 0;
+    uint32_t Height = 0;
+    uint32_t MipCount = 1;
+    uint32_t CompressedGLFormat = 0; // 0 = uncompressed RGBA8
+    std::vector<uint8_t> Data;
+    std::vector<uint32_t> MipOffsets;
+    std::vector<uint32_t> MipSizes;
+    std::vector<glm::uvec2> MipDimensions;
+
+    [[nodiscard]] bool IsCompressed() const noexcept { return CompressedGLFormat != 0u; }
+};
+
 /// @brief Pure CPU image resampling, companion-map discovery, and terrain channel-packing
 /// utilities (Albedo+Height RGBA8 and Tangent-Normal+Gloss RGBA8). Headless-safe & zero-GL.
 class TerrainTexturePacker {
@@ -74,6 +87,24 @@ public:
                                                uint32_t targetW,
                                                uint32_t targetH,
                                                std::vector<uint8_t>& outRgba8);
+
+    /// @brief Loads a pre-compressed BC7/BC5/DXT DDS file and copies all mip levels into `outSlice`.
+    static bool LoadCompressedDDSSlice(const std::string& ddsPath, PackedTerrainSlice& outSlice);
+
+    /// @brief Synthesizes a valid solid-color BC7 mip chain (for blank layers in a BC7 compressed array).
+    static void BuildSolidBC7MipChain(uint32_t width,
+                                      uint32_t height,
+                                      uint32_t mipCount,
+                                      uint32_t compressedGLFormat,
+                                      const glm::u8vec4& rgba,
+                                      PackedTerrainSlice& outSlice);
+
+    /// @brief Synthesizes a valid flat +Z normal BC5 mip chain (for blank layers in a BC5 compressed array).
+    static void BuildFlatBC5MipChain(uint32_t width,
+                                     uint32_t height,
+                                     uint32_t mipCount,
+                                     uint32_t compressedGLFormat,
+                                     PackedTerrainSlice& outSlice);
 };
 
 } // namespace Engine

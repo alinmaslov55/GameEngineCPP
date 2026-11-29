@@ -105,6 +105,12 @@ public:
     [[nodiscard]] const std::vector<Particle>& GetParticles() const noexcept { return m_ParticlePool; }
     [[nodiscard]] uint32_t GetActiveParticleCount() const noexcept { return m_ActiveParticleCount; }
 
+    [[nodiscard]] bool HasValidBounds() const noexcept { return m_HasValidBounds; }
+    [[nodiscard]] const glm::vec3& GetBoundsMin() const noexcept { return m_BoundsMin; }
+    [[nodiscard]] const glm::vec3& GetBoundsMax() const noexcept { return m_BoundsMax; }
+    [[nodiscard]] const glm::vec3& GetBoundsCenter() const noexcept { return m_BoundsCenter; }
+    [[nodiscard]] float GetBoundsRadius() const noexcept { return m_BoundsRadius; }
+
     // Zero-allocation pure helpers shared between Renderer2D worker threads and unit tests
     [[nodiscard]] static uint32_t ComputeFlipbookFrameIndex(
         const Particle& particle,
@@ -116,11 +122,20 @@ public:
         std::span<glm::vec2, 4> outUVs) noexcept;
 
 private:
+    void ExpandBoundsForParticle(const Particle& particle) noexcept;
+    void RecomputeBounds() noexcept;
+
     std::vector<Particle> m_ParticlePool;
     uint32_t m_PoolIndex{0};
     uint32_t m_ActiveParticleCount{0};
     float m_EmitAccumulator{0.0f};
     uint32_t m_RngState{0x853c49e6};
+
+    glm::vec3 m_BoundsMin{ 0.0f };
+    glm::vec3 m_BoundsMax{ 0.0f };
+    glm::vec3 m_BoundsCenter{ 0.0f };
+    float m_BoundsRadius{ 0.0f };
+    bool m_HasValidBounds{ false };
 };
 } // namespace Engine
 

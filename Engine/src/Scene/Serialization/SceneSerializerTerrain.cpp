@@ -30,8 +30,8 @@ json SerializeTerrainLayers(const TerrainLike* terrainLike) {
         if (!layer.NormalMapPath.empty()) {
             layerJson["NormalMapPath"] = ResourceManager::ToRelativePath(layer.NormalMapPath);
         }
-        if (layer.LayerTexture && !layer.LayerTexture->GetFilepath().empty()) {
-            layerJson["TexturePath"] = ResourceManager::ToRelativePath(layer.LayerTexture->GetFilepath());
+        if (!layer.GetDiffuseFilepath().empty()) {
+            layerJson["TexturePath"] = ResourceManager::ToRelativePath(layer.GetDiffuseFilepath());
         }
         layersJson.push_back(std::move(layerJson));
     }
@@ -57,7 +57,7 @@ void DeserializeTerrainLayers(TerrainLike* terrainLike, const json& parentJson) 
         if (lJson.contains("TexturePath") && lJson["TexturePath"].is_string()) {
             const std::string texPath = lJson["TexturePath"].get<std::string>();
             if (!texPath.empty()) {
-                terrainLike->SetLayerTexture(i, ResourceManager::Load<Texture>(texPath));
+                terrainLike->SetLayerTexturePath(i, texPath);
             }
         }
     }

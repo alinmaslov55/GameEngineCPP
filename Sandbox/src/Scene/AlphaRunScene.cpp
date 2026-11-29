@@ -41,34 +41,29 @@ namespace Sandbox {
 namespace {
 
 void ConfigureArenaTerrainLayers(Engine::TerrainChunkManager& chunkMgr) {
-    auto grassTex = Engine::ResourceManager::Load<Engine::Texture>("assets/diorama/grass_seamless.png");
-    auto dirtTex = Engine::ResourceManager::Load<Engine::Texture>("assets/diorama/dirt_seamless.png");
-    auto tarTex = Engine::ResourceManager::Load<Engine::Texture>("assets/diorama/tar_seamless.png");
-    auto chalkTex = Engine::ResourceManager::Load<Engine::Texture>("assets/diorama/chalk_seamless.png");
-    auto cobbleTex = Engine::ResourceManager::Load<Engine::Texture>("assets/diorama/cobble_seamless.png");
-
+    // Pass paths directly without allocating redundant standalone 2D GPU textures (packed into Texture2DArray)
     // Layer 0: Blackwood Thickets (mossy forest floor)
-    chunkMgr.SetLayerTexture(0, grassTex);
+    chunkMgr.SetLayerTexturePath(0, "assets/diorama/grass_seamless.png");
     chunkMgr.SetLayerTilingScale(0, 0.42f);
     chunkMgr.SetLayerGlossiness(0, 0.12f);
 
     // Layer 1: Ash Barrens (dry soot)
-    chunkMgr.SetLayerTexture(1, dirtTex);
+    chunkMgr.SetLayerTexturePath(1, "assets/diorama/dirt_seamless.png");
     chunkMgr.SetLayerTilingScale(1, 0.45f);
     chunkMgr.SetLayerGlossiness(1, 0.08f);
 
     // Layer 2: Tar Bogs (glossy black flammable pools)
-    chunkMgr.SetLayerTexture(2, tarTex);
+    chunkMgr.SetLayerTexturePath(2, "assets/diorama/tar_seamless.png");
     chunkMgr.SetLayerTilingScale(2, 0.50f);
     chunkMgr.SetLayerGlossiness(2, 0.85f);
 
     // Layer 3: Chalk Highlands (slippery pale limestone)
-    chunkMgr.SetLayerTexture(3, chalkTex);
+    chunkMgr.SetLayerTexturePath(3, "assets/diorama/chalk_seamless.png");
     chunkMgr.SetLayerTilingScale(3, 0.48f);
     chunkMgr.SetLayerGlossiness(3, 0.25f);
 
     // Layer 4: Sanctuary Cobble (origin safe clearing & POI plazas)
-    chunkMgr.SetLayerTexture(4, cobbleTex);
+    chunkMgr.SetLayerTexturePath(4, "assets/diorama/cobble_seamless.png");
     chunkMgr.SetLayerTilingScale(4, 0.48f);
     chunkMgr.SetLayerGlossiness(4, 0.35f);
 

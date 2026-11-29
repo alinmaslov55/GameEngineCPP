@@ -1,9 +1,11 @@
 #include <gtest/gtest.h>
 #include "Engine/Particles/ParticleSystem.h"
 #include "Engine/Renderer/Renderer2D.h"
+#include "Engine/Renderer/SceneRenderer.h"
 #include "Engine/Scene/GameObject.h"
 #include "Engine/Scene/Scene.h"
 #include "Engine/Scene/SceneSerializer.h"
+#include "Engine/Scene/Components/CameraComponent.h"
 
 #include <cmath>
 #include <unordered_set>
@@ -481,6 +483,66 @@ TEST(ParticleSystemTest, UniquePRNGSeedsAcrossMultipleEmitters) {
     // Different random velocities and rotations
     const bool distinct = (p1.velocity != p2.velocity) || (p1.rotation != p2.rotation);
     EXPECT_TRUE(distinct);
+}
+
+TEST(ParticleSystemTest, WorldBoundsTrackActiveParticlesAndSceneRendererCullsOffscreen) {
+    Engine::ParticleSystem boundsPS(16);
+    EXPECT_FALSE(boundsPS.HasValidBounds());
+
+    Engine::ParticleProps p;
+    p.position = { 10.0f, 1.0f, -5.0f };
+    p.velocity = { 2.0f, 0.0f, 0.0f };
+    p.velocityVariation = { 0.0f, 0.0f, 0.0f };
+    p.sizeBegin = 0.5f;
+    p.sizeEnd = 0.25f;
+    p.sizeVariation = 0.0f;
+    p.lifeTime = 1.0f;
+    boundsPS.Emit(p);
+
+    ASSERT_TRUE(boundsPS.HasValidBounds());
+    EXPECT_LT(boundsPS.GetBoundsMin().x, 10.0f);
+    EXPECT_GT(boundsPS.GetBoundsMax().x, 10.0f);
+
+    boundsPS.Update(0.5f);
+    EXPECT_TRUE(boundsPS.HasValidBounds());
+    EXPECT_GT(boundsPS.GetBoundsCenter().x, 10.5f);
+
+    boundsPS.Reset();
+    EXPECT_FALSE(boundsPS.HasValidBounds());
+
+    // SceneRenderer frustum culling: off-screen emitter at (500, 0, 500) must not emit render quads
+    Engine::Renderer2D::Init();
+    {
+        Engine::Scene scene("ParticleCullingScene");
+        auto* camGO = scene.CreateGameObject("Camera");
+        camGO->AddComponent<Engine::CameraComponent>();
+
+        auto* onScreenGO = scene.CreateGameObject("OnScreenEmitter");
+        auto* psOn = onScreenGO->AddComponent<Engine::ParticleSystem>(32);
+        Engine::ParticleProps onProps;
+        onProps.position = { 0.0f, 0.5f, 0.0f };
+        onProps.lifeTime = 5.0f;
+        psOn->EmitBurst(onProps, 4u);
+
+        auto* offScreenGO = scene.CreateGameObject("OffScreenEmitter");
+        auto* psOff = offScreenGO->AddComponent<Engine::ParticleSystem>(32);
+        Engine::ParticleProps offProps;
+        offProps.position = { 500.0f, 0.5f, 500.0f };
+        offProps.lifeTime = 5.0f;
+        psOff->EmitBurst(offProps, 10u);
+
+        Engine::SceneRenderer renderer;
+        renderer.OnViewportResize(scene, 1280u, 720u);
+
+        const Engine::Frustum& frustum = renderer.GetCamera().GetFrustum();
+        EXPECT_TRUE(frustum.IntersectsAABB(psOn->GetBoundsMin(), psOn->GetBoundsMax()));
+        EXPECT_FALSE(frustum.IntersectsAABB(psOff->GetBoundsMin(), psOff->GetBoundsMax()));
+
+        Engine::Renderer2D::ResetStats();
+        renderer.Render(scene);
+        EXPECT_EQ(Engine::Renderer2D::GetStats().QuadCount, 4u);
+    }
+    Engine::Renderer2D::Shutdown();
 }
 
 } // namespace

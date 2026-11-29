@@ -536,8 +536,13 @@ SceneRenderContext SceneRenderer::GatherRenderContext(Scene& scene, const Perspe
 
         if (mask & kParticleMask) {
             if (auto* ps = gameObject->GetComponent<ParticleSystem>()) {
-                if (ps->IsEnabled()) {
-                    m_ParticleScratch.push_back(ps);
+                if (ps->IsEnabled() && ps->GetActiveParticleCount() > 0u) {
+                    const bool visible = ps->HasValidBounds()
+                        ? camFrustum.IntersectsAABB(ps->GetBoundsMin(), ps->GetBoundsMax())
+                        : true;
+                    if (visible) {
+                        m_ParticleScratch.push_back(ps);
+                    }
                 }
             }
         }

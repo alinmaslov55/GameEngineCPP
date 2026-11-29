@@ -84,23 +84,23 @@ std::shared_ptr<Engine::Scene> DemoScene::CreateVillageScene() {
     terrain->SetEdgeDarkening(0.16f);
     terrain->SetSplatmapPath("assets/diorama/village_splatmap.png");
 
-    terrain->SetLayerTexture(0, Engine::ResourceManager::Load<Engine::Texture>("assets/diorama/grass_seamless.png"));
+    terrain->SetLayerTexturePath(0, "assets/diorama/grass_seamless.png");
     terrain->SetLayerTilingScale(0, 0.42f);
     terrain->SetLayerGlossiness(0, 0.12f);
 
-    terrain->SetLayerTexture(1, Engine::ResourceManager::Load<Engine::Texture>("assets/diorama/dirt_seamless.png"));
+    terrain->SetLayerTexturePath(1, "assets/diorama/dirt_seamless.png");
     terrain->SetLayerTilingScale(1, 0.45f);
     terrain->SetLayerGlossiness(1, 0.08f);
 
-    terrain->SetLayerTexture(2, Engine::ResourceManager::Load<Engine::Texture>("assets/diorama/cobble_seamless.png"));
+    terrain->SetLayerTexturePath(2, "assets/diorama/cobble_seamless.png");
     terrain->SetLayerTilingScale(2, 0.48f);
     terrain->SetLayerGlossiness(2, 0.35f);
 
-    terrain->SetLayerTexture(3, Engine::ResourceManager::Load<Engine::Texture>("assets/diorama/soil_seamless.png"));
+    terrain->SetLayerTexturePath(3, "assets/diorama/soil_seamless.png");
     terrain->SetLayerTilingScale(3, 0.50f);
     terrain->SetLayerGlossiness(3, 0.15f);
 
-    terrain->SetLayerTexture(4, Engine::ResourceManager::Load<Engine::Texture>("assets/diorama/cobble_seamless.png"));
+    terrain->SetLayerTexturePath(4, "assets/diorama/cobble_seamless.png");
     terrain->SetLayerTilingScale(4, 0.48f);
     terrain->SetLayerGlossiness(4, 0.35f);
 

@@ -276,8 +276,11 @@ void insertTop4(int layerIdx, float w, inout ivec4 idx, inout vec4 weights) {
 }
 
 vec3 decodeTangentNormal(vec3 nrRgb) {
-    vec3 tn = nrRgb * 2.0 - 1.0;
-    return normalize(vec3(tn.x, max(tn.z, 0.05), -tn.y));
+    vec2 xy = nrRgb.xy * 2.0 - 1.0;
+    float nz = (nrRgb.z < 0.01)
+        ? sqrt(max(1.0 - dot(xy, xy), 0.0025))
+        : max(nrRgb.z * 2.0 - 1.0, 0.05);
+    return normalize(vec3(xy.x, nz, -xy.y));
 }
 
 void main() {

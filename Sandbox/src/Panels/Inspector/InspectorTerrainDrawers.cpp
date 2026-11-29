@@ -35,16 +35,18 @@ void DrawTerrainLayerSlots(TerrainOwnerT& owner) {
 
         auto& layer = owner.GetLayer(i);
         std::string texName = "Default Color";
-        if (layer.LayerTexture && !layer.LayerTexture->GetFilepath().empty()) {
-            texName = std::filesystem::path(layer.LayerTexture->GetFilepath()).filename().string();
+        if (!layer.GetDiffuseFilepath().empty()) {
+            texName = std::filesystem::path(layer.GetDiffuseFilepath()).filename().string();
         }
 
         ImGui::Button(texName.c_str(), ImVec2(145.0f, 0.0f));
         if (ImGui::BeginDragDropTarget()) {
             if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
                 const std::string filepath(static_cast<const char*>(payload->Data));
-                if (filepath.find(".png") != std::string::npos || filepath.find(".jpg") != std::string::npos) {
-                    owner.SetLayerTexture(i, Engine::ResourceManager::Load<Engine::Texture>(filepath));
+                if (filepath.find(".png") != std::string::npos ||
+                    filepath.find(".jpg") != std::string::npos ||
+                    filepath.find(".dds") != std::string::npos) {
+                    owner.SetLayerTexturePath(i, filepath);
                     ENGINE_INFO("Inspector: Assigned terrain layer {} texture '{}'", i, filepath);
                 }
             }

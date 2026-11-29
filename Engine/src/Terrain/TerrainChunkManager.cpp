@@ -688,6 +688,10 @@ void TerrainChunkManager::SetLayerTexture(uint32_t layerIndex, const std::shared
     TerrainHelpers::SetLayerTexture(m_Layers, layerIndex, texture);
 }
 
+void TerrainChunkManager::SetLayerTexturePath(uint32_t layerIndex, const std::string& path) {
+    TerrainHelpers::SetLayerTexturePath(m_Layers, layerIndex, path);
+}
+
 void TerrainChunkManager::SetLayerHeightMapPath(uint32_t layerIndex, const std::string& path) {
     TerrainHelpers::SetLayerHeightMapPath(m_Layers, layerIndex, path);
 }
