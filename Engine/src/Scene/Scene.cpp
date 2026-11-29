@@ -809,6 +809,8 @@ void Scene::Update(float deltaTime) {
         m_PhysicsWorld->UpdateNonRuntime(deltaTime);
     }
 
+    RebuildLightSnapshot();
+
     if (m_DecalManager) {
         m_DecalManager->Update(deltaTime);
     }
@@ -1165,6 +1167,7 @@ void Scene::RegisterPointLightEntity(GameObject* go) {
     if (go->m_PointLightIndex == GameObject::kInvalidRegistryIndex) {
         go->m_PointLightIndex = static_cast<uint32_t>(m_PointLightEntities.size());
         m_PointLightEntities.push_back(go);
+        m_LightSnapshotDirty = true;
     }
 }
 
@@ -1176,8 +1179,71 @@ void Scene::UnregisterPointLightEntity(GameObject* go) noexcept {
         m_PointLightEntities[idx] = back;
         back->m_PointLightIndex = idx;
         m_PointLightEntities.pop_back();
+        m_LightSnapshotDirty = true;
     }
     go->m_PointLightIndex = GameObject::kInvalidRegistryIndex;
+}
+
+void Scene::RebuildLightSnapshot() {
+    m_PackedLights.clear();
+    for (auto& [key, bucket] : m_LightGrid) {
+        (void)key;
+        bucket.clear();
+    }
+
+    const float timeNow = Time::GetTotalTime();
+    m_LightSnapshotTime = timeNow;
+    m_LightSnapshotDirty = false;
+
+    static const auto kPointLightMask = Detail::GetComponentTypeMask<PointLightComponent>();
+    m_PackedLights.reserve(m_PointLightEntities.size());
+
+    for (GameObject* go : m_PointLightEntities) {
+        if (!go || go->IsPendingDestroy() || !go->IsActiveInHierarchy()) {
+            continue;
+        }
+        if (!(go->GetComponentMask() & kPointLightMask)) {
+            continue;
+        }
+        const auto* pl = go->GetComponent<PointLightComponent>();
+        if (!pl || !pl->IsEnabled() || pl->Radius <= 0.0f || pl->Intensity <= 0.0f) {
+            continue;
+        }
+        const Transform* transform = go->GetTransform();
+        const glm::vec3 worldPos = transform ? transform->GetWorldPosition() : glm::vec3(0.0f);
+        if (!std::isfinite(worldPos.x) || !std::isfinite(worldPos.z)) {
+            continue;
+        }
+
+        const float safeRadius = std::max(0.05f, pl->Radius);
+        const float effIntensity = pl->EvaluateEffectiveIntensity(timeNow, static_cast<uint32_t>(go->GetUUID()));
+
+        PackedPointLight packed;
+        packed.Entity = go;
+        packed.WorldXZ = { worldPos.x, worldPos.z };
+        packed.Radius = safeRadius;
+        packed.RadiusSq = safeRadius * safeRadius;
+        packed.InvRadius = 1.0f / safeRadius;
+        packed.Intensity = std::max(0.0f, pl->Intensity);
+        packed.EffectiveIntensity = effIntensity;
+        packed.Falloff = pl->Falloff;
+        packed.Semantic = pl->Semantic;
+        packed.Priority = pl->Priority;
+        packed.CastShadows = pl->CastShadows;
+
+        const uint32_t packedIdx = static_cast<uint32_t>(m_PackedLights.size());
+        m_PackedLights.push_back(packed);
+
+        const int32_t minCX = static_cast<int32_t>(std::floor((packed.WorldXZ.x - safeRadius) / kLightGridCellSize));
+        const int32_t maxCX = static_cast<int32_t>(std::floor((packed.WorldXZ.x + safeRadius) / kLightGridCellSize));
+        const int32_t minCZ = static_cast<int32_t>(std::floor((packed.WorldXZ.y - safeRadius) / kLightGridCellSize));
+        const int32_t maxCZ = static_cast<int32_t>(std::floor((packed.WorldXZ.y + safeRadius) / kLightGridCellSize));
+        for (int32_t cz = minCZ; cz <= maxCZ; ++cz) {
+            for (int32_t cx = minCX; cx <= maxCX; ++cx) {
+                m_LightGrid[GetCellKey(cx, cz)].push_back(packedIdx);
+            }
+        }
+    }
 }
 
 CameraComponent* Scene::GetActiveCameraComponent() const noexcept {

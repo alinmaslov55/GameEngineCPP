@@ -41,6 +41,9 @@ public:
     float FlickerSpeed = 7.5f;
     float FlickerAmount = 0.14f;
 
+    void OnEnable() override;
+    void OnDisable() override;
+
     /// @brief Computes smoothstep radial attenuation matching Batch2D.glsl / TerrainSplatmap.glsl.
     [[nodiscard]] static float EvaluateSmoothstepAttenuation(float distance, float radius, float falloff) noexcept {
         if (!std::isfinite(distance) || !std::isfinite(radius) || !std::isfinite(falloff) || radius <= 0.0f) {

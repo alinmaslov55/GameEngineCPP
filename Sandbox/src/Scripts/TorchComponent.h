@@ -86,12 +86,12 @@ private:
     float m_CurrentRadius = 9.5f;
     float m_FlarePulse = 0.0f;
     float m_SearingTimer = 0.0f;
+    uint32_t m_LastNearbyEnemyCount = 0;
     float m_FrenzyPulseTime = 0.0f;
     bool m_SavedBaselineVignette = false;
     bool m_BaselineVignetteEnabled = false;
     glm::vec3 m_BaselineVignetteColor{ 0.06f, 0.04f, 0.10f };
     float m_BaselineVignetteIntensity = 0.36f;
-    std::vector<Engine::GameObject*> m_EnemyScratch;
 };
 
 } // namespace Sandbox

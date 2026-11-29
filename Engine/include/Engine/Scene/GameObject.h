@@ -156,7 +156,9 @@ public:
         }
 
         if constexpr (std::is_same_v<CleanT, PointLightComponent>) {
-            RegisterPointLight();
+            if (IsActiveInHierarchy()) {
+                RegisterPointLight();
+            }
         }
 
         SyncComponentPhaseRegistration(rawPtr);

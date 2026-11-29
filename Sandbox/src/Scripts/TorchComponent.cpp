@@ -73,9 +73,7 @@ bool TorchComponent::StokeTorch() {
             scene->IgniteAtXZ({ pos.x, pos.z }, StokeIgniteRadius);
             if (stats->SolarFlareBlindSec > 0.0f) {
                 const float blindRSq = m_CurrentRadius * m_CurrentRadius;
-                m_EnemyScratch.clear();
-                scene->FindGameObjectsWithTag(Engine::EntityTag::Enemy, m_EnemyScratch);
-                for (Engine::GameObject* enemy : m_EnemyScratch) {
+                for (Engine::GameObject* enemy : scene->GetActiveEntitiesWithTag(Engine::EntityTag::Enemy)) {
                     if (!enemy || enemy->IsPendingDestroy()) continue;
                     const glm::vec3 ePos = enemy->GetTransform()->GetWorldPosition();
                     const float dx = ePos.x - pos.x;
@@ -236,40 +234,22 @@ Engine::PointLightComponent* TorchComponent::ResolveTorchLight(Engine::GameObjec
 }
 
 uint32_t TorchComponent::UpdateSearingRim(Engine::Scene& scene, const glm::vec3& torchPos, float deltaTime) {
-    const float rMin = m_CurrentRadius * 0.75f;
-    const float rMax = m_CurrentRadius * 1.05f;
-    const float rMinSq = rMin * rMin;
-    const float rMaxSq = rMax * rMax;
-
-    uint32_t nearbyCount = 0;
-    m_EnemyScratch.clear();
-    scene.FindGameObjectsWithTag(Engine::EntityTag::Enemy, m_EnemyScratch);
-    for (Engine::GameObject* enemy : m_EnemyScratch) {
-        if (!enemy || enemy->IsPendingDestroy()) {
-            continue;
-        }
-        const glm::vec3 ePos = enemy->GetTransform()->GetWorldPosition();
-        const float dx = ePos.x - torchPos.x;
-        const float dz = ePos.z - torchPos.z;
-        const float distSq = dx * dx + dz * dz;
-        if (distSq <= (m_CurrentRadius + 3.0f) * (m_CurrentRadius + 3.0f)) {
-            ++nearbyCount;
-        }
-    }
-
-    if (Fuel <= 0.0f) {
-        m_SearingTimer = 0.0f;
-        return nearbyCount;
-    }
-
     m_SearingTimer += deltaTime;
     if (m_SearingTimer < SearingTickInterval) {
-        return nearbyCount;
+        return m_LastNearbyEnemyCount;
     }
     const float tickDt = m_SearingTimer;
     m_SearingTimer = 0.0f;
 
-    for (Engine::GameObject* enemy : m_EnemyScratch) {
+    const float rMin = m_CurrentRadius * 0.75f;
+    const float rMax = m_CurrentRadius * 1.05f;
+    const float rMinSq = rMin * rMin;
+    const float rMaxSq = rMax * rMax;
+    const float nearbyRadiusSq = (m_CurrentRadius + 3.0f) * (m_CurrentRadius + 3.0f);
+
+    uint32_t nearbyCount = 0;
+    const auto enemies = scene.GetActiveEntitiesWithTag(Engine::EntityTag::Enemy);
+    for (Engine::GameObject* enemy : enemies) {
         if (!enemy || enemy->IsPendingDestroy()) {
             continue;
         }
@@ -277,7 +257,11 @@ uint32_t TorchComponent::UpdateSearingRim(Engine::Scene& scene, const glm::vec3&
         const float dx = ePos.x - torchPos.x;
         const float dz = ePos.z - torchPos.z;
         const float distSq = dx * dx + dz * dz;
-        if (distSq < rMinSq || distSq > rMaxSq) {
+        if (distSq <= nearbyRadiusSq) {
+            ++nearbyCount;
+        }
+
+        if (Fuel <= 0.0f || distSq < rMinSq || distSq > rMaxSq) {
             continue;
         }
 
@@ -305,6 +289,7 @@ uint32_t TorchComponent::UpdateSearingRim(Engine::Scene& scene, const glm::vec3&
             ps->EmitBurst(ember, 3u);
         }
     }
+    m_LastNearbyEnemyCount = nearbyCount;
     return nearbyCount;
 }
 
@@ -337,15 +322,15 @@ void TorchComponent::UpdateAshFrenzyVignette(Engine::Scene& scene, bool frenzyAc
 
 bool TorchComponent::IsShelteredBySafeLifeline(Engine::Scene& scene, Engine::GameObject* player) const noexcept {
     const glm::vec3 pPos = player->GetTransform()->GetWorldPosition();
-    for (const auto& goPtr : scene.GetGameObjects()) {
-        if (!goPtr || goPtr->IsPendingDestroy() || goPtr.get() == player || goPtr.get() == GetGameObject()) {
+    for (Engine::GameObject* go : scene.GetPointLightEntities()) {
+        if (!go || go->IsPendingDestroy() || !go->IsActiveInHierarchy() || go == player || go == GetGameObject()) {
             continue;
         }
-        auto* light = goPtr->GetComponent<Engine::PointLightComponent>();
-        if (!light || light->Semantic != Engine::LightSemantic::SafeLifeline || light->Intensity <= 0.3f) {
+        auto* light = go->GetComponent<Engine::PointLightComponent>();
+        if (!light || !light->IsEnabled() || light->Semantic != Engine::LightSemantic::SafeLifeline || light->Intensity <= 0.3f) {
             continue;
         }
-        const glm::vec3 lPos = goPtr->GetTransform()->GetWorldPosition();
+        const glm::vec3 lPos = go->GetTransform()->GetWorldPosition();
         const float dx = pPos.x - lPos.x;
         const float dz = pPos.z - lPos.z;
         if ((dx * dx + dz * dz) <= (light->Radius * light->Radius)) {

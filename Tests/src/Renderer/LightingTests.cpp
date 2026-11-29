@@ -665,5 +665,41 @@ TEST(LightingTests, HeadlessSceneRendererSilhouettePassDoesNotCrash) {
     SUCCEED();
 }
 
+TEST(LightingTests, InactivePooledLightUnregistersAndPackedSnapshotQueriesWork) {
+    Engine::Scene scene("LightRegistryAndSnapshotScene");
+    auto* lightGo = scene.CreateGameObject("PooledBrazierLight");
+    lightGo->GetTransform()->position = { 4.0f, 0.0f, 4.0f };
+    auto* pl = lightGo->AddComponent<Engine::PointLightComponent>();
+    pl->Semantic = Engine::LightSemantic::SafeLifeline;
+    pl->Radius = 6.0f;
+    pl->Intensity = 2.0f;
+    pl->Flicker = false;
+
+    EXPECT_EQ(scene.GetPointLightEntities().size(), 1u);
+
+    // Deactivating (e.g. returning to pool) unregisters from PointLightEntities and contributes 0 illumination
+    lightGo->SetActive(false);
+    EXPECT_EQ(scene.GetPointLightEntities().size(), 0u);
+    scene.Update(1.0f / 60.0f);
+    EXPECT_TRUE(scene.HasValidLightSnapshot());
+    EXPECT_EQ(scene.GetPackedLights().size(), 0u);
+    EXPECT_FLOAT_EQ(scene.EvaluateIlluminationAtXZ({ 4.0f, 4.0f }).SafeIntensity, 0.0f);
+
+    // Re-activating re-registers and populates the 4m packed spatial snapshot on Update
+    lightGo->SetActive(true);
+    EXPECT_EQ(scene.GetPointLightEntities().size(), 1u);
+    scene.Update(1.0f / 60.0f);
+    EXPECT_TRUE(scene.HasValidLightSnapshot());
+    EXPECT_EQ(scene.GetPackedLights().size(), 1u);
+
+    const auto inRange = scene.EvaluateIlluminationAtXZ({ 4.0f, 4.0f });
+    EXPECT_GT(inRange.SafeIntensity, 1.9f);
+    EXPECT_EQ(inRange.DominantSafeSource, lightGo);
+
+    const auto outOfRange = scene.EvaluateIlluminationAtXZ({ 20.0f, 20.0f });
+    EXPECT_FLOAT_EQ(outOfRange.SafeIntensity, 0.0f);
+    EXPECT_EQ(outOfRange.DominantSafeSource, nullptr);
+}
+
 } // namespace
 

@@ -1,13 +1,32 @@
 #ifndef SCENE_LIGHTQUERYSYSTEM_H
 #define SCENE_LIGHTQUERYSYSTEM_H
 
+#include "Engine/Scene/Components/PointLightComponent.h"
+
 #include <cstdint>
 #include <glm/vec2.hpp>
+#include <unordered_map>
+#include <vector>
 
 namespace Engine {
 
 class GameObject;
 class Scene;
+
+/// @brief Compact POD snapshot of an active PointLightComponent for fast spatial CPU illumination queries.
+struct PackedPointLight {
+    GameObject* Entity = nullptr;
+    glm::vec2 WorldXZ{ 0.0f };
+    float Radius = 0.0f;
+    float RadiusSq = 0.0f;
+    float InvRadius = 0.0f;
+    float Intensity = 0.0f;
+    float EffectiveIntensity = 0.0f;
+    float Falloff = 1.8f;
+    LightSemantic Semantic = LightSemantic::NeutralShrine;
+    LightPriority Priority = LightPriority::Normal_World;
+    bool CastShadows = false;
+};
 
 /// @brief CPU illumination query result evaluated on the XZ gameplay plane.
 struct IlluminationSample {

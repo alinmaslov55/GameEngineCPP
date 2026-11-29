@@ -192,6 +192,13 @@ public:
     [[nodiscard]] const std::vector<GameObject*>& GetPointLightEntities() const noexcept { return m_PointLightEntities; }
     void RegisterPointLightEntity(GameObject* go);
     void UnregisterPointLightEntity(GameObject* go) noexcept;
+    void RebuildLightSnapshot();
+    void InvalidateLightSnapshot() noexcept { m_LightSnapshotDirty = true; }
+    [[nodiscard]] bool HasValidLightSnapshot() const noexcept { return !m_LightSnapshotDirty && m_FrameTick > 0; }
+    [[nodiscard]] float GetLightSnapshotTime() const noexcept { return m_LightSnapshotTime; }
+    [[nodiscard]] const std::vector<PackedPointLight>& GetPackedLights() const noexcept { return m_PackedLights; }
+    [[nodiscard]] const std::unordered_map<uint64_t, std::vector<uint32_t>>& GetLightGrid() const noexcept { return m_LightGrid; }
+    static constexpr float kLightGridCellSize = 4.0f;
 
     // Dense component phase registries (Start / Update / LateUpdate)
     void SyncComponentPhases(Component* comp) noexcept;
@@ -278,6 +285,10 @@ private:
 
     // Active PointLight entity registry for O(N_lights) queries
     std::vector<GameObject*> m_PointLightEntities;
+    std::vector<PackedPointLight> m_PackedLights;
+    std::unordered_map<uint64_t, std::vector<uint32_t>> m_LightGrid;
+    bool m_LightSnapshotDirty{ true };
+    float m_LightSnapshotTime{ -1.0f };
 
     // O(1) Tag buckets & cached active camera
     std::array<std::vector<GameObject*>, kEntityTagCount> m_TagBuckets;
