@@ -322,4 +322,35 @@ TEST(SteeringSystemTest, WhiskerDetectsObstacleOutsideAgentCollider) {
     scene.OnRuntimeStop();
 }
 
+TEST(SteeringSystemTest, ZeroAvoidanceWeightAndHasActiveFireFastPath) {
+    auto scene = std::make_shared<Engine::Scene>("ZeroAvoidanceAndFireGate");
+    auto* tcmGo = scene->CreateGameObject("ChunkManager");
+    auto* mgr = tcmGo->AddComponent<Engine::TerrainChunkManager>(16.0f, 65u, 1, 2);
+    EXPECT_FALSE(scene->HasActiveFire());
+
+    auto* wall = scene->CreateGameObject("Wall");
+    wall->GetTransform()->position = { 1.5f, 0.0f, 0.0f };
+    auto* wallCol = wall->AddComponent<Engine::BoxCollider2D>();
+    wallCol->size = { 0.5f, 4.0f };
+    wallCol->CategoryBits = Engine::PhysicsLayer::Environment;
+
+    Engine::SteeringParams params;
+    params.MaxSpeed = 4.0f;
+    params.AvoidanceWeight = 0.0f;
+    params.FireAvoidanceWeight = 3.0f;
+
+    std::array<float, Engine::SteeringSystem::SlotCount> danger{};
+    Engine::SteeringSystem::EvaluateContextMap(
+        *scene, { 0.0f, 0.0f }, 0.35f, { 5.0f, 0.0f }, {}, params, nullptr,
+        nullptr, &danger, nullptr);
+    for (float d : danger) {
+        EXPECT_FLOAT_EQ(d, 0.0f);
+    }
+
+    mgr->EnsureEditableChunk({ 0, 0 });
+    mgr->PaintMaterialWorld(glm::vec2(1.5f, 0.0f), 2u, 1.5f, 1.0f);
+    mgr->IgniteAtXZ(glm::vec2(1.5f, 0.0f), 1.0f);
+    EXPECT_TRUE(scene->HasActiveFire());
+}
+
 } // namespace

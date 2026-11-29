@@ -737,6 +737,7 @@ void Scene::ClearAllPools() {
 
 void Scene::Update(float deltaTime) {
     AssertMainThreadAffinity("Scene::Update");
+    ++m_FrameTick;
     ENGINE_PROFILE_SCOPE(ProfileCategory::SceneUpdate);
     ENGINE_CORE_TRACE("Scene '{}': Update (deltaTime: {:.4f}s, {} GameObjects)", m_Name, deltaTime, m_GameObjects.size());
 
@@ -1289,17 +1290,27 @@ void Scene::ExtinguishInBoundsXZ(const glm::vec2& minXZ, const glm::vec2& maxXZ)
     }
 }
 
-bool Scene::IsBurningAtXZ(float worldX, float worldZ) const noexcept {
+const TerrainFireGrid* Scene::GetActiveFireGrid() const noexcept {
     if (m_TerrainCacheDirty) {
         RefreshTerrainCache();
     }
     if (m_CachedChunkManager) {
-        return m_CachedChunkManager->IsBurningAtXZ(worldX, worldZ);
+        return &m_CachedChunkManager->GetFireGrid();
     }
     if (m_CachedTerrain && m_FiniteFireGrid) {
-        return m_FiniteFireGrid->IsBurningAtXZ(worldX, worldZ);
+        return m_FiniteFireGrid.get();
     }
-    return false;
+    return nullptr;
+}
+
+bool Scene::HasActiveFire() const noexcept {
+    const TerrainFireGrid* grid = GetActiveFireGrid();
+    return grid && grid->GetActiveFireCount() > 0;
+}
+
+bool Scene::IsBurningAtXZ(float worldX, float worldZ) const noexcept {
+    const TerrainFireGrid* grid = GetActiveFireGrid();
+    return grid ? grid->IsBurningAtXZ(worldX, worldZ) : false;
 }
 
 } // namespace Engine

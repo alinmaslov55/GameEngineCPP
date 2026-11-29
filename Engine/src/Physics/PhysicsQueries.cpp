@@ -147,8 +147,15 @@ void PhysicsQueries::OverlapCircleXZ(const Scene& scene, glm::vec2 centerXZ, flo
     }
 
     // Fallback for non-runtime or editor queries
+    static const ComponentMask128 kColliderQueryMask =
+        ComponentMask128::FromBit(Detail::GetComponentTypeID<CircleCollider2D>()) |
+        ComponentMask128::FromBit(Detail::GetComponentTypeID<BoxCollider2D>()) |
+        ComponentMask128::FromBit(Detail::GetComponentTypeID<CapsuleCollider2D>()) |
+        ComponentMask128::FromBit(Detail::GetComponentTypeID<Tilemap>());
+
     for (const auto& go : scene.GetGameObjects()) {
         if (!go || go->IsPendingDestroy() || !go->IsActiveInHierarchy()) continue;
+        if (!go->GetComponentMask().Intersects(kColliderQueryMask)) continue;
         auto* t = go->GetTransform();
         if (!t) continue;
         const glm::vec3 worldPos = t->GetWorldPosition();
@@ -166,31 +173,29 @@ void PhysicsQueries::OverlapCircleXZ(const Scene& scene, glm::vec2 centerXZ, flo
         const float sinY = std::sin(yawRad);
 
         bool overlaps = false;
-        for (const auto* cc : go->GetComponents<CircleCollider2D>()) {
-            if (!cc->IsEnabled() || (cc->CategoryBits & maskBits) == 0 || (cc->MaskBits & PhysicsLayer::All) == 0) continue;
+        go->ForEachComponent<CircleCollider2D>([&](const CircleCollider2D* cc) {
+            if (overlaps || !cc->IsEnabled() || (cc->CategoryBits & maskBits) == 0 || (cc->MaskBits & PhysicsLayer::All) == 0) return;
             const float effectiveRadius = cc->Radius * std::max(scaleXZ.x, scaleXZ.y);
             const glm::vec2 center = posXZ + RotateXZ(cc->OffsetXZ * scaleXZ, cosY, sinY);
             if (glm::distance(centerXZ, center) <= (radius + effectiveRadius)) {
                 overlaps = true;
-                break;
             }
-        }
+        });
         if (!overlaps) {
             const glm::vec2 localCenter = InverseRotateXZ(centerXZ - posXZ, cosY, sinY);
-            for (const auto* bc : go->GetComponents<BoxCollider2D>()) {
-                if (!bc->IsEnabled() || (bc->CategoryBits & maskBits) == 0 || (bc->MaskBits & PhysicsLayer::All) == 0) continue;
+            go->ForEachComponent<BoxCollider2D>([&](const BoxCollider2D* bc) {
+                if (overlaps || !bc->IsEnabled() || (bc->CategoryBits & maskBits) == 0 || (bc->MaskBits & PhysicsLayer::All) == 0) return;
                 const glm::vec2 bMin = bc->offset * scaleXZ - bc->size * scaleXZ * 0.5f;
                 const glm::vec2 bMax = bc->offset * scaleXZ + bc->size * scaleXZ * 0.5f;
                 const glm::vec2 closest = glm::clamp(localCenter, bMin, bMax);
                 if (glm::distance(localCenter, closest) <= radius) {
                     overlaps = true;
-                    break;
                 }
-            }
+            });
         }
         if (!overlaps) {
-            for (const auto* cap : go->GetComponents<CapsuleCollider2D>()) {
-                if (!cap->IsEnabled() || (cap->CategoryBits & maskBits) == 0 || (cap->MaskBits & PhysicsLayer::All) == 0) continue;
+            go->ForEachComponent<CapsuleCollider2D>([&](const CapsuleCollider2D* cap) {
+                if (overlaps || !cap->IsEnabled() || (cap->CategoryBits & maskBits) == 0 || (cap->MaskBits & PhysicsLayer::All) == 0) return;
                 const glm::vec2 a = posXZ + RotateXZ(cap->Center1 * scaleXZ, cosY, sinY);
                 const glm::vec2 b = posXZ + RotateXZ(cap->Center2 * scaleXZ, cosY, sinY);
                 const float effectiveRadius = cap->Radius * std::max(scaleXZ.x, scaleXZ.y);
@@ -200,9 +205,8 @@ void PhysicsQueries::OverlapCircleXZ(const Scene& scene, glm::vec2 centerXZ, flo
                 const glm::vec2 closest = a + tParam * ab;
                 if (glm::distance(centerXZ, closest) <= (radius + effectiveRadius)) {
                     overlaps = true;
-                    break;
                 }
-            }
+            });
         }
         if (!overlaps) {
             if (const auto* tm = go->GetComponent<Tilemap>(); tm && tm->IsEnabled() && (PhysicsLayer::Environment & maskBits) != 0) {
@@ -213,9 +217,13 @@ void PhysicsQueries::OverlapCircleXZ(const Scene& scene, glm::vec2 centerXZ, flo
                     const float safeScaleZ = std::max(0.001f, scaleXZ.y);
                     const float halfW = 0.5f * safeScaleX;
                     const float halfD = 0.5f * safeScaleZ;
-                    for (uint32_t gz = 0; gz < height && !overlaps; ++gz) {
-                        for (uint32_t gx = 0; gx < width; ++gx) {
-                            if (tm->GetTile(gx, gz).walkable) continue;
+                    const int32_t minGx = std::max(0, static_cast<int32_t>(std::floor((centerXZ.x - radius - posXZ.x + halfW) / safeScaleX)));
+                    const int32_t maxGx = std::min(static_cast<int32_t>(width) - 1, static_cast<int32_t>(std::floor((centerXZ.x + radius - posXZ.x + halfW) / safeScaleX)));
+                    const int32_t minGz = std::max(0, static_cast<int32_t>(std::floor((centerXZ.y - radius - posXZ.y + halfD) / safeScaleZ)));
+                    const int32_t maxGz = std::min(static_cast<int32_t>(height) - 1, static_cast<int32_t>(std::floor((centerXZ.y + radius - posXZ.y + halfD) / safeScaleZ)));
+                    for (int32_t gz = minGz; gz <= maxGz && !overlaps; ++gz) {
+                        for (int32_t gx = minGx; gx <= maxGx; ++gx) {
+                            if (tm->GetTile(static_cast<uint32_t>(gx), static_cast<uint32_t>(gz)).walkable) continue;
                             const glm::vec2 tileCenter{ posXZ.x + static_cast<float>(gx) * safeScaleX,
                                                         posXZ.y + static_cast<float>(gz) * safeScaleZ };
                             const glm::vec2 bMin = tileCenter - glm::vec2(halfW, halfD);
@@ -284,7 +292,8 @@ void PhysicsQueries::OverlapArcXZ(const Scene& scene, glm::vec2 originXZ, glm::v
 }
 
 bool PhysicsQueries::RaycastClosestXZ(const Scene& scene, glm::vec2 startXZ, glm::vec2 endXZ,
-                                      uint64_t maskBits, RaycastHitXZ& outHit) {
+                                      uint64_t maskBits, RaycastHitXZ& outHit,
+                                      bool checkOriginContainment) {
     outHit = RaycastHitXZ{};
     if (!std::isfinite(startXZ.x) || !std::isfinite(startXZ.y) ||
         !std::isfinite(endXZ.x) || !std::isfinite(endXZ.y)) {
@@ -307,17 +316,19 @@ bool PhysicsQueries::RaycastClosestXZ(const Scene& scene, glm::vec2 startXZ, glm
             filter.categoryBits = PhysicsLayer::All;
             filter.maskBits = maskBits;
 
-            // Check initial containment at startXZ (ignoring sensors and pending-destroy entities)
-            RayOriginOverlapContext originCtx;
-            originCtx.origin = origin;
-            b2ShapeProxy originProxy = b2MakeProxy(&origin, 1, 1e-4f);
-            b2World_OverlapShape(worldId, &originProxy, filter, Box2DRayOriginOverlapCallback, &originCtx);
-            if (originCtx.hitEntity) {
-                outHit.Entity = originCtx.hitEntity;
-                outHit.PointXZ = startXZ;
-                outHit.NormalXZ = -glm::normalize(diff);
-                outHit.Fraction = 0.0f;
-                return true;
+            // Optional initial containment check at startXZ (ignoring sensors and pending-destroy entities)
+            if (checkOriginContainment) {
+                RayOriginOverlapContext originCtx;
+                originCtx.origin = origin;
+                b2ShapeProxy originProxy = b2MakeProxy(&origin, 1, 1e-4f);
+                b2World_OverlapShape(worldId, &originProxy, filter, Box2DRayOriginOverlapCallback, &originCtx);
+                if (originCtx.hitEntity) {
+                    outHit.Entity = originCtx.hitEntity;
+                    outHit.PointXZ = startXZ;
+                    outHit.NormalXZ = -glm::normalize(diff);
+                    outHit.Fraction = 0.0f;
+                    return true;
+                }
             }
 
             RaycastContext rayCtx;
@@ -336,8 +347,15 @@ bool PhysicsQueries::RaycastClosestXZ(const Scene& scene, glm::vec2 startXZ, glm
     float closestFraction = 1.0f;
     bool foundHit = false;
 
+    static const ComponentMask128 kColliderQueryMask =
+        ComponentMask128::FromBit(Detail::GetComponentTypeID<CircleCollider2D>()) |
+        ComponentMask128::FromBit(Detail::GetComponentTypeID<BoxCollider2D>()) |
+        ComponentMask128::FromBit(Detail::GetComponentTypeID<CapsuleCollider2D>()) |
+        ComponentMask128::FromBit(Detail::GetComponentTypeID<Tilemap>());
+
     for (const auto& go : scene.GetGameObjects()) {
         if (!go || go->IsPendingDestroy() || !go->IsActiveInHierarchy()) continue;
+        if (!go->GetComponentMask().Intersects(kColliderQueryMask)) continue;
         auto* t = go->GetTransform();
         if (!t) continue;
         const glm::vec3 worldPos = t->GetWorldPosition();
@@ -355,8 +373,8 @@ bool PhysicsQueries::RaycastClosestXZ(const Scene& scene, glm::vec2 startXZ, glm
         const float sinY = std::sin(yawRad);
 
         // 1. CircleCollider2D
-        for (const auto* cc : go->GetComponents<CircleCollider2D>()) {
-            if (!cc->IsEnabled() || cc->IsSensor || (cc->CategoryBits & maskBits) == 0 || (cc->MaskBits & PhysicsLayer::All) == 0) continue;
+        go->ForEachComponent<CircleCollider2D>([&](const CircleCollider2D* cc) {
+            if (!cc->IsEnabled() || cc->IsSensor || (cc->CategoryBits & maskBits) == 0 || (cc->MaskBits & PhysicsLayer::All) == 0) return;
             const float effectiveRadius = cc->Radius * std::max(scaleXZ.x, scaleXZ.y);
             const glm::vec2 center = posXZ + RotateXZ(cc->OffsetXZ * scaleXZ, cosY, sinY);
             const glm::vec2 d = diff;
@@ -364,7 +382,7 @@ bool PhysicsQueries::RaycastClosestXZ(const Scene& scene, glm::vec2 startXZ, glm
             const float c = glm::dot(f, f) - effectiveRadius * effectiveRadius;
 
             if (c <= 0.0f) {
-                if (0.0f < closestFraction) {
+                if (checkOriginContainment && 0.0f < closestFraction) {
                     closestFraction = 0.0f;
                     outHit.Entity = go.get();
                     outHit.Fraction = 0.0f;
@@ -390,12 +408,11 @@ bool PhysicsQueries::RaycastClosestXZ(const Scene& scene, glm::vec2 startXZ, glm
                     }
                 }
             }
-        }
+        });
 
         // 2. BoxCollider2D
-        for (const auto* bc : go->GetComponents<BoxCollider2D>()) {
-            if (!bc->IsEnabled() || bc->IsSensor || (bc->CategoryBits & maskBits) == 0 || (bc->MaskBits & PhysicsLayer::All) == 0) continue;
-            // Transform ray into box's local XZ frame (inverse of right-handed +yawRad around Y)
+        go->ForEachComponent<BoxCollider2D>([&](const BoxCollider2D* bc) {
+            if (!bc->IsEnabled() || bc->IsSensor || (bc->CategoryBits & maskBits) == 0 || (bc->MaskBits & PhysicsLayer::All) == 0) return;
             const glm::vec2 localStart = InverseRotateXZ(startXZ - posXZ, cosY, sinY);
             const glm::vec2 localDiff = InverseRotateXZ(diff, cosY, sinY);
 
@@ -404,7 +421,7 @@ bool PhysicsQueries::RaycastClosestXZ(const Scene& scene, glm::vec2 startXZ, glm
 
             if (localStart.x >= bMin.x && localStart.x <= bMax.x &&
                 localStart.y >= bMin.y && localStart.y <= bMax.y) {
-                if (0.0f < closestFraction) {
+                if (checkOriginContainment && 0.0f < closestFraction) {
                     closestFraction = 0.0f;
                     outHit.Entity = go.get();
                     outHit.Fraction = 0.0f;
@@ -456,22 +473,21 @@ bool PhysicsQueries::RaycastClosestXZ(const Scene& scene, glm::vec2 startXZ, glm
                     foundHit = true;
                 }
             }
-        }
+        });
 
         // 3. CapsuleCollider2D
-        for (const auto* cap : go->GetComponents<CapsuleCollider2D>()) {
-            if (!cap->IsEnabled() || cap->IsSensor || (cap->CategoryBits & maskBits) == 0 || (cap->MaskBits & PhysicsLayer::All) == 0) continue;
+        go->ForEachComponent<CapsuleCollider2D>([&](const CapsuleCollider2D* cap) {
+            if (!cap->IsEnabled() || cap->IsSensor || (cap->CategoryBits & maskBits) == 0 || (cap->MaskBits & PhysicsLayer::All) == 0) return;
             const glm::vec2 p1 = posXZ + RotateXZ(cap->Center1 * scaleXZ, cosY, sinY);
             const glm::vec2 p2 = posXZ + RotateXZ(cap->Center2 * scaleXZ, cosY, sinY);
             const float r = cap->Radius * std::max(scaleXZ.x, scaleXZ.y);
             const glm::vec2 seg = p2 - p1;
             const float segLenSq = glm::dot(seg, seg);
 
-            // Check containment: distance from startXZ to segment <= r
             const float tSeg = (segLenSq > 1e-6f) ? glm::clamp(glm::dot(startXZ - p1, seg) / segLenSq, 0.0f, 1.0f) : 0.0f;
             const glm::vec2 closestOnSeg = p1 + tSeg * seg;
             if (glm::distance(startXZ, closestOnSeg) <= r) {
-                if (0.0f < closestFraction) {
+                if (checkOriginContainment && 0.0f < closestFraction) {
                     closestFraction = 0.0f;
                     outHit.Entity = go.get();
                     outHit.Fraction = 0.0f;
@@ -484,7 +500,6 @@ bool PhysicsQueries::RaycastClosestXZ(const Scene& scene, glm::vec2 startXZ, glm
                 glm::vec2 bestCapNormal{ 0.0f };
                 bool hitCap = false;
 
-                // A. Check oriented rectangular body if segment length > 0
                 if (segLenSq > 1e-6f) {
                     const float L = std::sqrt(segLenSq);
                     const glm::vec2 U = seg / L;
@@ -537,7 +552,6 @@ bool PhysicsQueries::RaycastClosestXZ(const Scene& scene, glm::vec2 startXZ, glm
                     }
                 }
 
-                // B. Check cap circles
                 auto testCapCircle = [&](const glm::vec2& center) {
                     const glm::vec2 f = startXZ - center;
                     const float a = glm::dot(diff, diff);
@@ -572,9 +586,9 @@ bool PhysicsQueries::RaycastClosestXZ(const Scene& scene, glm::vec2 startXZ, glm
                     foundHit = true;
                 }
             }
-        }
+        });
 
-        // 4. Tilemap
+        // 4. Tilemap (clamped to clipped ray segment AABB)
         if (auto* tm = go->GetComponent<Tilemap>(); tm && tm->IsEnabled()) {
             if ((PhysicsLayer::Environment & maskBits) != 0) {
                 const uint32_t width = tm->GetWidth();
@@ -582,7 +596,9 @@ bool PhysicsQueries::RaycastClosestXZ(const Scene& scene, glm::vec2 startXZ, glm
                 if (width > 0 && height > 0) {
                     const float safeScaleX = std::max(0.001f, scaleXZ.x);
                     const float safeScaleZ = std::max(0.001f, scaleXZ.y);
-                    const glm::vec2 tmMin = posXZ - glm::vec2(0.5f * safeScaleX, 0.5f * safeScaleZ);
+                    const float halfW = 0.5f * safeScaleX;
+                    const float halfD = 0.5f * safeScaleZ;
+                    const glm::vec2 tmMin = posXZ - glm::vec2(halfW, halfD);
                     const glm::vec2 tmMax = posXZ + glm::vec2((static_cast<float>(width) - 0.5f) * safeScaleX,
                                                               (static_cast<float>(height) - 0.5f) * safeScaleZ);
 
@@ -610,21 +626,30 @@ bool PhysicsQueries::RaycastClosestXZ(const Scene& scene, glm::vec2 startXZ, glm
                     }
 
                     if (hitsTmBounds) {
-                        for (uint32_t gz = 0; gz < height; ++gz) {
-                            for (uint32_t gx = 0; gx < width; ++gx) {
-                                if (tm->GetTile(gx, gz).walkable) continue;
+                        const glm::vec2 segA = startXZ + tEnter * diff;
+                        const glm::vec2 segB = startXZ + tExit * diff;
+                        const float segMinX = std::min(segA.x, segB.x);
+                        const float segMaxX = std::max(segA.x, segB.x);
+                        const float segMinZ = std::min(segA.y, segB.y);
+                        const float segMaxZ = std::max(segA.y, segB.y);
+
+                        const int32_t minGx = std::max(0, static_cast<int32_t>(std::floor((segMinX - posXZ.x + halfW) / safeScaleX)));
+                        const int32_t maxGx = std::min(static_cast<int32_t>(width) - 1, static_cast<int32_t>(std::floor((segMaxX - posXZ.x + halfW) / safeScaleX)));
+                        const int32_t minGz = std::max(0, static_cast<int32_t>(std::floor((segMinZ - posXZ.y + halfD) / safeScaleZ)));
+                        const int32_t maxGz = std::min(static_cast<int32_t>(height) - 1, static_cast<int32_t>(std::floor((segMaxZ - posXZ.y + halfD) / safeScaleZ)));
+
+                        for (int32_t gz = minGz; gz <= maxGz; ++gz) {
+                            for (int32_t gx = minGx; gx <= maxGx; ++gx) {
+                                if (tm->GetTile(static_cast<uint32_t>(gx), static_cast<uint32_t>(gz)).walkable) continue;
 
                                 const float centerX = posXZ.x + static_cast<float>(gx) * safeScaleX;
                                 const float centerZ = posXZ.y + static_cast<float>(gz) * safeScaleZ;
-                                const float halfW = 0.5f * safeScaleX;
-                                const float halfD = 0.5f * safeScaleZ;
-
                                 const glm::vec2 bMin{ centerX - halfW, centerZ - halfD };
                                 const glm::vec2 bMax{ centerX + halfW, centerZ + halfD };
 
                                 if (startXZ.x >= bMin.x && startXZ.x <= bMax.x &&
                                     startXZ.y >= bMin.y && startXZ.y <= bMax.y) {
-                                    if (0.0f < closestFraction) {
+                                    if (checkOriginContainment && 0.0f < closestFraction) {
                                         closestFraction = 0.0f;
                                         outHit.Entity = go.get();
                                         outHit.Fraction = 0.0f;

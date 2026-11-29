@@ -5,7 +5,10 @@
 #include "Engine/Scene/GameObject.h"
 #include "Engine/Scene/Scene.h"
 #include "Engine/Scene/Transform.h"
+#include "Engine/Terrain/TerrainFireGrid.h"
+#include "Engine/Terrain/Tilemap.h"
 
+#include <box2d/box2d.h>
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -162,64 +165,228 @@ glm::vec2 SteeringSystem::EvaluateContextMap(
         ? params.ObstacleCollisionMask
         : (PhysicsLayer::Environment | PhysicsLayer::LowObstacle);
 
-    // 2a. Static colliders & obstacles (PHY-05 raycasts)
     const float startOffset = std::max(0.0f, agentRadius) + 0.05f;
-    for (size_t i = 0; i < SlotCount; ++i) {
-        const glm::vec2 startPos = agentPositionXZ + dirs[i] * startOffset;
-        const glm::vec2 endPos = agentPositionXZ + dirs[i] * (startOffset + whiskerLen);
-
-        RaycastHitXZ hit;
-        if (PhysicsQueries::RaycastClosestXZ(scene, startPos, endPos, mask, hit)) {
-            if (agentEntity && hit.Entity == agentEntity) {
-                continue;
-            }
-            const float hitDist = hit.Fraction * whiskerLen;
-            const float closeness = std::clamp(1.0f - (hitDist / whiskerLen), 0.0f, 1.0f);
-            const float obsDanger = closeness * safeAvoidanceWeight;
-
-            danger[i] += obsDanger;
-            // Diffuse to adjacent slots so agent avoids grazing boundaries
-            const size_t prevIdx = (i + SlotCount - 1) % SlotCount;
-            const size_t nextIdx = (i + 1) % SlotCount;
-            danger[prevIdx] += 0.5f * obsDanger;
-            danger[nextIdx] += 0.5f * obsDanger;
+    auto projectObstaclePoint = [&](const glm::vec2& closestPt, const glm::vec2& fallbackDir) noexcept {
+        const glm::vec2 toObs = closestPt - agentPositionXZ;
+        const float distSq = glm::dot(toObs, toObs);
+        const float dist = std::sqrt(distSq);
+        const float hitDist = std::max(0.0f, dist - startOffset);
+        if (hitDist >= whiskerLen) {
+            return;
         }
-    }
-
-    // 2b. Burning Tar Cells - sample every <= 0.45m so 0.5m cells are never skipped
-    if (safeFireAvoidanceWeight > 0.0f) {
-        constexpr float kFireProbeStep = 0.45f;
-        const float probeStart = std::max(0.0f, agentRadius);
-        const float probeEnd = probeStart + whiskerLen;
+        const float closeness = std::clamp(1.0f - (hitDist / whiskerLen), 0.0f, 1.0f);
+        const float obsDanger = closeness * safeAvoidanceWeight;
+        const glm::vec2 dirToObs = (dist > 1e-4f) ? (toObs / dist) : fallbackDir;
+        if (glm::dot(dirToObs, dirToObs) < 1e-6f) {
+            for (size_t i = 0; i < SlotCount; ++i) {
+                danger[i] += 0.5f * obsDanger;
+            }
+            return;
+        }
         for (size_t i = 0; i < SlotCount; ++i) {
-            bool hitsFire = false;
-            for (float d = probeStart; d <= probeEnd + 1e-4f; d += kFireProbeStep) {
-                const glm::vec2 probe = agentPositionXZ + dirs[i] * std::min(d, probeEnd);
-                if (scene.IsBurningAtXZ(probe.x, probe.y)) {
-                    hitsFire = true;
-                    break;
+            const float dotVal = glm::dot(dirs[i], dirToObs);
+            if (dotVal >= 0.88f) {
+                danger[i] += obsDanger;
+            } else if (dotVal >= 0.60f) {
+                danger[i] += 0.5f * obsDanger;
+            } else if (dotVal >= 0.48f && closeness > 0.55f) {
+                danger[i] += 0.4f * obsDanger;
+            }
+        }
+    };
+
+    // 2a. Static colliders & obstacles (single circle overlap + analytical slot projection)
+    if (safeAvoidanceWeight > 0.0f) {
+        const float queryRadius = startOffset + whiskerLen;
+        bool handledByBox2D = false;
+
+        if (scene.IsRuntimeRunning()) {
+            const b2WorldId worldId = b2LoadWorldId(scene.GetPhysicsWorldId());
+            if (b2World_IsValid(worldId)) {
+                handledByBox2D = true;
+                struct SteeringOverlapCtx {
+                    const GameObject* AgentEntity = nullptr;
+                    b2Vec2 Origin{ 0.0f, 0.0f };
+                    decltype(projectObstaclePoint)* ProjectFn = nullptr;
+                };
+                SteeringOverlapCtx ctx{ agentEntity, { agentPositionXZ.x, agentPositionXZ.y }, &projectObstaclePoint };
+
+                b2Vec2 center{ agentPositionXZ.x, agentPositionXZ.y };
+                const b2ShapeProxy proxy = b2MakeProxy(&center, 1, queryRadius);
+                b2QueryFilter filter = b2DefaultQueryFilter();
+                filter.categoryBits = PhysicsLayer::All;
+                filter.maskBits = mask;
+
+                b2World_OverlapShape(worldId, &proxy, filter, [](b2ShapeId shapeId, void* userData) -> bool {
+                    if (!b2Shape_IsValid(shapeId) || b2Shape_IsSensor(shapeId)) {
+                        return true;
+                    }
+                    const b2BodyId bodyId = b2Shape_GetBody(shapeId);
+                    if (!b2Body_IsValid(bodyId)) {
+                        return true;
+                    }
+                    const auto* ctxPtr = static_cast<const SteeringOverlapCtx*>(userData);
+                    const auto* go = static_cast<const GameObject*>(b2Body_GetUserData(bodyId));
+                    if (!go || go == ctxPtr->AgentEntity || go->IsPendingDestroy() || !go->IsActiveInHierarchy()) {
+                        return true;
+                    }
+                    const b2Vec2 cp = b2Shape_GetClosestPoint(shapeId, ctxPtr->Origin);
+                    const b2Vec2 bp = b2Body_GetPosition(bodyId);
+                    glm::vec2 fallbackDir{ bp.x - ctxPtr->Origin.x, bp.y - ctxPtr->Origin.y };
+                    const float fLen = glm::length(fallbackDir);
+                    if (fLen > 1e-4f) {
+                        fallbackDir /= fLen;
+                    } else {
+                        fallbackDir = glm::vec2(0.0f);
+                    }
+                    (*ctxPtr->ProjectFn)(glm::vec2(cp.x, cp.y), fallbackDir);
+                    return true;
+                }, &ctx);
+            }
+        }
+
+        if (!handledByBox2D) {
+            thread_local std::vector<GameObject*> t_OverlapHits;
+            PhysicsQueries::OverlapCircleXZ(scene, agentPositionXZ, queryRadius, mask, t_OverlapHits);
+
+            auto rotateXZ = [](glm::vec2 v, float c, float s) noexcept -> glm::vec2 {
+                return { v.x * c + v.y * s, -v.x * s + v.y * c };
+            };
+            auto invRotateXZ = [](glm::vec2 v, float c, float s) noexcept -> glm::vec2 {
+                return { v.x * c - v.y * s, v.x * s + v.y * c };
+            };
+
+            for (const GameObject* obs : t_OverlapHits) {
+                if (!obs || obs == agentEntity || obs->IsPendingDestroy() || !obs->IsActiveInHierarchy()) {
+                    continue;
+                }
+                const auto* tr = obs->GetTransform();
+                if (!tr) continue;
+                const glm::vec3 wp = tr->GetWorldPosition();
+                const glm::vec3 ws = tr->GetWorldScale();
+                const float yawRad = glm::radians(tr->GetWorldRotation().y);
+                const float cosY = std::cos(yawRad);
+                const float sinY = std::sin(yawRad);
+                const glm::vec2 posXZ{ wp.x, wp.z };
+                const glm::vec2 scaleXZ{ std::abs(ws.x), std::abs(ws.z) };
+                glm::vec2 fallbackDir = posXZ - agentPositionXZ;
+                if (const float fl = glm::length(fallbackDir); fl > 1e-4f) {
+                    fallbackDir /= fl;
+                } else {
+                    fallbackDir = glm::vec2(0.0f);
+                }
+
+                obs->ForEachComponent<CircleCollider2D>([&](const CircleCollider2D* cc) {
+                    if (!cc->IsEnabled() || cc->IsSensor || (cc->CategoryBits & mask) == 0) return;
+                    const float effR = cc->Radius * std::max(scaleXZ.x, scaleXZ.y);
+                    const glm::vec2 c = posXZ + rotateXZ(cc->OffsetXZ * scaleXZ, cosY, sinY);
+                    const glm::vec2 d = agentPositionXZ - c;
+                    const float len = glm::length(d);
+                    const glm::vec2 cp = (len > effR && len > 1e-5f) ? (c + (d / len) * effR) : agentPositionXZ;
+                    projectObstaclePoint(cp, fallbackDir);
+                });
+
+                const glm::vec2 localAgent = invRotateXZ(agentPositionXZ - posXZ, cosY, sinY);
+                obs->ForEachComponent<BoxCollider2D>([&](const BoxCollider2D* bc) {
+                    if (!bc->IsEnabled() || bc->IsSensor || (bc->CategoryBits & mask) == 0) return;
+                    const glm::vec2 bMin = bc->offset * scaleXZ - bc->size * scaleXZ * 0.5f;
+                    const glm::vec2 bMax = bc->offset * scaleXZ + bc->size * scaleXZ * 0.5f;
+                    const glm::vec2 localClosest = glm::clamp(localAgent, bMin, bMax);
+                    const glm::vec2 worldClosest = posXZ + rotateXZ(localClosest, cosY, sinY);
+                    projectObstaclePoint(worldClosest, fallbackDir);
+                });
+
+                obs->ForEachComponent<CapsuleCollider2D>([&](const CapsuleCollider2D* cap) {
+                    if (!cap->IsEnabled() || cap->IsSensor || (cap->CategoryBits & mask) == 0) return;
+                    const glm::vec2 a = posXZ + rotateXZ(cap->Center1 * scaleXZ, cosY, sinY);
+                    const glm::vec2 b = posXZ + rotateXZ(cap->Center2 * scaleXZ, cosY, sinY);
+                    const float effR = cap->Radius * std::max(scaleXZ.x, scaleXZ.y);
+                    const glm::vec2 ab = b - a;
+                    const float abLenSq = glm::dot(ab, ab);
+                    const float tParam = (abLenSq > 1e-6f) ? glm::clamp(glm::dot(agentPositionXZ - a, ab) / abLenSq, 0.0f, 1.0f) : 0.0f;
+                    const glm::vec2 segClosest = a + tParam * ab;
+                    const glm::vec2 d = agentPositionXZ - segClosest;
+                    const float len = glm::length(d);
+                    const glm::vec2 cp = (len > effR && len > 1e-5f) ? (segClosest + (d / len) * effR) : agentPositionXZ;
+                    projectObstaclePoint(cp, fallbackDir);
+                });
+
+                if (const auto* tm = obs->GetComponent<Tilemap>(); tm && tm->IsEnabled() && (PhysicsLayer::Environment & mask) != 0) {
+                    const uint32_t width = tm->GetWidth();
+                    const uint32_t height = tm->GetHeight();
+                    if (width > 0 && height > 0) {
+                        const float safeScaleX = std::max(0.001f, scaleXZ.x);
+                        const float safeScaleZ = std::max(0.001f, scaleXZ.y);
+                        const float halfW = 0.5f * safeScaleX;
+                        const float halfD = 0.5f * safeScaleZ;
+                        const int32_t minGx = std::max(0, static_cast<int32_t>(std::floor((agentPositionXZ.x - queryRadius - posXZ.x + halfW) / safeScaleX)));
+                        const int32_t maxGx = std::min(static_cast<int32_t>(width) - 1, static_cast<int32_t>(std::floor((agentPositionXZ.x + queryRadius - posXZ.x + halfW) / safeScaleX)));
+                        const int32_t minGz = std::max(0, static_cast<int32_t>(std::floor((agentPositionXZ.y - queryRadius - posXZ.y + halfD) / safeScaleZ)));
+                        const int32_t maxGz = std::min(static_cast<int32_t>(height) - 1, static_cast<int32_t>(std::floor((agentPositionXZ.y + queryRadius - posXZ.y + halfD) / safeScaleZ)));
+                        for (int32_t gz = minGz; gz <= maxGz; ++gz) {
+                            for (int32_t gx = minGx; gx <= maxGx; ++gx) {
+                                if (tm->GetTile(static_cast<uint32_t>(gx), static_cast<uint32_t>(gz)).walkable) continue;
+                                const glm::vec2 tileCenter{ posXZ.x + static_cast<float>(gx) * safeScaleX,
+                                                            posXZ.y + static_cast<float>(gz) * safeScaleZ };
+                                const glm::vec2 bMin = tileCenter - glm::vec2(halfW, halfD);
+                                const glm::vec2 bMax = tileCenter + glm::vec2(halfW, halfD);
+                                const glm::vec2 cp = glm::clamp(agentPositionXZ, bMin, bMax);
+                                projectObstaclePoint(cp, fallbackDir);
+                            }
+                        }
+                    }
                 }
             }
-            if (hitsFire) {
-                const float fireDanger = safeFireAvoidanceWeight;
-                danger[i] += fireDanger;
-                const size_t prevIdx = (i + SlotCount - 1) % SlotCount;
-                const size_t nextIdx = (i + 1) % SlotCount;
-                danger[prevIdx] += 0.5f * fireDanger;
-                danger[nextIdx] += 0.5f * fireDanger;
+        }
+    }
+
+    // 2b. Burning Tar Cells - guard with active fire count and iterate local FireCellCoord bounds once
+    if (safeFireAvoidanceWeight > 0.0f) {
+        if (const TerrainFireGrid* fireGrid = scene.GetActiveFireGrid();
+            fireGrid && fireGrid->GetActiveFireCount() > 0) {
+            const float fireRadius = std::max(0.0f, agentRadius) + whiskerLen;
+            const float fireRadiusSq = fireRadius * fireRadius;
+            const FireCellCoord minCoord = TerrainFireGrid::WorldToCoord(
+                agentPositionXZ.x - fireRadius, agentPositionXZ.y - fireRadius);
+            const FireCellCoord maxCoord = TerrainFireGrid::WorldToCoord(
+                agentPositionXZ.x + fireRadius, agentPositionXZ.y + fireRadius);
+            const auto& activeCells = fireGrid->GetActiveCells();
+            for (int32_t fz = minCoord.z; fz <= maxCoord.z; ++fz) {
+                for (int32_t fx = minCoord.x; fx <= maxCoord.x; ++fx) {
+                    const FireCellCoord coord{ fx, fz };
+                    if (activeCells.find(coord) == activeCells.end()) {
+                        continue;
+                    }
+                    const glm::vec2 cellCenter = TerrainFireGrid::CoordToWorldCenter(coord);
+                    const glm::vec2 toFire = cellCenter - agentPositionXZ;
+                    const float distSq = glm::dot(toFire, toFire);
+                    if (distSq > fireRadiusSq || distSq < 1e-6f) {
+                        continue;
+                    }
+                    const float dist = std::sqrt(distSq);
+                    const glm::vec2 dirToFire = toFire / dist;
+                    for (size_t i = 0; i < SlotCount; ++i) {
+                        const float dotVal = glm::dot(dirs[i], dirToFire);
+                        if (dotVal > 0.35f) {
+                            danger[i] += safeFireAvoidanceWeight * dotVal;
+                        }
+                    }
+                }
             }
         }
     }
 
-    // 2c. Neighbor Separation
+    // 2c. Neighbor Separation (reject by distSq before sqrt)
     if (safeSeparationRadius > 0.0f && safeSeparationWeight > 0.0f) {
+        const float sepRadiusSq = safeSeparationRadius * safeSeparationRadius;
         for (const auto& nbPos : neighborPositionsXZ) {
             if (!std::isfinite(nbPos.x) || !std::isfinite(nbPos.y)) {
                 continue;
             }
             const glm::vec2 toNeighbor = nbPos - agentPositionXZ;
-            const float nbDist = glm::length(toNeighbor);
-            if (nbDist > 1e-4f && nbDist < safeSeparationRadius) {
+            const float distSq = glm::dot(toNeighbor, toNeighbor);
+            if (distSq > 1e-8f && distSq < sepRadiusSq) {
+                const float nbDist = std::sqrt(distSq);
                 const float sepRatio = 1.0f - (nbDist / safeSeparationRadius);
                 const float sepWeight = (sepRatio * 1.5f + sepRatio * sepRatio * 2.5f) * safeSeparationWeight;
                 const glm::vec2 dirToNeighbor = toNeighbor / nbDist;

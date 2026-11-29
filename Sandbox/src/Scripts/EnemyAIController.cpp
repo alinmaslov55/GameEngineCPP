@@ -28,6 +28,7 @@ namespace Sandbox {
 void EnemyAIController::Awake() {
     ConfigureArchetype(EnemyId);
     RegisterStates();
+    ResetSteeringCache(GetGameObject());
     Transition(EnemyAIState::Chase);
 }
 
@@ -44,6 +45,7 @@ void EnemyAIController::OnPoolAcquire() {
     m_IsAirborneHop = false;
     m_JackpotDropped = false;
     CleanupLandingIndicator();
+    ResetSteeringCache(GetGameObject());
     ConfigureArchetype(EnemyId);
     Transition(EnemyAIState::Chase);
 }
@@ -191,6 +193,7 @@ void EnemyAIController::RegisterStates() {
         .OnEnter = [](EnemyAIController* self) {
             self->m_StateTimer = 0.0f;
             self->m_IsAirborneHop = false;
+            self->ResetSteeringCache(self->GetGameObject());
         },
         .OnUpdate = [](EnemyAIController* self, float dt) {
             self->UpdateChase(dt);
@@ -274,6 +277,12 @@ const IEnemyArchetype& EnemyAIController::ActiveArchetype() const noexcept {
     return *m_Archetype;
 }
 
+void EnemyAIController::ResetSteeringCache(const Engine::GameObject* go) noexcept {
+    m_DesiredVelocityXZ = { 0.0f, 0.0f };
+    m_HasCachedSteering = false;
+    m_SteeringTimer = go ? static_cast<float>(go->GetUUID() % 4ULL) * 0.02f : 0.0f;
+}
+
 void EnemyAIController::UpdateChase(float dt) {
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
@@ -286,6 +295,7 @@ void EnemyAIController::UpdateChase(float dt) {
     const glm::vec3 selfPos = go->GetTransform()->GetWorldPosition();
     m_Target = archetype.SelectTarget(*scene, selfPos);
     if (!m_Target || m_Target->IsPendingDestroy()) {
+        m_DesiredVelocityXZ = { 0.0f, 0.0f };
         if (rb) rb->SetVelocityXZ(0.0f, 0.0f);
         return;
     }
@@ -301,24 +311,26 @@ void EnemyAIController::UpdateChase(float dt) {
         return;
     }
 
-    targetXZ = archetype.ModifyChaseTarget(*scene, selfXZ, targetXZ, dist);
+    // Stagger context-map steering to ~12.5 Hz (0.08s) with uuid % 4 phase offset,
+    // while computing immediately on the first Chase frame (!m_HasCachedSteering).
+    m_SteeringTimer -= dt;
+    if (!m_HasCachedSteering || m_SteeringTimer <= 0.0f) {
+        m_SteeringTimer = 0.08f;
+        m_HasCachedSteering = true;
 
-    m_NeighborScratch.clear();
-    m_EnemyScratch.clear();
-    scene->FindGameObjectsWithTag(Engine::EntityTag::Enemy, m_EnemyScratch);
-    for (Engine::GameObject* other : m_EnemyScratch) {
-        if (other && other != go && !other->IsPendingDestroy()) {
-            const glm::vec3 oPos = other->GetTransform()->GetWorldPosition();
-            m_NeighborScratch.push_back({ oPos.x, oPos.z });
-        }
+        targetXZ = archetype.ModifyChaseTarget(*scene, selfXZ, targetXZ, dist);
+
+        m_NeighborScratch.clear();
+        CombatFrameCache::Get(*scene).QueryNearbyEnemies(go, selfXZ, 1.2f, m_NeighborScratch);
+
+        Engine::SteeringParams sp;
+        sp.MaxSpeed = m_Stats.MoveSpeed;
+        sp.TargetOrbitRadius = archetype.GetOrbitRadius();
+        m_DesiredVelocityXZ = Engine::SteeringSystem::ComputeContextSteeringXZ(
+            *scene, go, targetXZ, m_NeighborScratch, sp);
     }
 
-    Engine::SteeringParams sp;
-    sp.MaxSpeed = m_Stats.MoveSpeed;
-    sp.TargetOrbitRadius = archetype.GetOrbitRadius();
-    const glm::vec2 velXZ = Engine::SteeringSystem::ComputeContextSteeringXZ(
-        *scene, go, targetXZ, m_NeighborScratch, sp);
-
+    const glm::vec2 velXZ = m_DesiredVelocityXZ;
     if (rb) {
         rb->SetVelocityXZ(velXZ);
     } else if (std::isfinite(dt) && dt > 0.0f) {
@@ -333,6 +345,21 @@ void EnemyAIController::UpdateChase(float dt) {
 }
 
 EnemyAttackContext EnemyAIController::BuildAttackContext(Engine::GameObject& go, Engine::Scene& scene) {
+    EnemyAttackCallbacks callbacks;
+    callbacks.UserData = this;
+    callbacks.ApplyHit = [](void* userData, Engine::GameObject* target, bool siphonFuel, bool checkMeleeRange) {
+        static_cast<EnemyAIController*>(userData)->ApplyAttackHit(target, siphonFuel, checkMeleeRange);
+    };
+    callbacks.SpawnLanding = [](void* userData, const glm::vec2& spotXZ) {
+        auto* self = static_cast<EnemyAIController*>(userData);
+        if (auto* selfGo = self->GetGameObject(); selfGo && selfGo->GetScene()) {
+            self->SpawnLandingIndicator(*selfGo->GetScene(), spotXZ);
+        }
+    };
+    callbacks.TransitionToChase = [](void* userData) {
+        static_cast<EnemyAIController*>(userData)->Transition(EnemyAIState::Chase);
+    };
+
     return EnemyAttackContext{
         go,
         scene,
@@ -349,15 +376,7 @@ EnemyAttackContext EnemyAIController::BuildAttackContext(Engine::GameObject& go,
         m_SpecialCooldown,
         m_IsAirborneHop,
         m_LandingSpotXZ,
-        [this](Engine::GameObject* target, bool siphonFuel, bool checkMeleeRange) {
-            ApplyAttackHit(target, siphonFuel, checkMeleeRange);
-        },
-        [this, &scene](const glm::vec2& spotXZ) {
-            SpawnLandingIndicator(scene, spotXZ);
-        },
-        [this]() {
-            Transition(EnemyAIState::Chase);
-        }
+        callbacks
     };
 }
 

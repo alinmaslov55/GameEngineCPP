@@ -28,7 +28,8 @@ public:
                              std::vector<GameObject*>& outHits);
 
     static bool RaycastClosestXZ(const Scene& scene, glm::vec2 startXZ, glm::vec2 endXZ,
-                                 uint64_t maskBits, RaycastHitXZ& outHit);
+                                 uint64_t maskBits, RaycastHitXZ& outHit,
+                                 bool checkOriginContainment = true);
 };
 
 } // namespace Engine

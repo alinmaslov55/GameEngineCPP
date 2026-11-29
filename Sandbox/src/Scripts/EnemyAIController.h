@@ -60,6 +60,7 @@ private:
     void RegisterStates();
     [[nodiscard]] const IEnemyArchetype& ActiveArchetype() const noexcept;
     void UpdateChase(float dt);
+    void ResetSteeringCache(const Engine::GameObject* go) noexcept;
     EnemyAttackContext BuildAttackContext(Engine::GameObject& go, Engine::Scene& scene);
     void EnterAttack();
     void UpdateAttack(float dt);
@@ -81,8 +82,10 @@ private:
     float m_StateTimer = 0.0f;
     float m_AttackCooldown = 0.0f;
     float m_SpecialCooldown = 0.5f;
+    glm::vec2 m_DesiredVelocityXZ{ 0.0f };
+    float m_SteeringTimer = 0.0f;
+    bool m_HasCachedSteering = false;
     std::vector<glm::vec2> m_NeighborScratch;
-    std::vector<Engine::GameObject*> m_EnemyScratch;
 };
 
 } // namespace Sandbox

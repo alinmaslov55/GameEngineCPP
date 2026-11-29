@@ -6,6 +6,7 @@
 #include "Scripts/TorchComponent.h"
 
 #include <Engine/AI/Ballistics.h>
+#include <Engine/Core/Time.h>
 #include <Engine/Data/GameplayDefinitions.h>
 #include <Engine/Physics/PhysicsComponents.h>
 #include <Engine/Renderer/SpriteRenderer.h>
@@ -17,16 +18,124 @@
 
 #include <algorithm>
 #include <cmath>
-#include <functional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace Sandbox {
 
 struct EnemyWindupSpec {
     float DurationSec = 0.25f;
     Engine::SpriteRenderer::FlashMode Flash = Engine::SpriteRenderer::FlashMode::PureWhite;
+};
+
+struct EnemyAttackCallbacks {
+    void* UserData = nullptr;
+    void (*ApplyHit)(void* userData, Engine::GameObject* target, bool siphonFuel, bool checkMeleeRange) = nullptr;
+    void (*SpawnLanding)(void* userData, const glm::vec2& spotXZ) = nullptr;
+    void (*TransitionToChase)(void* userData) = nullptr;
+};
+
+struct CombatFrameCache {
+    static constexpr float kCellSize = 2.0f;
+
+    Engine::GameObject* Player = nullptr;
+    std::vector<std::pair<Engine::GameObject*, glm::vec2>> Structures;
+    std::vector<std::pair<Engine::GameObject*, glm::vec2>> Enemies;
+    std::unordered_map<uint64_t, std::vector<uint32_t>> EnemyGrid;
+
+    static CombatFrameCache& Get(const Engine::Scene& scene) {
+        thread_local CombatFrameCache s_Cache;
+        s_Cache.RefreshIfNeeded(scene);
+        return s_Cache;
+    }
+
+    void QueryNearbyEnemies(const Engine::GameObject* self,
+                            const glm::vec2& selfXZ,
+                            float radius,
+                            std::vector<glm::vec2>& outNeighbors) const {
+        const float rSq = radius * radius;
+        const int32_t minCX = static_cast<int32_t>(std::floor((selfXZ.x - radius) / kCellSize));
+        const int32_t maxCX = static_cast<int32_t>(std::floor((selfXZ.x + radius) / kCellSize));
+        const int32_t minCZ = static_cast<int32_t>(std::floor((selfXZ.y - radius) / kCellSize));
+        const int32_t maxCZ = static_cast<int32_t>(std::floor((selfXZ.y + radius) / kCellSize));
+
+        for (int32_t cz = minCZ; cz <= maxCZ; ++cz) {
+            for (int32_t cx = minCX; cx <= maxCX; ++cx) {
+                const auto it = EnemyGrid.find(Engine::Scene::GetCellKey(cx, cz));
+                if (it == EnemyGrid.end()) {
+                    continue;
+                }
+                for (uint32_t idx : it->second) {
+                    const auto& [go, posXZ] = Enemies[idx];
+                    if (go == self) {
+                        continue;
+                    }
+                    const glm::vec2 d = posXZ - selfXZ;
+                    if (glm::dot(d, d) <= rSq) {
+                        outNeighbors.push_back(posXZ);
+                    }
+                }
+            }
+        }
+    }
+
+private:
+    const Engine::Scene* m_LastScene = nullptr;
+    uint64_t m_LastFrameTick = ~0ULL;
+    uint64_t m_LastTimeFrame = ~0ULL;
+    size_t m_LastEntityCount = ~size_t(0);
+
+    void RefreshIfNeeded(const Engine::Scene& scene) {
+        const uint64_t tick = scene.GetFrameTick();
+        const uint64_t timeFrame = Engine::Time::GetFrameCount();
+        const size_t entityCount = scene.GetGameObjects().size();
+        if (m_LastScene == &scene &&
+            m_LastFrameTick == tick &&
+            m_LastTimeFrame == timeFrame &&
+            m_LastEntityCount == entityCount) {
+            return;
+        }
+        m_LastScene = &scene;
+        m_LastFrameTick = tick;
+        m_LastTimeFrame = timeFrame;
+        m_LastEntityCount = entityCount;
+
+        const auto players = scene.GetActiveEntitiesWithTag(Engine::EntityTag::Player);
+        Player = players.empty() ? nullptr : players.front();
+
+        Structures.clear();
+        auto appendTag = [&](Engine::EntityTag tag) {
+            for (Engine::GameObject* go : scene.GetActiveEntitiesWithTag(tag)) {
+                if (go && !go->IsPendingDestroy() && go->GetTransform()) {
+                    const glm::vec3 p = go->GetTransform()->GetWorldPosition();
+                    Structures.emplace_back(go, glm::vec2(p.x, p.z));
+                }
+            }
+        };
+        appendTag(Engine::EntityTag::TacticalStructure);
+        appendTag(Engine::EntityTag::SafeZoneBrazier);
+
+        Enemies.clear();
+        for (auto& [key, bucket] : EnemyGrid) {
+            (void)key;
+            bucket.clear();
+        }
+        for (Engine::GameObject* go : scene.GetActiveEntitiesWithTag(Engine::EntityTag::Enemy)) {
+            if (!go || go->IsPendingDestroy() || !go->GetTransform()) {
+                continue;
+            }
+            const glm::vec3 p = go->GetTransform()->GetWorldPosition();
+            const glm::vec2 posXZ(p.x, p.z);
+            const uint32_t idx = static_cast<uint32_t>(Enemies.size());
+            Enemies.emplace_back(go, posXZ);
+            const int32_t cx = static_cast<int32_t>(std::floor(posXZ.x / kCellSize));
+            const int32_t cz = static_cast<int32_t>(std::floor(posXZ.y / kCellSize));
+            EnemyGrid[Engine::Scene::GetCellKey(cx, cz)].push_back(idx);
+        }
+    }
 };
 
 struct EnemyAttackContext {
@@ -48,9 +157,17 @@ struct EnemyAttackContext {
     bool& IsAirborneHop;
     glm::vec2& LandingSpotXZ;
 
-    std::function<void(Engine::GameObject*, bool, bool)> ApplyHitFn;
-    std::function<void(const glm::vec2&)> SpawnLandingFn;
-    std::function<void()> TransitionToChaseFn;
+    EnemyAttackCallbacks Callbacks{};
+
+    void ApplyHit(Engine::GameObject* target, bool siphonFuel, bool checkMeleeRange) const {
+        if (Callbacks.ApplyHit) Callbacks.ApplyHit(Callbacks.UserData, target, siphonFuel, checkMeleeRange);
+    }
+    void SpawnLanding(const glm::vec2& spotXZ) const {
+        if (Callbacks.SpawnLanding) Callbacks.SpawnLanding(Callbacks.UserData, spotXZ);
+    }
+    void TransitionToChase() const {
+        if (Callbacks.TransitionToChase) Callbacks.TransitionToChase(Callbacks.UserData);
+    }
 };
 
 /// @brief Non-Component strategy interface encapsulating per-archetype enemy behaviors (0 ComponentMask128 bits).
@@ -63,7 +180,7 @@ public:
 
     [[nodiscard]] virtual Engine::GameObject* SelectTarget(Engine::Scene& scene,
                                                            const glm::vec3& /*selfPos*/) const {
-        return scene.FindFirstGameObjectWithTag(Engine::EntityTag::Player);
+        return CombatFrameCache::Get(scene).Player;
     }
 
     [[nodiscard]] virtual float GetOrbitRadius() const noexcept { return 0.0f; }
@@ -84,12 +201,12 @@ public:
                                const glm::vec2& /*targetXZ*/) const {
         ctx.StateTimer = 0.20f;
         ctx.AttackCooldown = 1.0f;
-        ctx.ApplyHitFn(target, false, true);
+        ctx.ApplyHit(target, false, true);
     }
 
     virtual void OnUpdateAttack(EnemyAttackContext& ctx, float /*dt*/) const {
         if (ctx.StateTimer <= 0.0f) {
-            ctx.TransitionToChaseFn();
+            ctx.TransitionToChase();
         }
     }
 
@@ -113,25 +230,22 @@ public:
 
     [[nodiscard]] Engine::GameObject* SelectTarget(Engine::Scene& scene,
                                                    const glm::vec3& selfPos) const override {
+        const auto& cache = CombatFrameCache::Get(scene);
         Engine::GameObject* closestStruct = nullptr;
         float bestDistSq = 4.5f * 4.5f;
-        for (const auto& goPtr : scene.GetGameObjects()) {
-            if (!goPtr || goPtr->IsPendingDestroy()) {
+        for (const auto& [go, posXZ] : cache.Structures) {
+            if (!go || go->IsPendingDestroy()) {
                 continue;
             }
-            const auto tag = goPtr->GetTag();
-            if (tag == Engine::EntityTag::TacticalStructure || tag == Engine::EntityTag::SafeZoneBrazier) {
-                const glm::vec3 sPos = goPtr->GetTransform()->GetWorldPosition();
-                const float dx = sPos.x - selfPos.x;
-                const float dz = sPos.z - selfPos.z;
-                const float dSq = dx * dx + dz * dz;
-                if (dSq < bestDistSq) {
-                    bestDistSq = dSq;
-                    closestStruct = goPtr.get();
-                }
+            const float dx = posXZ.x - selfPos.x;
+            const float dz = posXZ.y - selfPos.z;
+            const float dSq = dx * dx + dz * dz;
+            if (dSq < bestDistSq) {
+                bestDistSq = dSq;
+                closestStruct = go;
             }
         }
-        return closestStruct ? closestStruct : scene.FindFirstGameObjectWithTag(Engine::EntityTag::Player);
+        return closestStruct ? closestStruct : cache.Player;
     }
 };
 
@@ -172,7 +286,7 @@ public:
             ctx.Rb->LaunchVertical(sol.InitialVelocityY);
             ctx.Rb->SetVelocityXZ(sol.VelocityXZ);
         }
-        ctx.SpawnLandingFn(sol.LandingSpotXZ);
+        ctx.SpawnLanding(sol.LandingSpotXZ);
     }
 
     void OnUpdateAttack(EnemyAttackContext& ctx, float /*dt*/) const override {
@@ -181,7 +295,7 @@ public:
                 (ctx.Rb && ctx.Rb->IsGrounded(ctx.Self.GetTransform()->position.y) && ctx.StateTimer < 0.50f)) {
                 const glm::vec3 center = ctx.Self.GetTransform()->GetWorldPosition();
                 constexpr float kSlamRadiusSq = 1.8f * 1.8f;
-                if (auto* player = ctx.Scene.FindFirstGameObjectWithTag(Engine::EntityTag::Player)) {
+                if (auto* player = CombatFrameCache::Get(ctx.Scene).Player) {
                     const glm::vec3 pPos = player->GetTransform()->GetWorldPosition();
                     const float dx = pPos.x - center.x;
                     const float dz = pPos.z - center.z;
@@ -189,12 +303,12 @@ public:
                         Sandbox::ApplyPlayerOrTargetDamage(player, &ctx.Self, ctx.Stats.Damage);
                     }
                 }
-                ctx.TransitionToChaseFn();
+                ctx.TransitionToChase();
             }
             return;
         }
         if (ctx.StateTimer <= 0.0f) {
-            ctx.TransitionToChaseFn();
+            ctx.TransitionToChase();
         }
     }
 };
@@ -225,7 +339,7 @@ public:
         if (ctx.Rb) {
             ctx.Rb->SetVelocityXZ(dir * (ctx.Stats.MoveSpeed * 1.85f));
         }
-        ctx.ApplyHitFn(target, true, false);
+        ctx.ApplyHit(target, true, false);
     }
 };
 
@@ -273,7 +387,7 @@ public:
         if (ctx.Rb) {
             ctx.Rb->SetVelocityXZ(dir * 14.0f);
         }
-        ctx.ApplyHitFn(target, false, false);
+        ctx.ApplyHit(target, false, false);
     }
 
     void OnKilled(Engine::Scene& scene, const glm::vec3& origin) const override {

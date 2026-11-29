@@ -172,6 +172,9 @@ public:
     void ExtinguishAtXZ(const glm::vec2& centerXZ, float radius);
     void ExtinguishInBoundsXZ(const glm::vec2& minXZ, const glm::vec2& maxXZ);
     [[nodiscard]] bool IsBurningAtXZ(float worldX, float worldZ) const noexcept;
+    [[nodiscard]] bool HasActiveFire() const noexcept;
+    [[nodiscard]] const TerrainFireGrid* GetActiveFireGrid() const noexcept;
+    [[nodiscard]] uint64_t GetFrameTick() const noexcept { return m_FrameTick; }
     void InvalidateTerrainCache() noexcept { m_TerrainCacheDirty = true; }
     [[nodiscard]] bool IsTerrainCacheDirty() const noexcept { return m_TerrainCacheDirty; }
     void RefreshTerrainCache() const noexcept;
@@ -297,6 +300,7 @@ private:
     bool m_StartPhaseHasHoles{ false };
     bool m_UpdatePhaseHasHoles{ false };
     bool m_LateUpdatePhaseHasHoles{ false };
+    uint64_t m_FrameTick{ 0 };
 };
 
 } // namespace Engine
