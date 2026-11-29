@@ -35,6 +35,7 @@ public:
     [[nodiscard]] uint32_t GetRendererID() const noexcept { return m_RendererID; }
 
     void SetInt(std::string_view name, int value) const;
+    void SetUInt(std::string_view name, uint32_t value) const;
     void SetIntArray(std::string_view name, const int* values, uint32_t count) const;
     void SetIntArray(std::string_view name, std::span<const int> values) const;
     void SetFloat(std::string_view name, float value) const;

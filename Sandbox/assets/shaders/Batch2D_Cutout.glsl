@@ -78,8 +78,8 @@ flat in vec4 v_CutoutFX;
 out vec4 color;
 
 uniform sampler2D u_Textures[13];
-uniform sampler2D u_ShadowMap;
-uniform sampler2D u_TorchShadowMap;
+uniform sampler2DShadow u_ShadowMap;
+uniform sampler2DShadow u_TorchShadowMap;
 uniform sampler2D u_DissolveNoise;
 
 uniform int u_LightingEnabled;
@@ -121,26 +121,20 @@ float computeShadowVisibility(vec4 lightClip) {
         return 1.0;
     }
 
-    const vec2 poissonDisk[9] = vec2[9](
-        vec2( 0.000,  0.000),
-        vec2(-0.707, -0.707),
-        vec2( 0.707, -0.707),
-        vec2(-0.707,  0.707),
-        vec2( 0.707,  0.707),
-        vec2(-1.000,  0.000),
-        vec2( 1.000,  0.000),
-        vec2( 0.000, -1.000),
-        vec2( 0.000,  1.000)
+    const vec2 rotGrid[4] = vec2[4](
+        vec2(-0.375, -0.875),
+        vec2( 0.875, -0.375),
+        vec2( 0.375,  0.875),
+        vec2(-0.875,  0.375)
     );
 
     float radiusUV = u_ShadowTexelSize * max(u_ShadowSoftness, 0.25);
     float currentDepth = projCoords.z - u_ShadowBias;
     float litSum = 0.0;
-    for (int i = 0; i < 9; ++i) {
-        float closestDepth = texture(u_ShadowMap, projCoords.xy + poissonDisk[i] * radiusUV).r;
-        litSum += (currentDepth <= closestDepth) ? 1.0 : 0.0;
+    for (int i = 0; i < 4; ++i) {
+        litSum += texture(u_ShadowMap, vec3(projCoords.xy + rotGrid[i] * radiusUV, currentDepth));
     }
-    return litSum / 9.0;
+    return litSum * 0.25;
 }
 
 vec3 evaluatePointLights(vec3 worldPos, float receiverOffset) {
@@ -180,16 +174,11 @@ vec3 evaluatePointLights(vec3 worldPos, float receiverOffset) {
                         vec3 projCoords = (lightClip.xyz / lightClip.w) * 0.5 + 0.5;
                         if (projCoords.z <= 1.0 && projCoords.x >= 0.0 && projCoords.x <= 1.0 &&
                             projCoords.y >= 0.0 && projCoords.y <= 1.0) {
-                            const vec2 poissonDisk[9] = vec2[9](
-                                vec2( 0.000,  0.000),
-                                vec2(-0.707, -0.707),
-                                vec2( 0.707, -0.707),
-                                vec2(-0.707,  0.707),
-                                vec2( 0.707,  0.707),
-                                vec2(-1.000,  0.000),
-                                vec2( 1.000,  0.000),
-                                vec2( 0.000, -1.000),
-                                vec2( 0.000,  1.000)
+                            const vec2 rotGrid[4] = vec2[4](
+                                vec2(-0.375, -0.875),
+                                vec2( 0.875, -0.375),
+                                vec2( 0.375,  0.875),
+                                vec2(-0.875,  0.375)
                             );
                             float distRatio = clamp(horizDist / max(u_TorchShadowPosRadius.w, 1.0), 0.0, 1.0);
                             float softnessScale = mix(0.65, 2.6, distRatio) * max(u_TorchShadowSoftness, 0.25);
@@ -203,15 +192,14 @@ vec3 evaluatePointLights(vec3 worldPos, float receiverOffset) {
                             float bias = max(0.00015, u_TorchShadowBias * (1.0 - projCoords.z));
                             float currentDepth = projCoords.z - bias;
                             float litSum = 0.0;
-                            for (int s = 0; s < 9; ++s) {
+                            for (int s = 0; s < 4; ++s) {
                                 vec2 tapUV = vec2(
-                                    clamp(baseU + poissonDisk[s].x * radiusUV.x, quadMinU, quadMaxU),
-                                    clamp(baseV + poissonDisk[s].y * radiusUV.y, halfTexelV, 1.0 - halfTexelV)
+                                    clamp(baseU + rotGrid[s].x * radiusUV.x, quadMinU, quadMaxU),
+                                    clamp(baseV + rotGrid[s].y * radiusUV.y, halfTexelV, 1.0 - halfTexelV)
                                 );
-                                float closestDepth = texture(u_TorchShadowMap, tapUV).r;
-                                litSum += (currentDepth <= closestDepth) ? 1.0 : 0.0;
+                                litSum += texture(u_TorchShadowMap, vec3(tapUV, currentDepth));
                             }
-                            torchVis = litSum / 9.0;
+                            torchVis = litSum * 0.25;
                         }
                     }
                 }

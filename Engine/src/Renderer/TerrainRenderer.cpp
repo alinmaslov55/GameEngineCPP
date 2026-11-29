@@ -60,7 +60,13 @@ struct TerrainRendererStorage {
 
     std::shared_ptr<Texture> FallbackSplatTex0;
     std::shared_ptr<Texture> FallbackSplatTex1;
-    std::shared_ptr<Texture> WhiteFallbackDepthTex;
+    uint32_t FallbackShadowDepthID = 0;
+    ~TerrainRendererStorage() {
+        if (FallbackShadowDepthID != 0 && glad_glDeleteTextures != nullptr) {
+            glDeleteTextures(1, &FallbackShadowDepthID);
+            FallbackShadowDepthID = 0;
+        }
+    }
 
     bool BrushPreviewEnabled = false;
     glm::vec2 BrushCenterXZ = { 0.0f, 0.0f };
@@ -280,13 +286,13 @@ void BindSplatShaderAndState(const std::array<TerrainLayer, TerrainComponent::Ma
     if (lighting && lighting->LightingActive) {
         const uint32_t shadowTex = (lighting->ShadowsEnabled && lighting->ShadowMapTextureID != 0)
             ? lighting->ShadowMapTextureID
-            : s_TerrainData->WhiteFallbackDepthTex->GetRendererID();
+            : s_TerrainData->FallbackShadowDepthID;
         glBindTexture(GL_TEXTURE_2D, shadowTex);
 
         glActiveTexture(GL_TEXTURE6);
         const uint32_t torchShadowTex = (lighting->TorchShadowsEnabled && lighting->TorchShadowMapTextureID != 0)
             ? lighting->TorchShadowMapTextureID
-            : s_TerrainData->WhiteFallbackDepthTex->GetRendererID();
+            : s_TerrainData->FallbackShadowDepthID;
         glBindTexture(GL_TEXTURE_2D, torchShadowTex);
 
         shader.SetInt("u_LightingEnabled", 1);
@@ -318,9 +324,9 @@ void BindSplatShaderAndState(const std::array<TerrainLayer, TerrainComponent::Ma
             }
         }
     } else {
-        glBindTexture(GL_TEXTURE_2D, s_TerrainData->WhiteFallbackDepthTex->GetRendererID());
+        glBindTexture(GL_TEXTURE_2D, s_TerrainData->FallbackShadowDepthID);
         glActiveTexture(GL_TEXTURE6);
-        glBindTexture(GL_TEXTURE_2D, s_TerrainData->WhiteFallbackDepthTex->GetRendererID());
+        glBindTexture(GL_TEXTURE_2D, s_TerrainData->FallbackShadowDepthID);
         shader.SetInt("u_LightingEnabled", 0);
         shader.SetInt("u_ShadowsEnabled", 0);
         shader.SetInt("u_TorchShadowsEnabled", 0);
@@ -378,10 +384,19 @@ void TerrainRenderer::Init() {
         1u, 1u, defaultSplatPixel1, /*linearFilter=*/false, /*repeatWrap=*/false
     );
 
-    const uint8_t whitePixel[4] = { 255, 255, 255, 255 };
-    s_TerrainData->WhiteFallbackDepthTex = std::make_shared<Texture>(
-        1u, 1u, whitePixel, /*linearFilter=*/false, /*repeatWrap=*/false
-    );
+    if (glad_glGenTextures != nullptr) {
+        glGenTextures(1, &s_TerrainData->FallbackShadowDepthID);
+        glBindTexture(GL_TEXTURE_2D, s_TerrainData->FallbackShadowDepthID);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        const float fallbackDepth = 1.0f;
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, 1, 1, 0, GL_DEPTH_COMPONENT, GL_FLOAT, &fallbackDepth);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
 
     std::string shaderPath = ResourceManager::ResolvePath("assets/shaders/TerrainSplatmap.glsl");
     s_TerrainData->SplatShader = std::make_shared<Shader>(shaderPath);
@@ -429,6 +444,30 @@ void TerrainRenderer::ClearBrushPreview() {
     }
 }
 
+namespace {
+uint32_t ComputeBoundsLightMask(float minX, float minZ, float maxX, float maxZ, float groundY,
+                                const SceneLightingData* lighting) noexcept {
+    if (!lighting || !lighting->LightingActive || lighting->PointLightCount == 0u) {
+        return 0u;
+    }
+    const uint32_t count = std::min<uint32_t>(lighting->PointLightCount, 32u);
+    uint32_t mask = 0u;
+    for (uint32_t i = 0; i < count; ++i) {
+        const glm::vec4& pr = lighting->PointLights[i].PositionAndRadius;
+        const float cx = std::clamp(pr.x, minX, maxX);
+        const float cz = std::clamp(pr.z, minZ, maxZ);
+        const float dx = pr.x - cx;
+        const float dy = pr.y - groundY;
+        const float dz = pr.z - cz;
+        const float radius = std::max(pr.w, 0.05f);
+        if ((dx * dx + dy * dy + dz * dz) <= (radius * radius)) {
+            mask |= (1u << i);
+        }
+    }
+    return mask;
+}
+} // namespace
+
 void TerrainRenderer::RenderTerrain(TerrainComponent& terrain,
                                     const glm::vec3& origin,
                                     const glm::vec3& scale,
@@ -457,6 +496,7 @@ void TerrainRenderer::RenderTerrain(TerrainComponent& terrain,
     auto& shader = *s_TerrainData->SplatShader;
     shader.SetFloat3("u_TerrainOrigin", origin);
     shader.SetFloat2("u_TerrainSizeXZ", { totalWidth, totalDepth });
+    shader.SetUInt("u_ChunkLightMask", ComputeBoundsLightMask(origin.x, origin.z, origin.x + totalWidth, origin.z + totalDepth, origin.y, lighting));
 
     s_TerrainData->GroundVAO->Bind();
     Renderer::DrawIndexed(s_TerrainData->GroundVAO, 6);
@@ -524,6 +564,7 @@ void TerrainRenderer::RenderChunkManager(TerrainChunkManager& chunkManager,
         splatTex1->Bind(1);
         shader.SetFloat3("u_TerrainOrigin", origin);
         shader.SetFloat2("u_TerrainSizeXZ", { chunkSize, chunkSize });
+        shader.SetUInt("u_ChunkLightMask", ComputeBoundsLightMask(origin.x, origin.z, origin.x + chunkSize, origin.z + chunkSize, groundY, lighting));
         Renderer::DrawIndexed(activeVao, 6);
     }
 

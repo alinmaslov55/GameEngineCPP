@@ -288,6 +288,13 @@ void Shader::SetInt(std::string_view name, int value) const {
     }
 }
 
+void Shader::SetUInt(std::string_view name, uint32_t value) const {
+    const int location = GetUniformLocation(name);
+    if (location != -1) {
+        glUniform1ui(location, value);
+    }
+}
+
 void Shader::SetIntArray(std::string_view name, const int* values, uint32_t count) const {
     const int location = GetUniformLocation(name);
     if (location != -1) {

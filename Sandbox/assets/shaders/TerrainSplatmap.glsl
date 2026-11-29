@@ -8,8 +8,13 @@ uniform mat4 u_ViewProjection;
 uniform vec3 u_TerrainOrigin;
 uniform vec2 u_TerrainSizeXZ;
 
+uniform int u_ShadowsEnabled;
+uniform mat4 u_LightSpaceMatrix;
+uniform vec3 u_SunDirection;
+
 out vec2 v_SplatUV;
 out vec3 v_WorldPos;
+out vec4 v_LightSpacePos;
 
 void main() {
     vec3 worldPos = u_TerrainOrigin + vec3(
@@ -19,6 +24,9 @@ void main() {
     );
     v_SplatUV = a_SplatUV;
     v_WorldPos = worldPos;
+    v_LightSpacePos = (u_ShadowsEnabled == 1)
+        ? (u_LightSpaceMatrix * vec4(worldPos - u_SunDirection * 0.015, 1.0))
+        : vec4(0.0);
     gl_Position = u_ViewProjection * vec4(worldPos, 1.0);
 }
 
@@ -29,6 +37,7 @@ layout(location = 0) out vec4 o_Color;
 
 in vec2 v_SplatUV;
 in vec3 v_WorldPos;
+in vec4 v_LightSpacePos;
 
 // 8-Layer Terrain Splatweight Textures (Slot 0: 0..3, Slot 1: 4..7)
 uniform sampler2D u_SplatWeights0;
@@ -38,9 +47,9 @@ uniform sampler2D u_SplatWeights1;
 uniform sampler2DArray u_AlbedoHeightArray;
 uniform sampler2DArray u_NormalRoughnessArray;
 
-// Shadow Maps
-uniform sampler2D u_ShadowMap;
-uniform sampler2D u_TorchShadowMap;
+// Hardware PCF Shadow Maps
+uniform sampler2DShadow u_ShadowMap;
+uniform sampler2DShadow u_TorchShadowMap;
 
 uniform float u_LayerTilingScales[8];
 uniform float u_LayerGlossiness[8];
@@ -57,7 +66,6 @@ uniform vec3 u_AmbientColor;
 uniform float u_AmbientIntensity;
 
 uniform int u_ShadowsEnabled;
-uniform mat4 u_LightSpaceMatrix;
 uniform float u_ShadowTexelSize;
 uniform float u_ShadowSoftness;
 uniform float u_ShadowBias;
@@ -68,6 +76,9 @@ uniform mat4 u_TorchLightMatrices[4];
 uniform vec2 u_TorchShadowTexelSize;
 uniform float u_TorchShadowSoftness;
 uniform float u_TorchShadowBias;
+
+// Per-chunk 32-bit bitmask of PointLights intersecting this chunk AABB
+uniform uint u_ChunkLightMask;
 
 struct PointLightStd140 {
     vec4 PosRadius;      // xyz = world pos, w = radius
@@ -107,39 +118,31 @@ float organicBreakup(vec2 xz) {
     return 0.65 * valueNoise(xz * 3.1) + 0.35 * valueNoise(xz * 7.3 + vec2(11.7, 5.3));
 }
 
-float computeShadowVisibility(vec3 worldPos) {
+float computeShadowVisibility(vec4 lightClip) {
     if (u_ShadowsEnabled == 0) {
         return 1.0;
     }
-    vec3 samplePos = worldPos - u_SunDirection * 0.015;
-    vec4 lightClip = u_LightSpaceMatrix * vec4(samplePos, 1.0);
     vec3 projCoords = (lightClip.xyz / max(lightClip.w, 1e-5)) * 0.5 + 0.5;
-
     if (projCoords.z > 1.0 || projCoords.x < 0.0 || projCoords.x > 1.0 ||
         projCoords.y < 0.0 || projCoords.y > 1.0) {
         return 1.0;
     }
 
-    const vec2 poissonDisk[9] = vec2[9](
-        vec2( 0.000,  0.000),
-        vec2(-0.707, -0.707),
-        vec2( 0.707, -0.707),
-        vec2(-0.707,  0.707),
-        vec2( 0.707,  0.707),
-        vec2(-1.000,  0.000),
-        vec2( 1.000,  0.000),
-        vec2( 0.000, -1.000),
-        vec2( 0.000,  1.000)
+    // 4-tap rotated grid with hardware 2x2 bilinear PCF (= 16 compared depth samples)
+    const vec2 rotGrid[4] = vec2[4](
+        vec2(-0.375, -0.875),
+        vec2( 0.875, -0.375),
+        vec2( 0.375,  0.875),
+        vec2(-0.875,  0.375)
     );
 
     float radiusUV = u_ShadowTexelSize * max(u_ShadowSoftness, 0.25);
     float currentDepth = projCoords.z - u_ShadowBias;
     float litSum = 0.0;
-    for (int i = 0; i < 9; ++i) {
-        float closestDepth = texture(u_ShadowMap, projCoords.xy + poissonDisk[i] * radiusUV).r;
-        litSum += (currentDepth <= closestDepth) ? 1.0 : 0.0;
+    for (int i = 0; i < 4; ++i) {
+        litSum += texture(u_ShadowMap, vec3(projCoords.xy + rotGrid[i] * radiusUV, currentDepth));
     }
-    return litSum / 9.0;
+    return litSum * 0.25;
 }
 
 void evaluatePointLights(vec3 worldPos,
@@ -156,9 +159,20 @@ void evaluatePointLights(vec3 worldPos,
         return;
     }
 
+    uint mask = u_ChunkLightMask;
+    if (count < 32) {
+        mask &= (1u << uint(count)) - 1u;
+    }
+    if (mask == 0u) {
+        return;
+    }
+
     float shininess = mix(8.0, 96.0, glossiness);
 
-    for (int i = 0; i < count; ++i) {
+    while (mask != 0u) {
+        int i = findLSB(mask);
+        mask &= (mask - 1u);
+
         vec4 posRadius = u_PointLights[i].PosRadius;
         vec3 toLight = posRadius.xyz - worldPos;
         float distSq = dot(toLight, toLight);
@@ -187,16 +201,11 @@ void evaluatePointLights(vec3 worldPos,
                         vec3 projCoords = (lightClip.xyz / lightClip.w) * 0.5 + 0.5;
                         if (projCoords.z <= 1.0 && projCoords.x >= 0.0 && projCoords.x <= 1.0 &&
                             projCoords.y >= 0.0 && projCoords.y <= 1.0) {
-                            const vec2 poissonDisk[9] = vec2[9](
-                                vec2( 0.000,  0.000),
-                                vec2(-0.707, -0.707),
-                                vec2( 0.707, -0.707),
-                                vec2(-0.707,  0.707),
-                                vec2( 0.707,  0.707),
-                                vec2(-1.000,  0.000),
-                                vec2( 1.000,  0.000),
-                                vec2( 0.000, -1.000),
-                                vec2( 0.000,  1.000)
+                            const vec2 rotGrid[4] = vec2[4](
+                                vec2(-0.375, -0.875),
+                                vec2( 0.875, -0.375),
+                                vec2( 0.375,  0.875),
+                                vec2(-0.875,  0.375)
                             );
                             float distRatio = clamp(horizDist / max(u_TorchShadowPosRadius.w, 1.0), 0.0, 1.0);
                             float softnessScale = mix(0.65, 2.6, distRatio) * max(u_TorchShadowSoftness, 0.25);
@@ -210,15 +219,14 @@ void evaluatePointLights(vec3 worldPos,
                             float bias = max(0.00015, u_TorchShadowBias * (1.0 - projCoords.z));
                             float currentDepth = projCoords.z - bias;
                             float litSum = 0.0;
-                            for (int s = 0; s < 9; ++s) {
+                            for (int s = 0; s < 4; ++s) {
                                 vec2 tapUV = vec2(
-                                    clamp(baseU + poissonDisk[s].x * radiusUV.x, quadMinU, quadMaxU),
-                                    clamp(baseV + poissonDisk[s].y * radiusUV.y, halfTexelV, 1.0 - halfTexelV)
+                                    clamp(baseU + rotGrid[s].x * radiusUV.x, quadMinU, quadMaxU),
+                                    clamp(baseV + rotGrid[s].y * radiusUV.y, halfTexelV, 1.0 - halfTexelV)
                                 );
-                                float closestDepth = texture(u_TorchShadowMap, tapUV).r;
-                                litSum += (currentDepth <= closestDepth) ? 1.0 : 0.0;
+                                litSum += texture(u_TorchShadowMap, vec3(tapUV, currentDepth));
                             }
-                            torchVis = litSum / 9.0;
+                            torchVis = litSum * 0.25;
                         }
                     }
                 }
@@ -227,12 +235,10 @@ void evaluatePointLights(vec3 worldPos,
             vec4 colInt = u_PointLights[i].ColorIntensity;
             vec3 lightIntensity = colInt.rgb * (colInt.a * atten * torchVis);
 
-            // Subtle wrapped normal response for the 2.5D ground plane
             float nDotL = max(dot(normalWorld, lightDir), 0.0);
             float diffFactor = mix(1.0, nDotL, 0.35);
             outDiffuse += lightIntensity * diffFactor;
 
-            // Half-vector Blinn-Phong specular highlight for Tar sheen and wet Cobblestone
             if (glossiness > 0.01) {
                 vec3 halfDir = lightDir + viewDir;
                 float halfLenSq = dot(halfDir, halfDir);
@@ -245,125 +251,181 @@ void evaluatePointLights(vec3 worldPos,
     }
 }
 
+void insertTop4(int layerIdx, float w, inout ivec4 idx, inout vec4 weights) {
+    if (w < 0.004 || w <= weights.w) {
+        return;
+    }
+    if (w > weights.x) {
+        weights = vec4(w, weights.xyz);
+        idx = ivec4(layerIdx, idx.xyz);
+    } else if (w > weights.y) {
+        weights = vec4(weights.x, w, weights.yz);
+        idx = ivec4(idx.x, layerIdx, idx.yz);
+    } else if (w > weights.z) {
+        weights = vec4(weights.xy, w, weights.z);
+        idx = ivec4(idx.xy, layerIdx, idx.z);
+    } else {
+        weights.w = w;
+        idx.w = layerIdx;
+    }
+}
+
+vec3 decodeTangentNormal(vec3 nrRgb) {
+    vec3 tn = nrRgb * 2.0 - 1.0;
+    return normalize(vec3(tn.x, max(tn.z, 0.05), -tn.y));
+}
+
 void main() {
     vec2 worldXZ = v_WorldPos.xz;
 
     vec4 w0 = texture(u_SplatWeights0, v_SplatUV);
     vec4 w1 = texture(u_SplatWeights1, v_SplatUV);
 
-    float rawWeights[8];
-    rawWeights[0] = w0.r; rawWeights[1] = w0.g; rawWeights[2] = w0.b; rawWeights[3] = w0.a;
-    rawWeights[4] = w1.r; rawWeights[5] = w1.g; rawWeights[6] = w1.b; rawWeights[7] = w1.a;
+    float weightSum = max(dot(w0, vec4(1.0)) + dot(w1, vec4(1.0)), 1e-4);
+    float invSum = 1.0 / weightSum;
+    w0 *= invSum;
+    w1 *= invSum;
 
-    float weightSum = 0.0;
-    for (int i = 0; i < 8; ++i) {
-        weightSum += rawWeights[i];
-    }
-    weightSum = max(weightSum, 1e-4);
-    for (int i = 0; i < 8; ++i) {
-        rawWeights[i] /= weightSum;
-    }
-
-    vec3 layerAlbedos[8];
-    vec3 layerNormals[8];
-    float layerHeights[8];
-    float layerGlosses[8];
-
-    float noiseVal = (u_BlendSharpness > 0.001) ? organicBreakup(worldXZ) : 0.5;
-
-    // Precompute screen-space derivatives to safely sample inside divergent layer loop
     vec2 dX_world = dFdx(worldXZ);
     vec2 dY_world = dFdy(worldXZ);
 
-    // Fragment Fast-Path: Skip array texture fetches for inactive layers (< 0.004 weight)
-    for (int i = 0; i < 8; ++i) {
-        if (rawWeights[i] < 0.004) {
-            layerAlbedos[i] = vec3(0.0);
-            layerNormals[i] = vec3(0.0, 1.0, 0.0);
-            layerHeights[i] = 0.5;
-            layerGlosses[i] = 0.0;
-            continue;
-        }
-
-        vec2 uv = worldXZ * u_LayerTilingScales[i];
-        vec2 dX = dX_world * u_LayerTilingScales[i];
-        vec2 dY = dY_world * u_LayerTilingScales[i];
-        vec4 ah = textureGrad(u_AlbedoHeightArray, vec3(uv, float(i)), dX, dY);
-        vec4 nr = textureGrad(u_NormalRoughnessArray, vec3(uv, float(i)), dX, dY);
-
-        layerAlbedos[i] = ah.rgb;
-        layerHeights[i] = mix(ah.a, (i % 2 == 0) ? noiseVal : (1.0 - noiseVal), 0.28);
-
-        // Decode tangent normal (nx, ny, nz) where nz >= 0
-        vec3 tn = nr.rgb * 2.0 - 1.0;
-        // Map ground plane tangent space to world (X = +U, Z = +V, Y = +Up)
-        layerNormals[i] = normalize(vec3(tn.x, max(tn.z, 0.05), -tn.y));
-        layerGlosses[i] = nr.a * u_LayerGlossiness[i];
-    }
-
-    // Height-modulated contrast blend
-    float blendedWeights[8];
-    for (int i = 0; i < 8; ++i) {
-        blendedWeights[i] = rawWeights[i];
-    }
-
-    if (u_BlendSharpness > 0.001) {
-        float scores[8];
-        float maxScore = -100.0;
-        for (int i = 0; i < 8; ++i) {
-            if (rawWeights[i] < 0.004) {
-                scores[i] = -1000.0;
-                continue;
-            }
-            float modRamp = smoothstep(0.02, 0.28, rawWeights[i]);
-            scores[i] = rawWeights[i] + layerHeights[i] * (u_BlendSharpness * 0.68) * modRamp;
-            maxScore = max(maxScore, scores[i]);
-        }
-
-        float blendDepth = mix(0.90, 0.07, u_BlendSharpness);
-        float threshold = maxScore - blendDepth;
-        float bSum = 0.0;
-        for (int i = 0; i < 8; ++i) {
-            blendedWeights[i] = (rawWeights[i] >= 0.004) ? max(scores[i] - threshold, 0.0) : 0.0;
-            bSum += blendedWeights[i];
-        }
-        bSum = max(bSum, 1e-5);
-        for (int i = 0; i < 8; ++i) {
-            blendedWeights[i] /= bSum;
-        }
-    }
+    // Check dominant single-layer weight for the 85%+ non-blended interior fast path
+    float maxW0 = max(max(w0.x, w0.y), max(w0.z, w0.w));
+    float maxW1 = max(max(w1.x, w1.y), max(w1.z, w1.w));
+    float maxWeight = max(maxW0, maxW1);
 
     vec3 finalAlbedo = vec3(0.0);
-    vec3 blendedNormal = vec3(0.0);
+    vec3 blendedNormal = vec3(0.0, 1.0, 0.0);
     float blendedGloss = 0.0;
-    float dominant = 0.0;
 
-    for (int i = 0; i < 8; ++i) {
-        float bw = blendedWeights[i];
-        if (rawWeights[i] >= 0.004 && bw > 0.0) {
-            finalAlbedo += layerAlbedos[i] * bw;
-            blendedNormal += layerNormals[i] * bw;
-            blendedGloss += layerGlosses[i] * bw;
-            dominant = max(dominant, bw);
+    if (maxWeight >= 0.996) {
+        int domIdx = 0;
+        if (maxW0 >= maxW1) {
+            if (w0.y == maxW0) domIdx = 1;
+            else if (w0.z == maxW0) domIdx = 2;
+            else if (w0.w == maxW0) domIdx = 3;
+        } else {
+            if (w1.x == maxW1) domIdx = 4;
+            else if (w1.y == maxW1) domIdx = 5;
+            else if (w1.z == maxW1) domIdx = 6;
+            else domIdx = 7;
         }
+        float scale = u_LayerTilingScales[domIdx];
+        vec2 uv = worldXZ * scale;
+        vec2 dX = dX_world * scale;
+        vec2 dY = dY_world * scale;
+        finalAlbedo = textureGrad(u_AlbedoHeightArray, vec3(uv, float(domIdx)), dX, dY).rgb;
+        vec4 nr = textureGrad(u_NormalRoughnessArray, vec3(uv, float(domIdx)), dX, dY);
+        blendedNormal = decodeTangentNormal(nr.rgb);
+        blendedGloss = nr.a * u_LayerGlossiness[domIdx];
+    } else {
+        // Transition pixel path: track only top-4 layers in registers, defer normal fetches until after blend
+        ivec4 topIdx = ivec4(-1);
+        vec4 topW = vec4(0.0);
+        insertTop4(0, w0.x, topIdx, topW);
+        insertTop4(1, w0.y, topIdx, topW);
+        insertTop4(2, w0.z, topIdx, topW);
+        insertTop4(3, w0.w, topIdx, topW);
+        insertTop4(4, w1.x, topIdx, topW);
+        insertTop4(5, w1.y, topIdx, topW);
+        insertTop4(6, w1.z, topIdx, topW);
+        insertTop4(7, w1.w, topIdx, topW);
+
+        float noiseVal = (u_BlendSharpness > 0.001) ? organicBreakup(worldXZ) : 0.5;
+
+        vec3 alb0 = vec3(0.0), alb1 = vec3(0.0), alb2 = vec3(0.0), alb3 = vec3(0.0);
+        vec4 heights = vec4(0.5);
+
+        if (topIdx.x >= 0) {
+            float sc = u_LayerTilingScales[topIdx.x];
+            vec4 ah = textureGrad(u_AlbedoHeightArray, vec3(worldXZ * sc, float(topIdx.x)), dX_world * sc, dY_world * sc);
+            alb0 = ah.rgb;
+            heights.x = mix(ah.a, (topIdx.x % 2 == 0) ? noiseVal : (1.0 - noiseVal), 0.28);
+        }
+        if (topIdx.y >= 0) {
+            float sc = u_LayerTilingScales[topIdx.y];
+            vec4 ah = textureGrad(u_AlbedoHeightArray, vec3(worldXZ * sc, float(topIdx.y)), dX_world * sc, dY_world * sc);
+            alb1 = ah.rgb;
+            heights.y = mix(ah.a, (topIdx.y % 2 == 0) ? noiseVal : (1.0 - noiseVal), 0.28);
+        }
+        if (topIdx.z >= 0) {
+            float sc = u_LayerTilingScales[topIdx.z];
+            vec4 ah = textureGrad(u_AlbedoHeightArray, vec3(worldXZ * sc, float(topIdx.z)), dX_world * sc, dY_world * sc);
+            alb2 = ah.rgb;
+            heights.z = mix(ah.a, (topIdx.z % 2 == 0) ? noiseVal : (1.0 - noiseVal), 0.28);
+        }
+        if (topIdx.w >= 0) {
+            float sc = u_LayerTilingScales[topIdx.w];
+            vec4 ah = textureGrad(u_AlbedoHeightArray, vec3(worldXZ * sc, float(topIdx.w)), dX_world * sc, dY_world * sc);
+            alb3 = ah.rgb;
+            heights.w = mix(ah.a, (topIdx.w % 2 == 0) ? noiseVal : (1.0 - noiseVal), 0.28);
+        }
+
+        vec4 bw = topW;
+        if (u_BlendSharpness > 0.001) {
+            vec4 modRamp = smoothstep(vec4(0.02), vec4(0.28), topW);
+            vec4 scores = topW + heights * (u_BlendSharpness * 0.68) * modRamp;
+            if (topIdx.x < 0) scores.x = -1000.0;
+            if (topIdx.y < 0) scores.y = -1000.0;
+            if (topIdx.z < 0) scores.z = -1000.0;
+            if (topIdx.w < 0) scores.w = -1000.0;
+
+            float maxScore = max(max(scores.x, scores.y), max(scores.z, scores.w));
+            float blendDepth = mix(0.90, 0.07, u_BlendSharpness);
+            bw = max(scores - (maxScore - blendDepth), vec4(0.0));
+            if (topIdx.x < 0) bw.x = 0.0;
+            if (topIdx.y < 0) bw.y = 0.0;
+            if (topIdx.z < 0) bw.z = 0.0;
+            if (topIdx.w < 0) bw.w = 0.0;
+            bw /= max(dot(bw, vec4(1.0)), 1e-5);
+        }
+
+        finalAlbedo = alb0 * bw.x + alb1 * bw.y + alb2 * bw.z + alb3 * bw.w;
+
+        // Deferred normal+roughness fetches: skip any layer culled to 0 weight by height-contrast
+        vec3 nAccum = vec3(0.0);
+        if (bw.x > 0.0 && topIdx.x >= 0) {
+            float sc = u_LayerTilingScales[topIdx.x];
+            vec4 nr = textureGrad(u_NormalRoughnessArray, vec3(worldXZ * sc, float(topIdx.x)), dX_world * sc, dY_world * sc);
+            nAccum += decodeTangentNormal(nr.rgb) * bw.x;
+            blendedGloss += (nr.a * u_LayerGlossiness[topIdx.x]) * bw.x;
+        }
+        if (bw.y > 0.0 && topIdx.y >= 0) {
+            float sc = u_LayerTilingScales[topIdx.y];
+            vec4 nr = textureGrad(u_NormalRoughnessArray, vec3(worldXZ * sc, float(topIdx.y)), dX_world * sc, dY_world * sc);
+            nAccum += decodeTangentNormal(nr.rgb) * bw.y;
+            blendedGloss += (nr.a * u_LayerGlossiness[topIdx.y]) * bw.y;
+        }
+        if (bw.z > 0.0 && topIdx.z >= 0) {
+            float sc = u_LayerTilingScales[topIdx.z];
+            vec4 nr = textureGrad(u_NormalRoughnessArray, vec3(worldXZ * sc, float(topIdx.z)), dX_world * sc, dY_world * sc);
+            nAccum += decodeTangentNormal(nr.rgb) * bw.z;
+            blendedGloss += (nr.a * u_LayerGlossiness[topIdx.z]) * bw.z;
+        }
+        if (bw.w > 0.0 && topIdx.w >= 0) {
+            float sc = u_LayerTilingScales[topIdx.w];
+            vec4 nr = textureGrad(u_NormalRoughnessArray, vec3(worldXZ * sc, float(topIdx.w)), dX_world * sc, dY_world * sc);
+            nAccum += decodeTangentNormal(nr.rgb) * bw.w;
+            blendedGloss += (nr.a * u_LayerGlossiness[topIdx.w]) * bw.w;
+        }
+
+        float nLen = length(nAccum);
+        blendedNormal = (nLen > 1e-4) ? (nAccum / nLen) : vec3(0.0, 1.0, 0.0);
+
+        float dominant = max(max(bw.x, bw.y), max(bw.z, bw.w));
+        float transitionMask = smoothstep(0.04, 0.42, 1.0 - dominant);
+        finalAlbedo *= (1.0 - u_EdgeDarkening * transitionMask);
     }
-
-    float nLen = length(blendedNormal);
-    blendedNormal = (nLen > 1e-4) ? (blendedNormal / nLen) : vec3(0.0, 1.0, 0.0);
-
-    // Edge ink transition darkening
-    float transitionMask = smoothstep(0.04, 0.42, 1.0 - dominant);
-    finalAlbedo *= (1.0 - u_EdgeDarkening * transitionMask);
 
     vec3 finalColor = finalAlbedo;
 
-    // Apply 2.5D Directional Shadows + Cool Indigo Sky Fill + Flickering PointLights & Specular
+    // Apply 2.5D Directional Shadows + Cool Indigo Sky Fill + PointLights & Specular
     if (u_LightingEnabled == 1) {
         vec3 camDiff = u_CameraPos - v_WorldPos;
         float camDistSq = dot(camDiff, camDiff);
         vec3 viewDir = camDistSq > 1e-6 ? camDiff * inversesqrt(camDistSq) : vec3(0.0, 1.0, 0.0);
 
-        float shadowVis = computeShadowVisibility(v_WorldPos);
+        float shadowVis = computeShadowVisibility(v_LightSpacePos);
 
         float sunLenSq = dot(u_SunDirection, u_SunDirection);
         vec3 toSun = sunLenSq > 1e-6 ? (-u_SunDirection) * inversesqrt(sunLenSq) : vec3(0.0, 1.0, 0.0);

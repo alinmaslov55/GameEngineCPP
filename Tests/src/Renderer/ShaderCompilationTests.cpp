@@ -83,6 +83,7 @@ TEST(ShaderCompilationTest, TerrainSplatmapCompilesAndLinksCleanlyWithValidUnifo
     EXPECT_NE(shader.GetUniformLocation("u_TorchShadowsEnabled"), -1);
     EXPECT_NE(shader.GetUniformLocation("u_BrushEnabled"), -1);
     EXPECT_NE(shader.GetUniformLocation("u_LayerGlossiness"), -1);
+    EXPECT_NE(shader.GetUniformLocation("u_ChunkLightMask"), -1);
 }
 
 TEST(ShaderCompilationTest, Batch2DCompilesAndLinksCleanly) {

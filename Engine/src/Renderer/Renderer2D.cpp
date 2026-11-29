@@ -50,6 +50,7 @@ struct Renderer2DStorage {
     Renderer2D::BatchShaderVariant ActiveVariant = Renderer2D::BatchShaderVariant::Cutout;
     std::shared_ptr<Shader> TextureShader;
     uint32_t WhiteTexture = 0;
+    uint32_t FallbackShadowTexture = 0;
     uint32_t DissolveNoiseTexture = 0;
 
     uint32_t QuadIndexCount = 0;
@@ -82,6 +83,10 @@ struct Renderer2DStorage {
         if (WhiteTexture != 0 && glad_glDeleteTextures != nullptr) {
             glDeleteTextures(1, &WhiteTexture);
             WhiteTexture = 0;
+        }
+        if (FallbackShadowTexture != 0 && glad_glDeleteTextures != nullptr) {
+            glDeleteTextures(1, &FallbackShadowTexture);
+            FallbackShadowTexture = 0;
         }
         if (DissolveNoiseTexture != 0 && glad_glDeleteTextures != nullptr) {
             glDeleteTextures(1, &DissolveNoiseTexture);
@@ -149,6 +154,18 @@ void Renderer2D::Init() {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         uint32_t whiteData = 0xffffffff;
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, &whiteData);
+
+        // 1x1 depth-compare texture (depth = 1.0) so sampler2DShadow always has valid compare state
+        glGenTextures(1, &s_Data->FallbackShadowTexture);
+        glBindTexture(GL_TEXTURE_2D, s_Data->FallbackShadowTexture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        const float fallbackDepth = 1.0f;
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, 1, 1, 0, GL_DEPTH_COMPONENT, GL_FLOAT, &fallbackDepth);
         glBindTexture(GL_TEXTURE_2D, 0);
 
         // Create 256x256 seamless procedural R8 noise texture for ash dissolve in slot 15
@@ -271,8 +288,8 @@ void main() {
     s_Data->LineShader = std::make_shared<Shader>("LineShader", kLineVertexShader, kLineFragmentShader);
 
     s_Data->TextureSlots[0] = s_Data->WhiteTexture;
-    s_Data->BoundShadowTextureID = s_Data->WhiteTexture;
-    s_Data->BoundTorchShadowTextureID = s_Data->WhiteTexture;
+    s_Data->BoundShadowTextureID = s_Data->FallbackShadowTexture;
+    s_Data->BoundTorchShadowTextureID = s_Data->FallbackShadowTexture;
 
     s_Data->QuadVertexPositions[0] = { -0.5f, -0.5f, 0.0f, 1.0f };
     s_Data->QuadVertexPositions[1] = {  0.5f, -0.5f, 0.0f, 1.0f };
@@ -305,10 +322,10 @@ void Renderer2D::ApplyLightingUniforms(const SceneLightingData* lighting) {
     if (lighting && lighting->LightingActive && supportsLighting) {
         s_Data->BoundShadowTextureID = (lighting->ShadowsEnabled && lighting->ShadowMapTextureID != 0)
             ? lighting->ShadowMapTextureID
-            : s_Data->WhiteTexture;
+            : s_Data->FallbackShadowTexture;
         s_Data->BoundTorchShadowTextureID = (lighting->TorchShadowsEnabled && lighting->TorchShadowMapTextureID != 0)
             ? lighting->TorchShadowMapTextureID
-            : s_Data->WhiteTexture;
+            : s_Data->FallbackShadowTexture;
 
         shader.SetInt("u_LightingEnabled", 1);
         shader.SetFloat3("u_SunDirection", lighting->SunDirection);
@@ -342,13 +359,13 @@ void Renderer2D::ApplyLightingUniforms(const SceneLightingData* lighting) {
         }
     } else {
         // Bind WhiteTexture to slots 13 & 14 immediately so ShadowMap / TorchShadowMap are never still bound during FBO writes
-        s_Data->BoundShadowTextureID = s_Data->WhiteTexture;
-        s_Data->BoundTorchShadowTextureID = s_Data->WhiteTexture;
+        s_Data->BoundShadowTextureID = s_Data->FallbackShadowTexture;
+        s_Data->BoundTorchShadowTextureID = s_Data->FallbackShadowTexture;
         if (glad_glActiveTexture != nullptr && glad_glBindTexture != nullptr) {
             glActiveTexture(GL_TEXTURE0 + Renderer2DStorage::ShadowMapTextureSlot);
-            glBindTexture(GL_TEXTURE_2D, s_Data->WhiteTexture);
+            glBindTexture(GL_TEXTURE_2D, s_Data->FallbackShadowTexture);
             glActiveTexture(GL_TEXTURE0 + Renderer2DStorage::TorchShadowMapTextureSlot);
-            glBindTexture(GL_TEXTURE_2D, s_Data->WhiteTexture);
+            glBindTexture(GL_TEXTURE_2D, s_Data->FallbackShadowTexture);
             glActiveTexture(GL_TEXTURE0);
         }
 
