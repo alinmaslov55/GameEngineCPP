@@ -3,9 +3,11 @@
 #include "Engine/Utils/Logger.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <span>
 
 namespace Engine {
 
@@ -129,7 +131,7 @@ bool HasHigherPriority(const GridCandidate& other, const GridCandidate& self) no
 
 bool IsInsideExclusionZone(const glm::vec2& posXZ,
                            float originSafeRadius,
-                           const std::vector<POISpawnDesc>& nearbyPOIs) noexcept {
+                           std::span<const POISpawnDesc> nearbyPOIs) noexcept {
     if (glm::dot(posXZ, posXZ) < originSafeRadius * originSafeRadius) {
         return true;
     }
@@ -233,11 +235,11 @@ BiomeSample WorldBiomeGenerator::EvaluateBiomeAtXZ(float worldX,
     const int32_t sx0 = static_cast<int32_t>(std::floor(worldX / superSize));
     const int32_t sz0 = static_cast<int32_t>(std::floor(worldZ / superSize));
 
-    std::vector<POISpawnDesc> localPOIs;
-    localPOIs.reserve(9);
+    std::array<POISpawnDesc, 9> localPOIs{};
+    size_t localCount = 0;
     for (int32_t dsz = -1; dsz <= 1; ++dsz) {
         for (int32_t dsx = -1; dsx <= 1; ++dsx) {
-            localPOIs.push_back(ComputeSuperCellPOI(sx0 + dsx, sz0 + dsz, safeChunkSize));
+            localPOIs[localCount++] = ComputeSuperCellPOI(sx0 + dsx, sz0 + dsz, safeChunkSize);
         }
     }
     return EvaluateBiomeAtXZWithPOIs(worldX, worldZ, safeChunkSize, localPOIs);
@@ -246,7 +248,7 @@ BiomeSample WorldBiomeGenerator::EvaluateBiomeAtXZ(float worldX,
 BiomeSample WorldBiomeGenerator::EvaluateBiomeAtXZWithPOIs(float worldX,
                                                          float worldZ,
                                                          float chunkSizeMeters,
-                                                         const std::vector<POISpawnDesc>& candidatePOIs) const noexcept {
+                                                         std::span<const POISpawnDesc> candidatePOIs) const noexcept {
     (void)chunkSizeMeters;
     const glm::vec2 warped = m_Noise.DomainWarp2D(worldX, worldZ, 6.0f);
     const float moisture = m_Noise.FBm2D(warped.x * 0.018f, warped.y * 0.018f);
@@ -378,7 +380,8 @@ void WorldBiomeGenerator::GenerateChunkData(int32_t cx,
     const int32_t sxCenter = FloorDiv(cx, superChunks);
     const int32_t szCenter = FloorDiv(cz, superChunks);
 
-    std::vector<POISpawnDesc> exclusionPOIs;
+    std::array<POISpawnDesc, 9> exclusionPOIsBuf{};
+    size_t exclusionCount = 0;
     for (int32_t dsz = -1; dsz <= 1; ++dsz) {
         for (int32_t dsx = -1; dsx <= 1; ++dsx) {
             const POISpawnDesc poi = ComputeSuperCellPOI(sxCenter + dsx, szCenter + dsz, safeSize);
@@ -386,7 +389,7 @@ void WorldBiomeGenerator::GenerateChunkData(int32_t cx,
                 poi.WorldPosition.x - poi.ApronRadius <= chunkMaxX + 5.0f &&
                 poi.WorldPosition.z + poi.ApronRadius >= chunkMinZ - 5.0f &&
                 poi.WorldPosition.z - poi.ApronRadius <= chunkMaxZ + 5.0f) {
-                exclusionPOIs.push_back(poi);
+                exclusionPOIsBuf[exclusionCount++] = poi;
             }
             if (poi.WorldPosition.x >= chunkMinX && poi.WorldPosition.x < chunkMaxX &&
                 poi.WorldPosition.z >= chunkMinZ && poi.WorldPosition.z < chunkMaxZ) {
@@ -394,21 +397,87 @@ void WorldBiomeGenerator::GenerateChunkData(int32_t cx,
             }
         }
     }
+    const std::span<const POISpawnDesc> exclusionPOIs(exclusionPOIsBuf.data(), exclusionCount);
 
     // 2. Evaluate node-aligned biome field + seamless 8-layer RGBA8 splatweights
-    for (uint32_t pz = 0; pz < res; ++pz) {
-        const float worldZ = static_cast<float>(static_cast<int64_t>(cz) * cellSpan + pz) * texelStep;
-        for (uint32_t px = 0; px < res; ++px) {
-            const float worldX = static_cast<float>(static_cast<int64_t>(cx) * cellSpan + px) * texelStep;
-            const BiomeSample sample = EvaluateBiomeAtXZWithPOIs(worldX, worldZ, safeSize, exclusionPOIs);
-            const size_t texelIdx = static_cast<size_t>(pz) * res + px;
-            outBiomeMap[texelIdx] = sample.DominantBiome;
+    //    For >=33x33 grids with even cellSpan (e.g. 65x65), evaluate at 0.5m coarse grid (33x33)
+    //    and bilinearly upsample weights while preserving bit-exact shared chunk edges.
+    if (res >= 33u && ((cellSpan & 1u) == 0u)) {
+        const uint32_t coarseSpan = cellSpan >> 1u;
+        const uint32_t coarseRes = coarseSpan + 1u;
+        const float coarseStep = safeSize / static_cast<float>(coarseSpan);
 
-            const std::array<uint8_t, TerrainComponent::MaxLayers> w8 = sample.ToSplat8();
-            const size_t byteIdx = texelIdx * 4u;
-            for (uint32_t c = 0; c < 4u; ++c) {
-                outSplatRGBA[byteIdx + c] = w8[c];
-                outSplatRGBA1[byteIdx + c] = w8[c + 4u];
+        std::vector<std::array<float, 5>> coarseWeights(static_cast<size_t>(coarseRes) * coarseRes);
+        for (uint32_t hz = 0; hz < coarseRes; ++hz) {
+            const float worldZ = static_cast<float>(static_cast<int64_t>(cz) * coarseSpan + hz) * coarseStep;
+            for (uint32_t hx = 0; hx < coarseRes; ++hx) {
+                const float worldX = static_cast<float>(static_cast<int64_t>(cx) * coarseSpan + hx) * coarseStep;
+                const BiomeSample sample = EvaluateBiomeAtXZWithPOIs(worldX, worldZ, safeSize, exclusionPOIs);
+                coarseWeights[static_cast<size_t>(hz) * coarseRes + hx] = sample.Weights;
+            }
+        }
+
+        for (uint32_t pz = 0; pz < res; ++pz) {
+            const uint32_t hz0 = pz >> 1u;
+            const uint32_t hz1 = (pz & 1u) ? std::min(coarseSpan, hz0 + 1u) : hz0;
+            const float tz = (pz & 1u) ? 0.5f : 0.0f;
+            const float itz = 1.0f - tz;
+
+            for (uint32_t px = 0; px < res; ++px) {
+                const uint32_t hx0 = px >> 1u;
+                const uint32_t hx1 = (px & 1u) ? std::min(coarseSpan, hx0 + 1u) : hx0;
+                const float tx = (px & 1u) ? 0.5f : 0.0f;
+                const float itx = 1.0f - tx;
+
+                const auto& w00 = coarseWeights[static_cast<size_t>(hz0) * coarseRes + hx0];
+                const auto& w10 = coarseWeights[static_cast<size_t>(hz0) * coarseRes + hx1];
+                const auto& w01 = coarseWeights[static_cast<size_t>(hz1) * coarseRes + hx0];
+                const auto& w11 = coarseWeights[static_cast<size_t>(hz1) * coarseRes + hx1];
+
+                const float f00 = itx * itz;
+                const float f10 = tx * itz;
+                const float f01 = itx * tz;
+                const float f11 = tx * tz;
+
+                std::array<float, TerrainComponent::MaxLayers> w8In{};
+                size_t bestIdx = 0;
+                float bestWeight = -1.0f;
+                for (size_t i = 0; i < 5u; ++i) {
+                    const float wi = w00[i] * f00 + w10[i] * f10 + w01[i] * f01 + w11[i] * f11;
+                    w8In[i] = wi;
+                    if (wi > bestWeight) {
+                        bestWeight = wi;
+                        bestIdx = i;
+                    }
+                }
+
+                const size_t texelIdx = static_cast<size_t>(pz) * res + px;
+                outBiomeMap[texelIdx] = static_cast<BiomeType>(bestIdx);
+
+                const std::array<uint8_t, TerrainComponent::MaxLayers> w8 =
+                    TerrainComponent::NormalizeWeights8(w8In, 0u);
+                const size_t byteIdx = texelIdx * 4u;
+                for (uint32_t c = 0; c < 4u; ++c) {
+                    outSplatRGBA[byteIdx + c] = w8[c];
+                    outSplatRGBA1[byteIdx + c] = w8[c + 4u];
+                }
+            }
+        }
+    } else {
+        for (uint32_t pz = 0; pz < res; ++pz) {
+            const float worldZ = static_cast<float>(static_cast<int64_t>(cz) * cellSpan + pz) * texelStep;
+            for (uint32_t px = 0; px < res; ++px) {
+                const float worldX = static_cast<float>(static_cast<int64_t>(cx) * cellSpan + px) * texelStep;
+                const BiomeSample sample = EvaluateBiomeAtXZWithPOIs(worldX, worldZ, safeSize, exclusionPOIs);
+                const size_t texelIdx = static_cast<size_t>(pz) * res + px;
+                outBiomeMap[texelIdx] = sample.DominantBiome;
+
+                const std::array<uint8_t, TerrainComponent::MaxLayers> w8 = sample.ToSplat8();
+                const size_t byteIdx = texelIdx * 4u;
+                for (uint32_t c = 0; c < 4u; ++c) {
+                    outSplatRGBA[byteIdx + c] = w8[c];
+                    outSplatRGBA1[byteIdx + c] = w8[c + 4u];
+                }
             }
         }
     }
@@ -420,10 +489,26 @@ void WorldBiomeGenerator::GenerateChunkData(int32_t cx,
         { 0x5449455232ULL, 0.9f, 0.75f, 0.45f, 0.85f, 1.20f, SelectTier2GroundProp  }
     };
 
+    struct CachedGridCell {
+        GridCandidate Candidate{};
+        BiomeType DominantBiome = BiomeType::BlackwoodThickets;
+        ProceduralPropKind PropKind{};
+        bool PropBlocking = false;
+        bool Eligible = false;
+    };
+
     std::vector<glm::vec2> nearbyTier0Trunks;
+    std::vector<CachedGridCell> cellGrid;
+    const float invTexelStep = 1.0f / texelStep;
 
     auto getDominantBiomeAt = [&](float wx, float wz) noexcept -> BiomeType {
-        // Always evaluate continuous global biome so cross-chunk Poisson arbitration is symmetric
+        if (wx >= chunkMinX && wx <= chunkMaxX && wz >= chunkMinZ && wz <= chunkMaxZ) {
+            const float fx = (wx - chunkMinX) * invTexelStep;
+            const float fz = (wz - chunkMinZ) * invTexelStep;
+            const uint32_t px = std::min(cellSpan, static_cast<uint32_t>(std::max(0L, std::lround(fx))));
+            const uint32_t pz = std::min(cellSpan, static_cast<uint32_t>(std::max(0L, std::lround(fz))));
+            return outBiomeMap[static_cast<size_t>(pz) * res + px];
+        }
         return EvaluateBiomeAtXZWithPOIs(wx, wz, safeSize, exclusionPOIs).DominantBiome;
     };
 
@@ -438,30 +523,57 @@ void WorldBiomeGenerator::GenerateChunkData(int32_t cx,
         const int32_t minCellZ = static_cast<int32_t>(std::floor((chunkMinZ - borderMargin) / cellSpacing)) - 1;
         const int32_t maxCellZ = static_cast<int32_t>(std::floor((chunkMaxZ + borderMargin) / cellSpacing)) + 1;
 
-        for (int32_t czCell = minCellZ; czCell <= maxCellZ; ++czCell) {
-            for (int32_t cxCell = minCellX; cxCell <= maxCellX; ++cxCell) {
+        const int32_t gridMinX = minCellX - 2;
+        const int32_t gridMinZ = minCellZ - 2;
+        const int32_t gridW = maxCellX - minCellX + 5;
+        const int32_t gridH = maxCellZ - minCellZ + 5;
+        cellGrid.resize(static_cast<size_t>(gridW) * static_cast<size_t>(gridH));
+
+        for (int32_t gz = 0; gz < gridH; ++gz) {
+            const int32_t cellZ = gridMinZ + gz;
+            for (int32_t gx = 0; gx < gridW; ++gx) {
+                const int32_t cellX = gridMinX + gx;
+                CachedGridCell& slot = cellGrid[static_cast<size_t>(gz) * static_cast<size_t>(gridW) + static_cast<size_t>(gx)];
+                slot.Eligible = false;
+
                 const GridCandidate cand = EvaluateCellCandidate(
-                    m_Config.Seed, spec.TierSalt, cxCell, czCell, cellSpacing, spec.OccupancyChance);
+                    m_Config.Seed, spec.TierSalt, cellX, cellZ, cellSpacing, spec.OccupancyChance);
                 if (!cand.PassesOccupancy) {
                     continue;
                 }
+                if (IsInsideExclusionZone(cand.PosXZ, m_Config.OriginSafeRadius, exclusionPOIs)) {
+                    continue;
+                }
+                const BiomeType dominant = getDominantBiomeAt(cand.PosXZ.x, cand.PosXZ.y);
+                ProceduralPropKind propKind{};
+                bool propBlocking = false;
+                if (!spec.SelectProp(dominant, propKind, propBlocking)) {
+                    continue;
+                }
 
+                slot.Candidate = cand;
+                slot.DominantBiome = dominant;
+                slot.PropKind = propKind;
+                slot.PropBlocking = propBlocking;
+                slot.Eligible = true;
+            }
+        }
+
+        for (int32_t czCell = minCellZ; czCell <= maxCellZ; ++czCell) {
+            const int32_t gz = czCell - gridMinZ;
+            for (int32_t cxCell = minCellX; cxCell <= maxCellX; ++cxCell) {
+                const int32_t gx = cxCell - gridMinX;
+                const CachedGridCell& self = cellGrid[static_cast<size_t>(gz) * static_cast<size_t>(gridW) + static_cast<size_t>(gx)];
+                if (!self.Eligible) {
+                    continue;
+                }
+
+                const GridCandidate& cand = self.Candidate;
                 const bool insideExpanded = (cand.PosXZ.x >= chunkMinX - borderMargin &&
                                              cand.PosXZ.x <  chunkMaxX + borderMargin &&
                                              cand.PosXZ.y >= chunkMinZ - borderMargin &&
                                              cand.PosXZ.y <  chunkMaxZ + borderMargin);
                 if (!insideExpanded) {
-                    continue;
-                }
-
-                if (IsInsideExclusionZone(cand.PosXZ, m_Config.OriginSafeRadius, exclusionPOIs)) {
-                    continue;
-                }
-
-                const BiomeType dominant = getDominantBiomeAt(cand.PosXZ.x, cand.PosXZ.y);
-                ProceduralPropKind propKind{};
-                bool propBlocking = false;
-                if (!spec.SelectProp(dominant, propKind, propBlocking)) {
                     continue;
                 }
 
@@ -483,29 +595,20 @@ void WorldBiomeGenerator::GenerateChunkData(int32_t cx,
                 // Enforce global minDist across ALL chunk boundaries against higher-priority eligible neighbors
                 bool beatenByNeighbor = false;
                 for (int32_t dz = -2; dz <= 2 && !beatenByNeighbor; ++dz) {
+                    const size_t rowOffset = static_cast<size_t>(gz + dz) * static_cast<size_t>(gridW);
                     for (int32_t dx = -2; dx <= 2; ++dx) {
                         if (dx == 0 && dz == 0) {
                             continue;
                         }
-                        const GridCandidate nbr = EvaluateCellCandidate(
-                            m_Config.Seed, spec.TierSalt, cxCell + dx, czCell + dz, cellSpacing, spec.OccupancyChance);
-                        if (!nbr.PassesOccupancy) {
+                        const CachedGridCell& nbr = cellGrid[rowOffset + static_cast<size_t>(gx + dx)];
+                        if (!nbr.Eligible) {
                             continue;
                         }
-                        const glm::vec2 diff = nbr.PosXZ - cand.PosXZ;
+                        const glm::vec2 diff = nbr.Candidate.PosXZ - cand.PosXZ;
                         if (glm::dot(diff, diff) >= minDistSq) {
                             continue;
                         }
-                        if (!HasHigherPriority(nbr, cand)) {
-                            continue;
-                        }
-                        if (IsInsideExclusionZone(nbr.PosXZ, m_Config.OriginSafeRadius, exclusionPOIs)) {
-                            continue;
-                        }
-                        const BiomeType nbrDominant = getDominantBiomeAt(nbr.PosXZ.x, nbr.PosXZ.y);
-                        ProceduralPropKind nbrKind{};
-                        bool nbrBlocking = false;
-                        if (spec.SelectProp(nbrDominant, nbrKind, nbrBlocking)) {
+                        if (HasHigherPriority(nbr.Candidate, cand)) {
                             beatenByNeighbor = true;
                             break;
                         }
@@ -526,12 +629,12 @@ void WorldBiomeGenerator::GenerateChunkData(int32_t cx,
                     const float tPhase = HashToUnitFloat(SplitMix64(styleHash));
 
                     PropSpawnDesc desc;
-                    desc.Kind = propKind;
-                    desc.SourceBiome = dominant;
+                    desc.Kind = self.PropKind;
+                    desc.SourceBiome = self.DominantBiome;
                     desc.WorldPosition = { cand.PosXZ.x, 0.0f, cand.PosXZ.y };
                     desc.ScaleMultiplier = spec.ScaleJitterMin + (spec.ScaleJitterMax - spec.ScaleJitterMin) * tScale;
                     desc.WindPhaseOffset = tPhase * 6.283185f;
-                    desc.Blocking = propBlocking;
+                    desc.Blocking = self.PropBlocking;
                     outProps.push_back(desc);
                 }
             }

@@ -5,6 +5,7 @@
 #include "Engine/Terrain/WorldGenTypes.h"
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace Engine {
@@ -52,7 +53,7 @@ public:
     [[nodiscard]] BiomeSample EvaluateBiomeAtXZWithPOIs(float worldX,
                                                          float worldZ,
                                                          float chunkSizeMeters,
-                                                         const std::vector<POISpawnDesc>& candidatePOIs) const noexcept;
+                                                         std::span<const POISpawnDesc> candidatePOIs) const noexcept;
 
     void GenerateChunkData(int32_t cx,
                            int32_t cz,

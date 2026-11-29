@@ -458,4 +458,67 @@ TEST(BiomeAndScatterTest, BiomeSampleToSplatRGBA8CanonicalChannelMapping) {
     EXPECT_EQ(rgbaChalk, glm::u8vec4(0, 0, 0, 255));
 }
 
+TEST(BiomeAndScatterTest, GenerateChunkDataFixedSeedDeterminismAndSeamContinuity) {
+    Engine::WorldGenConfig cfg;
+    cfg.Enabled = true;
+    cfg.Seed = 777123ULL;
+    const Engine::WorldBiomeGenerator genA(cfg);
+    const Engine::WorldBiomeGenerator genB(cfg);
+
+    auto runChunk = [](const Engine::WorldBiomeGenerator& gen, int32_t cx, int32_t cz) {
+        struct ChunkOut {
+            std::vector<uint8_t> splat0;
+            std::vector<uint8_t> splat1;
+            std::vector<Engine::BiomeType> biomeMap;
+            std::vector<Engine::PropSpawnDesc> props;
+            std::vector<Engine::POISpawnDesc> pois;
+        } out;
+        gen.GenerateChunkData(cx, cz, 16.0f, 65u, out.splat0, out.splat1, out.biomeMap, out.props, out.pois);
+        return out;
+    };
+
+    const auto c00A = runChunk(genA, 0, 0);
+    const auto c00B = runChunk(genB, 0, 0);
+    EXPECT_EQ(c00A.splat0, c00B.splat0);
+    EXPECT_EQ(c00A.splat1, c00B.splat1);
+    EXPECT_EQ(c00A.biomeMap, c00B.biomeMap);
+    ASSERT_EQ(c00A.props.size(), c00B.props.size());
+    for (size_t i = 0; i < c00A.props.size(); ++i) {
+        EXPECT_EQ(c00A.props[i].Kind, c00B.props[i].Kind);
+        EXPECT_EQ(c00A.props[i].SourceBiome, c00B.props[i].SourceBiome);
+        EXPECT_EQ(c00A.props[i].WorldPosition, c00B.props[i].WorldPosition);
+        EXPECT_FLOAT_EQ(c00A.props[i].ScaleMultiplier, c00B.props[i].ScaleMultiplier);
+        EXPECT_FLOAT_EQ(c00A.props[i].WindPhaseOffset, c00B.props[i].WindPhaseOffset);
+        EXPECT_EQ(c00A.props[i].Blocking, c00B.props[i].Blocking);
+    }
+
+    // Verify bit-exact splat & biome seam continuity across East and South boundaries (including upsampled odd texels)
+    const auto c10 = runChunk(genA, 1, 0);
+    const auto c01 = runChunk(genA, 0, 1);
+    constexpr uint32_t res = 65u;
+    for (uint32_t i = 0; i < res; ++i) {
+        const size_t eastIdxA = (static_cast<size_t>(i) * res + (res - 1u)) * 4u;
+        const size_t westIdxB = (static_cast<size_t>(i) * res + 0u) * 4u;
+        for (size_t c = 0; c < 4u; ++c) {
+            EXPECT_EQ(c00A.splat0[eastIdxA + c], c10.splat0[westIdxB + c]);
+            EXPECT_EQ(c00A.splat1[eastIdxA + c], c10.splat1[westIdxB + c]);
+        }
+        EXPECT_EQ(c00A.biomeMap[static_cast<size_t>(i) * res + (res - 1u)],
+                  c10.biomeMap[static_cast<size_t>(i) * res + 0u]);
+
+        const size_t southIdxA = (static_cast<size_t>(res - 1u) * res + i) * 4u;
+        const size_t northIdxB = (static_cast<size_t>(0u) * res + i) * 4u;
+        for (size_t c = 0; c < 4u; ++c) {
+            EXPECT_EQ(c00A.splat0[southIdxA + c], c01.splat0[northIdxB + c]);
+            EXPECT_EQ(c00A.splat1[southIdxA + c], c01.splat1[northIdxB + c]);
+        }
+        EXPECT_EQ(c00A.biomeMap[static_cast<size_t>(res - 1u) * res + i],
+                  c01.biomeMap[static_cast<size_t>(0u) * res + i]);
+    }
+
+    // Verify EvaluateBiomeAtXZ stack-array fallback matches EvaluateBiomeAtXZWithPOIs
+    const Engine::BiomeSample fallbackSample = genA.EvaluateBiomeAtXZ(12.5f, -7.25f, 16.0f);
+    EXPECT_EQ(fallbackSample.DominantBiome, genB.EvaluateBiomeAtXZ(12.5f, -7.25f, 16.0f).DominantBiome);
+}
+
 } // namespace

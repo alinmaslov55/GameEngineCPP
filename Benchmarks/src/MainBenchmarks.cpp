@@ -11,6 +11,7 @@
 #include "Engine/Scene/SceneSerializer.h"
 #include "Engine/Terrain/TerrainChunkManager.h"
 #include "Engine/Terrain/TerrainFireGrid.h"
+#include "Engine/Terrain/WorldBiomeGenerator.h"
 #include "Engine/UI/MinimapFogSystem.h"
 #include "Engine/Utils/Logger.h"
 
@@ -316,6 +317,32 @@ BenchStats BenchFullAlphaSoak(size_t frames) {
     return stats;
 }
 
+BenchStats BenchWorldBiomeGenerateChunkData() {
+    Engine::WorldGenConfig cfg;
+    cfg.Enabled = true;
+    cfg.Seed = 42ULL;
+    const Engine::WorldBiomeGenerator generator(cfg);
+
+    std::vector<uint8_t> splat0;
+    std::vector<uint8_t> splat1;
+    std::vector<Engine::BiomeType> biomeMap;
+    std::vector<Engine::PropSpawnDesc> props;
+    std::vector<Engine::POISpawnDesc> pois;
+    size_t totalProps = 0;
+
+    auto stats = RunTimedSamples("BM_WorldBiome_GenerateChunk7x7 (PERF-12)", 1, 5, [&](size_t) {
+        totalProps = 0;
+        for (int32_t cz = -3; cz <= 3; ++cz) {
+            for (int32_t cx = -3; cx <= 3; ++cx) {
+                generator.GenerateChunkData(cx, cz, 16.0f, 65u, splat0, splat1, biomeMap, props, pois);
+                totalProps += props.size();
+            }
+        }
+    });
+    stats.Extra = "chunks=49, res=65x65, props=" + std::to_string(totalProps);
+    return stats;
+}
+
 void PrintTable(const std::vector<BenchStats>& results) {
     std::printf("\n%-44s %7s %10s %10s %10s %10s %10s  %s\n",
                 "Benchmark", "Iters", "Mean(us)", "P50(us)", "P95(us)", "P99(us)", "Max(us)", "Notes");
@@ -384,6 +411,7 @@ int main(int argc, char* argv[]) {
     if (matches("BM_200BurningEnemies_Frame"))        results.push_back(BenchStatusBurnDoTAndAudio());
     if (matches("BM_MinimapFog_StationaryVsStep"))    results.push_back(BenchMinimapFogStationaryVsMoving());
     if (matches("BM_Physics_256BodiesStepAndDirty"))  results.push_back(BenchPhysicsDirtyAndVerticalBatch());
+    if (matches("BM_WorldBiome_GenerateChunk7x7"))    results.push_back(BenchWorldBiomeGenerateChunkData());
     if (matches("BM_FullAlphaSoak_Frame"))            results.push_back(BenchFullAlphaSoak(soakFrames));
 
     PrintTable(results);
