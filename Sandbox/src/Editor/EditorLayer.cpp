@@ -166,7 +166,7 @@ void EditorLayer::OnImGuiRender() {
     m_InspectorPanel.OnImGuiRender(selectedEntity, &m_ShowInspector);
     m_TilePalettePanel.OnImGuiRender(m_ActiveScene, selectedEntity, &m_ShowTilePalette);
     m_ContentBrowserPanel.OnImGuiRender(m_ActiveScene, &m_ShowAssetBrowser);
-    m_ProfilerPanel.OnImGuiRender(&m_ShowProfiler);
+    m_ProfilerPanel.OnImGuiRender(&m_ShowProfiler, m_ActiveScene);
     m_ConsolePanel.OnImGuiRender(&m_ShowConsole);
 }
 

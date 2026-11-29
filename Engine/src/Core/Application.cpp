@@ -1,5 +1,6 @@
 #include "Engine/Core/Application.h"
 #include "Engine/Core/Time.h"
+#include "Engine/Core/FrameProfiler.h"
 #include "Engine/Core/Input.h"
 #include "Engine/Core/JobSystem.h"
 #include "Engine/Core/ResourceManager.h"
@@ -108,6 +109,7 @@ void Application::Run() {
     ENGINE_CORE_INFO("Starting application run loop");
 
     while (m_Running) {
+        FrameProfiler::Get().BeginFrame();
         // 1. Process Events
         m_Window->PollEvents();
         if (m_Window->ShouldClose()) {
@@ -152,11 +154,14 @@ void Application::Run() {
             ImGuiLayer::Begin();
             ImGuiLayer::BeginDockspace();
 
-            for (auto& layer : m_Layers) {
-                layer->OnImGuiRender();
-            }
-            if (m_ImGuiRenderCallback) {
-                m_ImGuiRenderCallback();
+            {
+                ENGINE_PROFILE_SCOPE(ProfileCategory::EditorUI);
+                for (auto& layer : m_Layers) {
+                    layer->OnImGuiRender();
+                }
+                if (m_ImGuiRenderCallback) {
+                    m_ImGuiRenderCallback();
+                }
             }
 
             ImGuiLayer::EndDockspace();
@@ -165,7 +170,11 @@ void Application::Run() {
 #endif
 
         // 4. Swap Buffers
-        m_Window->SwapBuffers();
+        {
+            ENGINE_PROFILE_SCOPE(ProfileCategory::SwapBuffers);
+            m_Window->SwapBuffers();
+        }
+        FrameProfiler::Get().EndFrame();
     }
     ENGINE_CORE_INFO("Application run loop finished");
 }

@@ -25,6 +25,7 @@
 #include "Engine/UI/UIRadialWheelComponent.h"
 #include "Engine/Core/ResourceManager.h"
 #include "Engine/Core/Time.h"
+#include "Engine/Core/FrameProfiler.h"
 #include "Engine/Utils/Logger.h"
 
 #include <glad/glad.h>
@@ -1268,6 +1269,7 @@ void SceneRenderer::RenderPassDebugGizmos(SceneRenderContext& ctx, Scene& scene)
 }
 
 void SceneRenderer::Render(Scene& scene, const PerspectiveCamera* overrideCamera) {
+    ENGINE_PROFILE_SCOPE(ProfileCategory::RendererSubmit);
     SceneRenderContext ctx = GatherRenderContext(scene, overrideCamera);
 
     RenderPassShadowMap(ctx);

@@ -194,6 +194,8 @@ public:
     void SyncComponentPhases(Component* comp) noexcept;
     void UnregisterComponentPhases(Component* comp) noexcept;
     void FlushPendingComponentStarts();
+    [[nodiscard]] size_t GetUpdatePhaseCount() const noexcept { return m_UpdateComponents.size(); }
+    [[nodiscard]] size_t GetLateUpdatePhaseCount() const noexcept { return m_LateUpdateComponents.size(); }
 
     // Facade: Camera & Viewport (delegates to SceneRenderer)
     [[nodiscard]] PerspectiveCamera& GetCamera() noexcept;

@@ -1,0 +1,90 @@
+[
+  {
+    "extra": "cloned_entities=71",
+    "iterations": 10,
+    "max_us": 578.3,
+    "mean_us": 511.2199999999999,
+    "min_us": 492.9,
+    "name": "BM_PlayModeClone (PERF-01)",
+    "p50_us": 502.2,
+    "p95_us": 519.0,
+    "p99_us": 519.0
+  },
+  {
+    "extra": "update_scripts=70",
+    "iterations": 600,
+    "max_us": 29.7,
+    "mean_us": 14.067999999999936,
+    "min_us": 13.5,
+    "name": "BM_SceneUpdate_5670Entities (PERF-02/03)",
+    "p50_us": 13.8,
+    "p95_us": 14.2,
+    "p99_us": 22.9
+  },
+  {
+    "extra": "",
+    "iterations": 200,
+    "max_us": 7.4,
+    "mean_us": 2.6485000000000065,
+    "min_us": 2.6,
+    "name": "BM_Queries_1000xBatch (PERF-02/03)",
+    "p50_us": 2.6,
+    "p95_us": 2.7,
+    "p99_us": 2.7
+  },
+  {
+    "extra": "cells=256 clusters=16 flam_queries=676",
+    "iterations": 20,
+    "max_us": 34.4,
+    "mean_us": 30.159999999999997,
+    "min_us": 29.7,
+    "name": "BM_TerrainFire8x8_50Ticks (PERF-04)",
+    "p50_us": 29.8,
+    "p95_us": 31.8,
+    "p99_us": 31.8
+  },
+  {
+    "extra": "",
+    "iterations": 240,
+    "max_us": 4.9,
+    "mean_us": 2.4941666666666635,
+    "min_us": 2.3,
+    "name": "BM_200BurningEnemies_Frame (PERF-05)",
+    "p50_us": 2.4,
+    "p95_us": 4.2,
+    "p99_us": 4.4
+  },
+  {
+    "extra": "",
+    "iterations": 400,
+    "max_us": 96.1,
+    "mean_us": 43.62050000000005,
+    "min_us": 0.0,
+    "name": "BM_MinimapFog_StationaryVsStep (PERF-06)",
+    "p50_us": 0.1,
+    "p95_us": 93.4,
+    "p99_us": 95.4
+  },
+  {
+    "extra": "",
+    "iterations": 240,
+    "max_us": 129.6,
+    "mean_us": 36.334583333333406,
+    "min_us": 33.9,
+    "name": "BM_Physics_256BodiesStepAndDirty (PERF-07)",
+    "p50_us": 34.1,
+    "p95_us": 46.8,
+    "p99_us": 61.3
+  },
+  {
+    "extra": "total_entities=1085",
+    "iterations": 600,
+    "max_us": 1685.6,
+    "mean_us": 71.30583333333337,
+    "min_us": 7.1,
+    "name": "BM_FullAlphaSoak_Frame",
+    "p50_us": 12.6,
+    "p95_us": 317.5,
+    "p99_us": 501.8
+  }
+]

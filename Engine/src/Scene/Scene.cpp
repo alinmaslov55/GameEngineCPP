@@ -1,5 +1,6 @@
 #include "Engine/Scene/Scene.h"
 #include "Engine/Core/Time.h"
+#include "Engine/Core/FrameProfiler.h"
 #include "Engine/Particles/DecalManager.h"
 #include "Engine/Physics/PhysicsQueries.h"
 #include "Engine/Physics/PhysicsWorld2D.h"
@@ -736,6 +737,7 @@ void Scene::ClearAllPools() {
 
 void Scene::Update(float deltaTime) {
     AssertMainThreadAffinity("Scene::Update");
+    ENGINE_PROFILE_SCOPE(ProfileCategory::SceneUpdate);
     ENGINE_CORE_TRACE("Scene '{}': Update (deltaTime: {:.4f}s, {} GameObjects)", m_Name, deltaTime, m_GameObjects.size());
 
     {
@@ -814,6 +816,7 @@ void Scene::Update(float deltaTime) {
         RefreshTerrainCache();
     }
     if (m_FiniteFireGrid) {
+        ENGINE_PROFILE_SCOPE(ProfileCategory::TerrainFireGrid);
         if (!m_CachedChunkManager && m_CachedTerrain) {
             m_FiniteFireGrid->Update(deltaTime);
         } else if (m_FiniteFireGrid->GetActiveFireCount() > 0) {
@@ -872,6 +875,7 @@ void Scene::OnRuntimeStop() {
 void Scene::UpdateRuntime(float deltaTime) {
     AssertMainThreadAffinity("Scene::UpdateRuntime");
     if (m_PhysicsWorld) {
+        ENGINE_PROFILE_SCOPE(ProfileCategory::PhysicsStep);
         m_PhysicsWorld->UpdateRuntime(deltaTime);
     }
     Update(deltaTime);

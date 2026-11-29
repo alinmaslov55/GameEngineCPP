@@ -41,6 +41,7 @@ endif()
 # Build Configuration Options
 option(ENGINE_BUILD_EDITOR "Build the ImGui Editor UI" ON)
 option(ENGINE_BUILD_TESTS "Build the GTest unit test suite" ON)
+option(ENGINE_BUILD_BENCHMARKS "Build the performance benchmark suite" ON)
 
 # Finding Installed Packages
 find_package(SDL3 CONFIG REQUIRED)
@@ -63,5 +64,8 @@ add_subdirectory(Engine)
 add_subdirectory(Sandbox)
 if(ENGINE_BUILD_TESTS)
     add_subdirectory(Tests)
+endif()
+if(ENGINE_BUILD_BENCHMARKS)
+    add_subdirectory(Benchmarks)
 endif()
 
