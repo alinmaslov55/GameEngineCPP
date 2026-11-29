@@ -10,9 +10,21 @@
 #include "Engine/Renderer/RHI/VertexArray.h"
 #include "Engine/Renderer/RHI/IndexBuffer.h"
 #include "Engine/Renderer/RHI/Renderer.h"
+#include "Engine/Renderer/SceneLighting.h"
+#include "Engine/Renderer/SceneRenderer.h"
+#include "Engine/Renderer/ShadowMap.h"
+#include "Engine/Renderer/TorchShadowMap.h"
+#include "Engine/Scene/Scene.h"
+#include "Engine/Scene/GameObject.h"
+#include "Engine/Scene/Components/CameraComponent.h"
+#include "Engine/Scene/Components/LightComponents.h"
+#include "Engine/Scene/Components/PostProcessComponent.h"
+#include "Engine/Core/ResourceManager.h"
 #include "Engine/Utils/Logger.h"
 #include <glad/glad.h>
+#include <SDL3/SDL.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -205,6 +217,168 @@ TEST(RendererValidationTest, HeadlessRenderer2DBeginSceneDrawAndFlushDoesNotCras
     EXPECT_GE(stats.DrawCalls, 1u);
 
     Engine::Renderer2D::Shutdown();
+}
+
+TEST(RendererValidationTest, SceneUBOStd140LayoutMatchesGLSL) {
+    EXPECT_EQ(sizeof(Engine::SceneUBOBlock), 448u);
+    EXPECT_EQ(offsetof(Engine::SceneUBOBlock, LightSpaceMatrix), 0u);
+    EXPECT_EQ(offsetof(Engine::SceneUBOBlock, TorchLightMatrices), 64u);
+    EXPECT_EQ(offsetof(Engine::SceneUBOBlock, SunDirIntensity), 320u);
+    EXPECT_EQ(offsetof(Engine::SceneUBOBlock, SunColorShadowTexel), 336u);
+    EXPECT_EQ(offsetof(Engine::SceneUBOBlock, AmbientColorIntensity), 352u);
+    EXPECT_EQ(offsetof(Engine::SceneUBOBlock, ShadowParams), 368u);
+    EXPECT_EQ(offsetof(Engine::SceneUBOBlock, TorchShadowPosRadius), 384u);
+    EXPECT_EQ(offsetof(Engine::SceneUBOBlock, TorchShadowParams), 400u);
+    EXPECT_EQ(offsetof(Engine::SceneUBOBlock, WindParamsA), 416u);
+    EXPECT_EQ(offsetof(Engine::SceneUBOBlock, WindParamsB), 432u);
+}
+
+TEST(RendererValidationTest, LiveGLStateCacheSceneUBODedupFramebufferRBOAndPostProcessorR11G11B10F) {
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
+        GTEST_SKIP() << "No video subsystem available for live GL cache test.";
+    }
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+    SDL_Window* window = SDL_CreateWindow("GLCacheValidation", 128, 128, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+    if (!window) {
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        GTEST_SKIP() << "Could not create hidden OpenGL window.";
+    }
+    SDL_GLContext context = SDL_GL_CreateContext(window);
+    if (!context || !gladLoadGLLoader((GLADloadproc)SDL_GL_GetProcAddress)) {
+        if (context) SDL_GL_DestroyContext(context);
+        SDL_DestroyWindow(window);
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        GTEST_SKIP() << "Could not initialize GLAD OpenGL context.";
+    }
+
+    Engine::ResourceManager::DiscoverAssetRoot("Sandbox");
+    Engine::Renderer::Init();
+    Engine::Renderer2D::Init();
+    Engine::ShadowMap::Init(256);
+    Engine::TorchShadowMap::Init(128);
+    Engine::PostProcessor::Init();
+
+    // 1. Verify CPU-side GL state cache synchronizes accurately with actual GL driver state
+    Engine::Renderer::SetViewport(4, 8, 96, 80);
+    Engine::Renderer::SetScissorTest(true);
+    Engine::Renderer::SetScissorBox(4, 8, 96, 80);
+    Engine::Renderer::SetDepthTest(false);
+    Engine::Renderer::SetDepthMask(false);
+    Engine::Renderer::SetBlend(true);
+    Engine::Renderer::SetBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ZERO);
+    Engine::Renderer::SetUnpackAlignment(1);
+
+    GLint vp[4] = {};
+    GLint sc[4] = {};
+    GLint unpack = 0;
+    GLboolean depthMask = GL_TRUE;
+    GLint srcRGB = 0, dstRGB = 0, srcA = 0, dstA = 0;
+    glGetIntegerv(GL_VIEWPORT, vp);
+    glGetIntegerv(GL_SCISSOR_BOX, sc);
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &unpack);
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
+    glGetIntegerv(GL_BLEND_SRC_RGB, &srcRGB);
+    glGetIntegerv(GL_BLEND_DST_RGB, &dstRGB);
+    glGetIntegerv(GL_BLEND_SRC_ALPHA, &srcA);
+    glGetIntegerv(GL_BLEND_DST_ALPHA, &dstA);
+
+    EXPECT_EQ(vp[0], 4);
+    EXPECT_EQ(vp[1], 8);
+    EXPECT_EQ(vp[2], 96);
+    EXPECT_EQ(vp[3], 80);
+    EXPECT_EQ(sc[0], 4);
+    EXPECT_EQ(sc[2], 96);
+    EXPECT_EQ(unpack, 1);
+    EXPECT_EQ(glIsEnabled(GL_SCISSOR_TEST), GL_TRUE);
+    EXPECT_EQ(glIsEnabled(GL_DEPTH_TEST), GL_FALSE);
+    EXPECT_EQ(depthMask, GL_FALSE);
+    EXPECT_EQ(srcRGB, GL_ONE);
+    EXPECT_EQ(dstRGB, GL_ONE_MINUS_SRC_ALPHA);
+    EXPECT_EQ(srcA, GL_ONE);
+    EXPECT_EQ(dstA, GL_ZERO);
+
+    // 2. Verify Framebuffer attaches depth/stencil as GL_RENDERBUFFER
+    {
+        Engine::Framebuffer fbo({ 128, 128 });
+        fbo.Bind();
+        GLint depthAttachType = 0;
+        glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER,
+                                              GL_DEPTH_STENCIL_ATTACHMENT,
+                                              GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE,
+                                              &depthAttachType);
+        EXPECT_EQ(depthAttachType, GL_RENDERBUFFER);
+        fbo.Unbind();
+    }
+
+    // 3. Verify SceneUBO deduplication and full SceneRenderer + PostProcessor (GL_R11F_G11F_B10F) frame
+    Engine::Renderer::RestoreBaselineState();
+    Engine::Renderer::ResetSceneUBOUploadCount();
+    Engine::Renderer::SetViewport(0, 0, 128, 128);
+
+    Engine::SceneLightingData lighting;
+    lighting.LightingActive = true;
+    lighting.SunIntensity = 0.8f;
+    Engine::SceneWindData wind;
+    wind.WindActive = true;
+    wind.TimeSeconds = 1.25f;
+
+    Engine::Renderer::UploadSceneUBO(&lighting, &wind);
+    EXPECT_EQ(Engine::Renderer::GetSceneUBOUploadCount(), 1u);
+    Engine::Renderer::UploadSceneUBO(&lighting, &wind);
+    EXPECT_EQ(Engine::Renderer::GetSceneUBOUploadCount(), 1u); // memcmp dedup skipped duplicate upload
+
+    if (Engine::PostProcessor::IsValid()) {
+        Engine::PostProcessor::BeginHDRScene(128, 128, { 0.1f, 0.1f, 0.15f });
+        GLint hdrTexID = 0;
+        glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER,
+                                              GL_COLOR_ATTACHMENT0,
+                                              GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME,
+                                              &hdrTexID);
+        ASSERT_NE(hdrTexID, 0);
+        GLint prevTex0 = 0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTex0);
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(hdrTexID));
+        GLint hdrInternalFormat = 0;
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &hdrInternalFormat);
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prevTex0));
+        EXPECT_EQ(hdrInternalFormat, GL_R11F_G11F_B10F);
+
+        Engine::PostProcessComponent pp;
+        pp.BloomEnabled = true;
+        Engine::PostProcessor::EndHDRAndComposite(pp);
+
+        // Outer FBO=0 and viewport restored without glGet*
+        EXPECT_EQ(Engine::Renderer::GetBoundFramebuffer(), 0u);
+        const auto restoredVP = Engine::Renderer::GetViewport();
+        EXPECT_EQ(restoredVP[2], 128);
+        EXPECT_EQ(restoredVP[3], 128);
+    }
+
+    // Also verify empty Scene render (tests guarded RenderPassGroundPlane / RenderPassParticles + SceneUBO)
+    Engine::Scene scene("Perf10EmptyScene");
+    auto* camGO = scene.CreateGameObject("MainCamera");
+    camGO->AddComponent<Engine::CameraComponent>();
+    auto* lightGO = scene.CreateGameObject("Sun");
+    lightGO->AddComponent<Engine::DirectionalLightComponent>();
+
+    Engine::SceneRenderer sceneRenderer;
+    sceneRenderer.OnViewportResize(scene, 128, 128);
+    Engine::Renderer::ResetSceneUBOUploadCount();
+    sceneRenderer.Render(scene);
+    EXPECT_LE(Engine::Renderer::GetSceneUBOUploadCount(), 1u);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+
+    Engine::PostProcessor::Shutdown();
+    Engine::TorchShadowMap::Shutdown();
+    Engine::ShadowMap::Shutdown();
+    Engine::Renderer2D::Shutdown();
+    Engine::Renderer::Shutdown();
+
+    SDL_GL_DestroyContext(context);
+    SDL_DestroyWindow(window);
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
 }
 
 } // namespace

@@ -1,5 +1,6 @@
 #include "Engine/Renderer/PostProcessor.h"
 #include "Engine/Renderer/RHI/GLUtils.h"
+#include "Engine/Renderer/RHI/Renderer.h"
 #include "Engine/Renderer/RHI/Shader.h"
 #include "Engine/Core/ResourceManager.h"
 #include "Engine/Utils/Logger.h"
@@ -36,8 +37,8 @@ struct PostProcessorStorage {
     std::shared_ptr<Shader> UpsampleShader;
     std::shared_ptr<Shader> CompositeShader;
 
-    GLint SavedFBO = 0;
-    GLint SavedViewport[4] = { 0, 0, 1280, 720 };
+    uint32_t SavedFBO = 0;
+    std::array<int32_t, 4> SavedViewport{ 0, 0, 1280, 720 };
     bool SceneActive = false;
     bool ResourcesValid = false;
 };
@@ -58,10 +59,12 @@ void DestroyFramebuffers() {
 
     for (auto& mip : s_PPData->BloomMips) {
         if (mip.FramebufferID != 0) {
+            Renderer::InvalidateCachedFramebuffer(mip.FramebufferID);
             glDeleteFramebuffers(1, &mip.FramebufferID);
             mip.FramebufferID = 0;
         }
         if (mip.TextureID != 0) {
+            Renderer::InvalidateCachedTexture(mip.TextureID);
             glDeleteTextures(1, &mip.TextureID);
             mip.TextureID = 0;
         }
@@ -72,10 +75,12 @@ void DestroyFramebuffers() {
         s_PPData->HDRDepthRBO = 0;
     }
     if (s_PPData->HDRColorTextureID != 0) {
+        Renderer::InvalidateCachedTexture(s_PPData->HDRColorTextureID);
         glDeleteTextures(1, &s_PPData->HDRColorTextureID);
         s_PPData->HDRColorTextureID = 0;
     }
     if (s_PPData->HDRFramebufferID != 0) {
+        Renderer::InvalidateCachedFramebuffer(s_PPData->HDRFramebufferID);
         glDeleteFramebuffers(1, &s_PPData->HDRFramebufferID);
         s_PPData->HDRFramebufferID = 0;
     }
@@ -102,23 +107,22 @@ void EnsureTargetsSized(uint32_t width, uint32_t height) {
     s_PPData->Width = safeW;
     s_PPData->Height = safeH;
 
-    GLint prevFBO = 0;
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFBO);
+    const uint32_t prevFBO = Renderer::GetBoundFramebuffer();
 
-    // 1. Primary GL_RGBA16F HDR Scene Framebuffer + 24-bit Depth / 8-bit Stencil RBO
+    // 1. Primary GL_R11F_G11F_B10F (32 bpp) HDR Scene Framebuffer + 24-bit Depth / 8-bit Stencil RBO
     glGenFramebuffers(1, &s_PPData->HDRFramebufferID);
-    glBindFramebuffer(GL_FRAMEBUFFER, s_PPData->HDRFramebufferID);
+    Renderer::BindFramebuffer(s_PPData->HDRFramebufferID);
 
     glGenTextures(1, &s_PPData->HDRColorTextureID);
-    glBindTexture(GL_TEXTURE_2D, s_PPData->HDRColorTextureID);
+    Renderer::BindTexture2D(s_PPData->HDRColorTextureID);
     glTexImage2D(GL_TEXTURE_2D,
                  0,
-                 GL_RGBA16F,
+                 GL_R11F_G11F_B10F,
                  static_cast<GLsizei>(safeW),
                  static_cast<GLsizei>(safeH),
                  0,
-                 GL_RGBA,
-                 GL_HALF_FLOAT,
+                 GL_RGB,
+                 GL_FLOAT,
                  nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -136,7 +140,7 @@ void EnsureTargetsSized(uint32_t width, uint32_t height) {
 
     CheckFramebufferComplete("PostProcessor HDR");
 
-    // 2. 5-Level Progressive GL_RGBA16F Bloom Pyramid (1/2, 1/4, 1/8, 1/16, 1/32)
+    // 2. 5-Level Progressive GL_R11F_G11F_B10F Bloom Pyramid (1/2, 1/4, 1/8, 1/16, 1/32)
     uint32_t mipW = safeW;
     uint32_t mipH = safeH;
     for (uint32_t i = 0; i < kBloomMipCount; ++i) {
@@ -148,18 +152,18 @@ void EnsureTargetsSized(uint32_t width, uint32_t height) {
         mip.Height = mipH;
 
         glGenFramebuffers(1, &mip.FramebufferID);
-        glBindFramebuffer(GL_FRAMEBUFFER, mip.FramebufferID);
+        Renderer::BindFramebuffer(mip.FramebufferID);
 
         glGenTextures(1, &mip.TextureID);
-        glBindTexture(GL_TEXTURE_2D, mip.TextureID);
+        Renderer::BindTexture2D(mip.TextureID);
         glTexImage2D(GL_TEXTURE_2D,
                      0,
-                     GL_RGBA16F,
+                     GL_R11F_G11F_B10F,
                      static_cast<GLsizei>(mipW),
                      static_cast<GLsizei>(mipH),
                      0,
-                     GL_RGBA,
-                     GL_HALF_FLOAT,
+                     GL_RGB,
+                     GL_FLOAT,
                      nullptr);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -171,10 +175,10 @@ void EnsureTargetsSized(uint32_t width, uint32_t height) {
     }
 
     glBindRenderbuffer(GL_RENDERBUFFER, 0);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prevFBO));
+    Renderer::BindTexture2D(0);
+    Renderer::BindFramebuffer(prevFBO);
 
-    ENGINE_CORE_INFO("PostProcessor resized HDR targets to {}x{} (5-mip Bloom chain down to {}x{})",
+    ENGINE_CORE_INFO("PostProcessor resized GL_R11F_G11F_B10F HDR targets to {}x{} (5-mip Bloom chain down to {}x{})",
                      safeW, safeH,
                      s_PPData->BloomMips.back().Width,
                      s_PPData->BloomMips.back().Height);
@@ -193,7 +197,7 @@ void PostProcessor::Init() {
         return;
     }
 
-    ENGINE_CORE_INFO("Initializing PostProcessor (GL_RGBA16F HDR + 5-Mip Bloom + Storybook Color Grading)...");
+    ENGINE_CORE_INFO("Initializing PostProcessor (GL_R11F_G11F_B10F HDR + 5-Mip Bloom + Storybook Color Grading)...");
 
     glGenVertexArrays(1, &s_PPData->FullscreenVAO);
 
@@ -242,6 +246,7 @@ void PostProcessor::Shutdown() {
     DestroyFramebuffers();
 
     if (HasGLPostProcessSupport() && s_PPData->FullscreenVAO != 0) {
+        Renderer::InvalidateCachedVertexArray(s_PPData->FullscreenVAO);
         glDeleteVertexArrays(1, &s_PPData->FullscreenVAO);
         s_PPData->FullscreenVAO = 0;
     }
@@ -266,11 +271,11 @@ void PostProcessor::BeginHDRScene(uint32_t fallbackWidth,
         return;
     }
 
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &s_PPData->SavedFBO);
-    glGetIntegerv(GL_VIEWPORT, s_PPData->SavedViewport);
-    const GLboolean prevScissor = glIsEnabled(GL_SCISSOR_TEST);
-    if (prevScissor == GL_TRUE) {
-        glDisable(GL_SCISSOR_TEST);
+    s_PPData->SavedFBO = Renderer::GetBoundFramebuffer();
+    s_PPData->SavedViewport = Renderer::GetViewport();
+    const bool prevScissor = Renderer::GetScissorTest();
+    if (prevScissor) {
+        Renderer::SetScissorTest(false);
     }
 
     const uint32_t targetW = (s_PPData->SavedViewport[2] > 0)
@@ -281,26 +286,28 @@ void PostProcessor::BeginHDRScene(uint32_t fallbackWidth,
         : std::max(1u, fallbackHeight);
 
     // Ensure HDR attachments are unbound from texture units before FBO write
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glActiveTexture(GL_TEXTURE0);
+    Renderer::BindTexture2D(0, 0);
+    Renderer::BindTexture2D(1, 0);
+    Renderer::SetActiveTexture(0);
 
     EnsureTargetsSized(targetW, targetH);
 
-    glBindFramebuffer(GL_FRAMEBUFFER, s_PPData->HDRFramebufferID);
-    glViewport(0, 0, static_cast<GLsizei>(s_PPData->Width), static_cast<GLsizei>(s_PPData->Height));
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_TRUE);
-    glClearColor(std::max(0.0f, clearColor.r),
-                 std::max(0.0f, clearColor.g),
-                 std::max(0.0f, clearColor.b),
-                 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    Renderer::BindFramebuffer(s_PPData->HDRFramebufferID);
+    Renderer::SetViewport(0, 0, s_PPData->Width, s_PPData->Height);
+    Renderer::SetDepthTest(true);
+    Renderer::SetDepthMask(true);
+    Renderer::SetClearColor({
+        std::max(0.0f, clearColor.r),
+        std::max(0.0f, clearColor.g),
+        std::max(0.0f, clearColor.b),
+        1.0f
+    });
+    if (glad_glClear != nullptr) {
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    }
 
-    if (prevScissor == GL_TRUE) {
-        glEnable(GL_SCISSOR_TEST);
+    if (prevScissor) {
+        Renderer::SetScissorTest(true);
     }
 
     s_PPData->SceneActive = true;
@@ -313,61 +320,49 @@ void PostProcessor::EndHDRAndComposite(const PostProcessComponent& settings) {
     s_PPData->SceneActive = false;
 
     struct ScopedPostProcessGLState {
-        GLboolean depthTest = GL_FALSE;
-        GLboolean depthMask = GL_TRUE;
-        GLboolean blend = GL_FALSE;
-        GLboolean scissorTest = GL_FALSE;
-        GLint blendSrcRGB = GL_SRC_ALPHA;
-        GLint blendDstRGB = GL_ONE_MINUS_SRC_ALPHA;
-        GLint blendSrcAlpha = GL_ONE;
-        GLint blendDstAlpha = GL_ONE_MINUS_SRC_ALPHA;
-        GLint program = 0;
-        GLint vao = 0;
-        GLint activeTex = GL_TEXTURE0;
+        bool depthTest = true;
+        bool depthMask = true;
+        bool blend = true;
+        bool scissorTest = false;
+        uint32_t blendSrcRGB = GL_SRC_ALPHA;
+        uint32_t blendDstRGB = GL_ONE_MINUS_SRC_ALPHA;
+        uint32_t blendSrcAlpha = GL_ONE;
+        uint32_t blendDstAlpha = GL_ONE_MINUS_SRC_ALPHA;
+        uint32_t program = 0;
+        uint32_t vao = 0;
+        uint32_t activeTex = 0;
 
         ScopedPostProcessGLState() noexcept {
-            depthTest = glIsEnabled(GL_DEPTH_TEST);
-            glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
-            blend = glIsEnabled(GL_BLEND);
-            scissorTest = glIsEnabled(GL_SCISSOR_TEST);
-            glGetIntegerv(GL_BLEND_SRC_RGB, &blendSrcRGB);
-            glGetIntegerv(GL_BLEND_DST_RGB, &blendDstRGB);
-            glGetIntegerv(GL_BLEND_SRC_ALPHA, &blendSrcAlpha);
-            glGetIntegerv(GL_BLEND_DST_ALPHA, &blendDstAlpha);
-            glGetIntegerv(GL_CURRENT_PROGRAM, &program);
-            glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
-            glGetIntegerv(GL_ACTIVE_TEXTURE, &activeTex);
+            depthTest = Renderer::GetDepthTest();
+            depthMask = Renderer::GetDepthMask();
+            blend = Renderer::GetBlend();
+            scissorTest = Renderer::GetScissorTest();
+            Renderer::GetBlendFuncSeparate(blendSrcRGB, blendDstRGB, blendSrcAlpha, blendDstAlpha);
+            program = Renderer::GetCurrentProgram();
+            vao = Renderer::GetBoundVertexArray();
+            activeTex = Renderer::GetActiveTexture();
         }
 
         ~ScopedPostProcessGLState() noexcept {
-            if (glad_glUseProgram != nullptr) {
-                glUseProgram(static_cast<GLuint>(program));
-            }
-            glBindVertexArray(static_cast<GLuint>(vao));
-            glActiveTexture(static_cast<GLenum>(activeTex));
-            glDepthMask(depthMask);
-            if (depthTest == GL_TRUE) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
-            if (scissorTest == GL_TRUE) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
-            if (blend == GL_TRUE) glEnable(GL_BLEND); else glDisable(GL_BLEND);
-            if (glad_glBlendFuncSeparate != nullptr) {
-                glBlendFuncSeparate(static_cast<GLenum>(blendSrcRGB),
-                                    static_cast<GLenum>(blendDstRGB),
-                                    static_cast<GLenum>(blendSrcAlpha),
-                                    static_cast<GLenum>(blendDstAlpha));
-            } else {
-                glBlendFunc(static_cast<GLenum>(blendSrcRGB), static_cast<GLenum>(blendDstRGB));
-            }
+            Renderer::UseProgram(program);
+            Renderer::BindVertexArray(vao);
+            Renderer::SetActiveTexture(activeTex);
+            Renderer::SetDepthMask(depthMask);
+            Renderer::SetDepthTest(depthTest);
+            Renderer::SetScissorTest(scissorTest);
+            Renderer::SetBlend(blend);
+            Renderer::SetBlendFuncSeparate(blendSrcRGB, blendDstRGB, blendSrcAlpha, blendDstAlpha);
         }
     } glStateGuard;
 
-    if (glStateGuard.scissorTest == GL_TRUE) {
-        glDisable(GL_SCISSOR_TEST);
+    if (glStateGuard.scissorTest) {
+        Renderer::SetScissorTest(false);
     }
-    glDisable(GL_DEPTH_TEST);
-    glDepthMask(GL_FALSE);
-    glDisable(GL_BLEND);
+    Renderer::SetDepthTest(false);
+    Renderer::SetDepthMask(false);
+    Renderer::SetBlend(false);
 
-    glBindVertexArray(s_PPData->FullscreenVAO);
+    Renderer::BindVertexArray(s_PPData->FullscreenVAO);
 
     const bool runBloom = settings.BloomEnabled && settings.BloomIntensity > 0.0001f;
     if (runBloom) {
@@ -380,13 +375,12 @@ void PostProcessor::EndHDRAndComposite(const PostProcessComponent& settings) {
         uint32_t srcW = s_PPData->Width;
         uint32_t srcH = s_PPData->Height;
 
-        glActiveTexture(GL_TEXTURE0);
         for (uint32_t i = 0; i < kBloomMipCount; ++i) {
             const BloomMip& dstMip = s_PPData->BloomMips[i];
-            glBindFramebuffer(GL_FRAMEBUFFER, dstMip.FramebufferID);
-            glViewport(0, 0, static_cast<GLsizei>(dstMip.Width), static_cast<GLsizei>(dstMip.Height));
+            Renderer::BindFramebuffer(dstMip.FramebufferID);
+            Renderer::SetViewport(0, 0, dstMip.Width, dstMip.Height);
 
-            glBindTexture(GL_TEXTURE_2D, srcTex);
+            Renderer::BindTexture2D(0, srcTex);
             s_PPData->DownsampleShader->SetInt("u_MipLevel", static_cast<int>(i));
             s_PPData->DownsampleShader->SetFloat2("u_SrcTexelSize", {
                 1.0f / static_cast<float>(std::max(1u, srcW)),
@@ -403,12 +397,12 @@ void PostProcessor::EndHDRAndComposite(const PostProcessComponent& settings) {
         // 2. Progressive 9-Tap Tent Upsample Pass (Mip 4 -> Mip 3 -> Mip 2 -> Mip 1 -> Mip 0)
         //    Energy-conserving scatter blend: dst = scatter * Tent(Mip[i]) + (1 - scatter) * Mip[i-1]
         const float scatter = std::clamp(settings.BloomScatter, 0.0f, 0.95f);
-        glEnable(GL_BLEND);
+        Renderer::SetBlend(true);
         if (glad_glBlendColor != nullptr) {
-            glBlendColor(scatter, scatter, scatter, 1.0f - scatter);
-            glBlendFunc(GL_CONSTANT_COLOR, GL_CONSTANT_ALPHA);
+            Renderer::SetBlendColor(scatter, scatter, scatter, 1.0f - scatter);
+            Renderer::SetBlendFunc(GL_CONSTANT_COLOR, GL_CONSTANT_ALPHA);
         } else {
-            glBlendFunc(GL_ONE, GL_ONE);
+            Renderer::SetBlendFunc(GL_ONE, GL_ONE);
         }
 
         s_PPData->UpsampleShader->Bind();
@@ -416,10 +410,10 @@ void PostProcessor::EndHDRAndComposite(const PostProcessComponent& settings) {
             const BloomMip& srcMip = s_PPData->BloomMips[static_cast<size_t>(i)];
             const BloomMip& dstMip = s_PPData->BloomMips[static_cast<size_t>(i - 1)];
 
-            glBindFramebuffer(GL_FRAMEBUFFER, dstMip.FramebufferID);
-            glViewport(0, 0, static_cast<GLsizei>(dstMip.Width), static_cast<GLsizei>(dstMip.Height));
+            Renderer::BindFramebuffer(dstMip.FramebufferID);
+            Renderer::SetViewport(0, 0, dstMip.Width, dstMip.Height);
 
-            glBindTexture(GL_TEXTURE_2D, srcMip.TextureID);
+            Renderer::BindTexture2D(0, srcMip.TextureID);
             s_PPData->UpsampleShader->SetFloat2("u_TexelRadius", {
                 1.15f / static_cast<float>(std::max(1u, srcMip.Width)),
                 1.15f / static_cast<float>(std::max(1u, srcMip.Height))
@@ -427,20 +421,18 @@ void PostProcessor::EndHDRAndComposite(const PostProcessComponent& settings) {
 
             glDrawArrays(GL_TRIANGLES, 0, 3);
         }
-        glDisable(GL_BLEND);
+        Renderer::SetBlend(false);
     }
 
     // 3. Final HDR Composite, ToneMap, Color Grade & Vignette onto Saved LDR Target FBO
-    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(s_PPData->SavedFBO));
-    glViewport(s_PPData->SavedViewport[0],
-               s_PPData->SavedViewport[1],
-               s_PPData->SavedViewport[2],
-               s_PPData->SavedViewport[3]);
+    Renderer::BindFramebuffer(s_PPData->SavedFBO);
+    Renderer::SetViewport(s_PPData->SavedViewport[0],
+                          s_PPData->SavedViewport[1],
+                          static_cast<uint32_t>(std::max(0, s_PPData->SavedViewport[2])),
+                          static_cast<uint32_t>(std::max(0, s_PPData->SavedViewport[3])));
 
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, s_PPData->HDRColorTextureID);
-    glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, runBloom ? s_PPData->BloomMips[0].TextureID : s_PPData->HDRColorTextureID);
+    Renderer::BindTexture2D(0, s_PPData->HDRColorTextureID);
+    Renderer::BindTexture2D(1, runBloom ? s_PPData->BloomMips[0].TextureID : s_PPData->HDRColorTextureID);
 
     auto& comp = *s_PPData->CompositeShader;
     comp.Bind();
@@ -470,11 +462,8 @@ void PostProcessor::EndHDRAndComposite(const PostProcessComponent& settings) {
     glDrawArrays(GL_TRIANGLES, 0, 3);
 
     // Unbind scratch texture slots; glStateGuard restores prior program/VAO/depth/blend/scissor state
-    glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, 0);
+    Renderer::BindTexture2D(1, 0);
+    Renderer::BindTexture2D(0, 0);
 }
 
 } // namespace Engine
-

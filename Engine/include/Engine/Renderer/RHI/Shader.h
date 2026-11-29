@@ -46,6 +46,7 @@ public:
     void SetFloat4(std::string_view name, const glm::vec4& value) const;
     void SetMat4(std::string_view name, const glm::mat4& matrix) const;
     void BindUniformBlock(std::string_view blockName, uint32_t bindingPoint) const;
+    [[nodiscard]] bool HasUniformBlock(std::string_view blockName) const;
     [[nodiscard]] int GetUniformLocation(std::string_view name) const;
     [[nodiscard]] bool HasUniform(std::string_view name) const { return GetUniformLocation(name) != -1; }
 

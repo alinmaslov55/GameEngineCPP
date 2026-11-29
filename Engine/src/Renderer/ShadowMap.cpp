@@ -1,9 +1,11 @@
 #include "Engine/Renderer/ShadowMap.h"
 #include "Engine/Renderer/RHI/GLUtils.h"
+#include "Engine/Renderer/RHI/Renderer.h"
 #include "Engine/Utils/Logger.h"
 
 #include <glad/glad.h>
 #include <algorithm>
+#include <array>
 #include <memory>
 
 namespace Engine {
@@ -19,18 +21,20 @@ struct ShadowMapStorage {
     uint32_t DepthTextureID = 0;
     uint32_t Resolution = 2048;
 
-    GLint SavedFBO = 0;
-    GLint SavedViewport[4] = { 0, 0, 1280, 720 };
-    GLint SavedScissorBox[4] = { 0, 0, 1280, 720 };
-    GLboolean SavedScissorEnabled = GL_FALSE;
+    uint32_t SavedFBO = 0;
+    std::array<int32_t, 4> SavedViewport{ 0, 0, 1280, 720 };
+    std::array<int32_t, 4> SavedScissorBox{ 0, 0, 1280, 720 };
+    bool SavedScissorEnabled = false;
 
     ~ShadowMapStorage() {
         if (HasGLFramebufferSupport()) {
             if (FramebufferID != 0) {
+                Renderer::InvalidateCachedFramebuffer(FramebufferID);
                 glDeleteFramebuffers(1, &FramebufferID);
                 FramebufferID = 0;
             }
             if (DepthTextureID != 0) {
+                Renderer::InvalidateCachedTexture(DepthTextureID);
                 glDeleteTextures(1, &DepthTextureID);
                 DepthTextureID = 0;
             }
@@ -60,7 +64,7 @@ void ShadowMap::Init(uint32_t resolution) {
     glGenFramebuffers(1, &s_ShadowData->FramebufferID);
     glGenTextures(1, &s_ShadowData->DepthTextureID);
 
-    glBindTexture(GL_TEXTURE_2D, s_ShadowData->DepthTextureID);
+    Renderer::BindTexture2D(s_ShadowData->DepthTextureID);
     glTexImage2D(GL_TEXTURE_2D,
                  0,
                  GL_DEPTH_COMPONENT24,
@@ -81,18 +85,17 @@ void ShadowMap::Init(uint32_t resolution) {
     const float borderWhite[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
     glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, borderWhite);
 
-    GLint prevFBO = 0;
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFBO);
+    const uint32_t prevFBO = Renderer::GetBoundFramebuffer();
 
-    glBindFramebuffer(GL_FRAMEBUFFER, s_ShadowData->FramebufferID);
+    Renderer::BindFramebuffer(s_ShadowData->FramebufferID);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, s_ShadowData->DepthTextureID, 0);
     glDrawBuffer(GL_NONE);
     glReadBuffer(GL_NONE);
 
     CheckFramebufferComplete("ShadowMap");
 
-    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prevFBO));
-    glBindTexture(GL_TEXTURE_2D, 0);
+    Renderer::BindFramebuffer(prevFBO);
+    Renderer::BindTexture2D(0);
 }
 
 void ShadowMap::Shutdown() {
@@ -114,31 +117,24 @@ void ShadowMap::BeginCapture() {
         return;
     }
 
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &s_ShadowData->SavedFBO);
-    glGetIntegerv(GL_VIEWPORT, s_ShadowData->SavedViewport);
-    if (glad_glIsEnabled != nullptr) {
-        s_ShadowData->SavedScissorEnabled = glIsEnabled(GL_SCISSOR_TEST);
-    }
-    if (glad_glGetIntegerv != nullptr) {
-        glGetIntegerv(GL_SCISSOR_BOX, s_ShadowData->SavedScissorBox);
-    }
+    s_ShadowData->SavedFBO = Renderer::GetBoundFramebuffer();
+    s_ShadowData->SavedViewport = Renderer::GetViewport();
+    s_ShadowData->SavedScissorEnabled = Renderer::GetScissorTest();
+    s_ShadowData->SavedScissorBox = Renderer::GetScissorBox();
 
     // Ensure the shadow depth texture is unbound from shader sampler units (slots 5 & 13) before FBO write
-    glActiveTexture(GL_TEXTURE5);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glActiveTexture(GL_TEXTURE13);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glActiveTexture(GL_TEXTURE0);
+    Renderer::BindTexture2D(5, 0);
+    Renderer::BindTexture2D(13, 0);
+    Renderer::SetActiveTexture(0);
 
-    if (glad_glDisable != nullptr) {
-        glDisable(GL_SCISSOR_TEST);
+    Renderer::SetScissorTest(false);
+    Renderer::BindFramebuffer(s_ShadowData->FramebufferID);
+    Renderer::SetViewport(0, 0, s_ShadowData->Resolution, s_ShadowData->Resolution);
+    Renderer::SetDepthTest(true);
+    Renderer::SetDepthMask(true);
+    if (glad_glClear != nullptr) {
+        glClear(GL_DEPTH_BUFFER_BIT);
     }
-
-    glBindFramebuffer(GL_FRAMEBUFFER, s_ShadowData->FramebufferID);
-    glViewport(0, 0, static_cast<GLsizei>(s_ShadowData->Resolution), static_cast<GLsizei>(s_ShadowData->Resolution));
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_TRUE);
-    glClear(GL_DEPTH_BUFFER_BIT);
 }
 
 void ShadowMap::EndCapture() {
@@ -146,27 +142,17 @@ void ShadowMap::EndCapture() {
         return;
     }
 
-    if (s_ShadowData->SavedScissorEnabled) {
-        if (glad_glEnable != nullptr) {
-            glEnable(GL_SCISSOR_TEST);
-        }
-    } else {
-        if (glad_glDisable != nullptr) {
-            glDisable(GL_SCISSOR_TEST);
-        }
-    }
-    if (glad_glScissor != nullptr) {
-        glScissor(s_ShadowData->SavedScissorBox[0],
-                  s_ShadowData->SavedScissorBox[1],
-                  s_ShadowData->SavedScissorBox[2],
-                  s_ShadowData->SavedScissorBox[3]);
-    }
+    Renderer::SetScissorTest(s_ShadowData->SavedScissorEnabled);
+    Renderer::SetScissorBox(s_ShadowData->SavedScissorBox[0],
+                            s_ShadowData->SavedScissorBox[1],
+                            static_cast<uint32_t>(std::max(0, s_ShadowData->SavedScissorBox[2])),
+                            static_cast<uint32_t>(std::max(0, s_ShadowData->SavedScissorBox[3])));
 
-    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(s_ShadowData->SavedFBO));
-    glViewport(s_ShadowData->SavedViewport[0],
-               s_ShadowData->SavedViewport[1],
-               s_ShadowData->SavedViewport[2],
-               s_ShadowData->SavedViewport[3]);
+    Renderer::BindFramebuffer(s_ShadowData->SavedFBO);
+    Renderer::SetViewport(s_ShadowData->SavedViewport[0],
+                          s_ShadowData->SavedViewport[1],
+                          static_cast<uint32_t>(std::max(0, s_ShadowData->SavedViewport[2])),
+                          static_cast<uint32_t>(std::max(0, s_ShadowData->SavedViewport[3])));
 }
 
 uint32_t ShadowMap::GetDepthTextureID() {

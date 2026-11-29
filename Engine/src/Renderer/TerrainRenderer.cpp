@@ -63,6 +63,7 @@ struct TerrainRendererStorage {
     uint32_t FallbackShadowDepthID = 0;
     ~TerrainRendererStorage() {
         if (FallbackShadowDepthID != 0 && glad_glDeleteTextures != nullptr) {
+            Renderer::InvalidateCachedTexture(FallbackShadowDepthID);
             glDeleteTextures(1, &FallbackShadowDepthID);
             FallbackShadowDepthID = 0;
         }
@@ -282,54 +283,22 @@ void BindSplatShaderAndState(const std::array<TerrainLayer, TerrainComponent::Ma
     shader.SetFloat("u_EdgeDarkening", edgeDarkening);
     shader.SetFloat3("u_CameraPos", camera.GetPosition());
 
-    glActiveTexture(GL_TEXTURE5);
     if (lighting && lighting->LightingActive) {
         const uint32_t shadowTex = (lighting->ShadowsEnabled && lighting->ShadowMapTextureID != 0)
             ? lighting->ShadowMapTextureID
             : s_TerrainData->FallbackShadowDepthID;
-        glBindTexture(GL_TEXTURE_2D, shadowTex);
+        Renderer::BindTexture2D(5, shadowTex);
 
-        glActiveTexture(GL_TEXTURE6);
         const uint32_t torchShadowTex = (lighting->TorchShadowsEnabled && lighting->TorchShadowMapTextureID != 0)
             ? lighting->TorchShadowMapTextureID
             : s_TerrainData->FallbackShadowDepthID;
-        glBindTexture(GL_TEXTURE_2D, torchShadowTex);
+        Renderer::BindTexture2D(6, torchShadowTex);
 
         shader.SetInt("u_LightingEnabled", 1);
-        shader.SetFloat3("u_SunDirection", lighting->SunDirection);
-        shader.SetFloat3("u_SunColor", lighting->SunColor);
-        shader.SetFloat("u_SunIntensity", lighting->SunIntensity);
-        shader.SetFloat3("u_AmbientColor", lighting->AmbientColor);
-        shader.SetFloat("u_AmbientIntensity", lighting->AmbientIntensity);
-
-        shader.SetInt("u_ShadowsEnabled", (lighting->ShadowsEnabled && lighting->ShadowMapTextureID != 0) ? 1 : 0);
-        shader.SetMat4("u_LightSpaceMatrix", lighting->LightSpaceMatrix);
-        shader.SetFloat("u_ShadowTexelSize", lighting->ShadowMapTexelSize);
-        shader.SetFloat("u_ShadowSoftness", lighting->ShadowSoftness);
-        shader.SetFloat("u_ShadowBias", lighting->ShadowBias);
-
-        const bool torchActive = (lighting->TorchShadowsEnabled && lighting->TorchShadowMapTextureID != 0);
-        shader.SetInt("u_TorchShadowsEnabled", torchActive ? 1 : 0);
-        if (torchActive) {
-            shader.SetFloat4("u_TorchShadowPosRadius", lighting->TorchShadowPosRadius);
-            shader.SetFloat2("u_TorchShadowTexelSize", lighting->TorchShadowTexelSize);
-            shader.SetFloat("u_TorchShadowSoftness", lighting->TorchShadowSoftness);
-            shader.SetFloat("u_TorchShadowBias", lighting->TorchShadowBias);
-            static constexpr const char* kTorchMatNames[4] = {
-                "u_TorchLightMatrices[0]", "u_TorchLightMatrices[1]",
-                "u_TorchLightMatrices[2]", "u_TorchLightMatrices[3]"
-            };
-            for (int q = 0; q < 4; ++q) {
-                shader.SetMat4(kTorchMatNames[q], lighting->TorchLightMatrices[static_cast<size_t>(q)]);
-            }
-        }
     } else {
-        glBindTexture(GL_TEXTURE_2D, s_TerrainData->FallbackShadowDepthID);
-        glActiveTexture(GL_TEXTURE6);
-        glBindTexture(GL_TEXTURE_2D, s_TerrainData->FallbackShadowDepthID);
+        Renderer::BindTexture2D(5, s_TerrainData->FallbackShadowDepthID);
+        Renderer::BindTexture2D(6, s_TerrainData->FallbackShadowDepthID);
         shader.SetInt("u_LightingEnabled", 0);
-        shader.SetInt("u_ShadowsEnabled", 0);
-        shader.SetInt("u_TorchShadowsEnabled", 0);
     }
 
     shader.SetInt("u_BrushEnabled", s_TerrainData->BrushPreviewEnabled ? 1 : 0);
@@ -339,9 +308,8 @@ void BindSplatShaderAndState(const std::array<TerrainLayer, TerrainComponent::Ma
         shader.SetFloat("u_BrushFalloff", s_TerrainData->BrushFalloff);
     }
 
-    // C-17: Restore active texture to slot 0 so subsequent texture uploads / bindings
-    // don't inadvertently unbind or corrupt u_ShadowMap (slot 5) or u_TorchShadowMap (slot 6).
-    glActiveTexture(GL_TEXTURE0);
+    // C-17: Restore active texture to slot 0 via state cache
+    Renderer::SetActiveTexture(0);
 }
 
 } // namespace
@@ -386,7 +354,7 @@ void TerrainRenderer::Init() {
 
     if (glad_glGenTextures != nullptr) {
         glGenTextures(1, &s_TerrainData->FallbackShadowDepthID);
-        glBindTexture(GL_TEXTURE_2D, s_TerrainData->FallbackShadowDepthID);
+        Renderer::BindTexture2D(s_TerrainData->FallbackShadowDepthID);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
@@ -395,7 +363,7 @@ void TerrainRenderer::Init() {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         const float fallbackDepth = 1.0f;
         glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, 1, 1, 0, GL_DEPTH_COMPONENT, GL_FLOAT, &fallbackDepth);
-        glBindTexture(GL_TEXTURE_2D, 0);
+        Renderer::BindTexture2D(0);
     }
 
     std::string shaderPath = ResourceManager::ResolvePath("assets/shaders/TerrainSplatmap.glsl");
@@ -411,6 +379,7 @@ void TerrainRenderer::Init() {
         s_TerrainData->SplatShader->SetInt("u_ShadowMap", 5);
         s_TerrainData->SplatShader->SetInt("u_TorchShadowMap", 6);
         s_TerrainData->SplatShader->BindUniformBlock("PointLightBlock", SceneLightingData::PointLightUBOBinding);
+        s_TerrainData->SplatShader->BindUniformBlock("SceneBlock", SceneLightingData::SceneUBOBinding);
         s_TerrainData->SplatShader->Unbind();
     }
 
@@ -501,9 +470,7 @@ void TerrainRenderer::RenderTerrain(TerrainComponent& terrain,
     s_TerrainData->GroundVAO->Bind();
     Renderer::DrawIndexed(s_TerrainData->GroundVAO, 6);
     shader.Unbind();
-    if (glad_glActiveTexture != nullptr) {
-        glActiveTexture(GL_TEXTURE0);
-    }
+    Renderer::SetActiveTexture(0);
 }
 
 void TerrainRenderer::RenderChunkManager(TerrainChunkManager& chunkManager,
@@ -569,9 +536,7 @@ void TerrainRenderer::RenderChunkManager(TerrainChunkManager& chunkManager,
     }
 
     shader.Unbind();
-    if (glad_glActiveTexture != nullptr) {
-        glActiveTexture(GL_TEXTURE0);
-    }
+    Renderer::SetActiveTexture(0);
 }
 
 void TerrainRenderer::SyncLayerTextures(const std::array<TerrainLayer, TerrainComponent::MaxLayers>& layers) {

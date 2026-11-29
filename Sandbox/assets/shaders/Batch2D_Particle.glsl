@@ -13,10 +13,19 @@ layout(location = 8) in vec4 a_CutoutFX;
 
 uniform mat4 u_ViewProjection;
 uniform int u_LightingEnabled;
-uniform vec3 u_SunColor;
-uniform float u_SunIntensity;
-uniform vec3 u_AmbientColor;
-uniform float u_AmbientIntensity;
+
+layout(std140) uniform SceneBlock {
+    mat4 u_LightSpaceMatrix;
+    mat4 u_TorchLightMatrices[4];
+    vec4 u_SunDirIntensity;       // xyz = SunDirection, w = SunIntensity
+    vec4 u_SunColorShadowTexel;   // xyz = SunColor, w = ShadowTexelSize
+    vec4 u_AmbientColorIntensity; // xyz = AmbientColor, w = AmbientIntensity
+    vec4 u_ShadowParams;          // x = ShadowsEnabled, y = Softness, z = Bias, w = TorchShadowsEnabled
+    vec4 u_TorchShadowPosRadius;  // xyz = TorchPos, w = TorchRadius
+    vec4 u_TorchShadowParams;     // xy = TexelSize, z = Softness, w = Bias
+    vec4 u_WindParamsA;           // x = WindActive, y = Time, z = Strength, w = Speed
+    vec4 u_WindParamsB;           // x = Gustiness, y = GustFreq, z/w = reserved
+};
 
 struct PointLightStd140 {
     vec4 PosRadius;
@@ -36,7 +45,8 @@ flat out int v_TexIndex;
 void main() {
     vec3 finalRGB = a_Color.rgb;
     if (u_LightingEnabled == 1 && a_Emissive >= 0.0) {
-        vec3 sunAndAmbient = u_AmbientColor * u_AmbientIntensity + u_SunColor * u_SunIntensity;
+        vec3 sunAndAmbient = u_AmbientColorIntensity.xyz * u_AmbientColorIntensity.w +
+                             u_SunColorShadowTexel.xyz * u_SunDirIntensity.w;
         vec3 pointGlow = vec3(0.0);
         int count = clamp(u_PointLightHeader.x, 0, 32);
         for (int i = 0; i < count; ++i) {

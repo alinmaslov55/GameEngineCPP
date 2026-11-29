@@ -1,5 +1,6 @@
 #include "Engine/Renderer/Texture2DArray.h"
 #include "Engine/Renderer/RHI/GLUtils.h"
+#include "Engine/Renderer/RHI/Renderer.h"
 #include "Engine/Utils/Logger.h"
 
 #include <glad/glad.h>
@@ -65,7 +66,7 @@ Texture2DArray::Texture2DArray(uint32_t width,
     }
 
     glGenTextures(1, &m_RendererID);
-    glBindTexture(GL_TEXTURE_2D_ARRAY, m_RendererID);
+    Renderer::BindTexture2DArray(m_RendererID);
 
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER,
                     m_LinearFilter ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST);
@@ -97,7 +98,7 @@ Texture2DArray::Texture2DArray(uint32_t width,
                      nullptr);
     }
     glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
-    glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+    Renderer::BindTexture2DArray(0);
 
     ENGINE_CORE_INFO("Texture2DArray allocated: ID={}, {}x{} x {} layers (Anisotropy={:.1f}x)",
                      m_RendererID, m_Width, m_Height, m_Layers, m_AppliedAnisotropy);
@@ -105,6 +106,7 @@ Texture2DArray::Texture2DArray(uint32_t width,
 
 Texture2DArray::~Texture2DArray() {
     if (m_RendererID != 0 && glad_glDeleteTextures != nullptr) {
+        Renderer::InvalidateCachedTexture(m_RendererID);
         glDeleteTextures(1, &m_RendererID);
         m_RendererID = 0;
     }
@@ -124,6 +126,7 @@ Texture2DArray::Texture2DArray(Texture2DArray&& other) noexcept
 Texture2DArray& Texture2DArray::operator=(Texture2DArray&& other) noexcept {
     if (this != &other) {
         if (m_RendererID != 0 && glad_glDeleteTextures != nullptr) {
+            Renderer::InvalidateCachedTexture(m_RendererID);
             glDeleteTextures(1, &m_RendererID);
         }
         m_RendererID = std::exchange(other.m_RendererID, 0);
@@ -142,13 +145,12 @@ void Texture2DArray::Bind(uint32_t slot) const {
     if (m_RendererID == 0 || !HasActiveGLArrayContext()) {
         return;
     }
-    glActiveTexture(GL_TEXTURE0 + slot);
-    glBindTexture(GL_TEXTURE_2D_ARRAY, m_RendererID);
+    Renderer::BindTexture2DArray(slot, m_RendererID);
 }
 
 void Texture2DArray::Unbind() const {
     if (HasActiveGLArrayContext()) {
-        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+        Renderer::BindTexture2DArray(0);
     }
 }
 
@@ -165,7 +167,7 @@ void Texture2DArray::SetLayerData(uint32_t layerIndex, const void* rgba8Data, bo
         return;
     }
 
-    glBindTexture(GL_TEXTURE_2D_ARRAY, m_RendererID);
+    Renderer::BindTexture2DArray(m_RendererID);
     {
         ScopedUnpackAlignment unpackAlign(1);
         glTexSubImage3D(GL_TEXTURE_2D_ARRAY,
@@ -183,16 +185,16 @@ void Texture2DArray::SetLayerData(uint32_t layerIndex, const void* rgba8Data, bo
     if (generateMips && m_LinearFilter) {
         glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
     }
-    glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+    Renderer::BindTexture2DArray(0);
 }
 
 void Texture2DArray::GenerateMipmaps() {
     if (m_RendererID == 0 || !m_LinearFilter || !HasActiveGLArrayContext()) {
         return;
     }
-    glBindTexture(GL_TEXTURE_2D_ARRAY, m_RendererID);
+    Renderer::BindTexture2DArray(m_RendererID);
     glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
-    glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+    Renderer::BindTexture2DArray(0);
 }
 
 void Texture2DArray::ResizeRGBA8Bilinear(const uint8_t* src,

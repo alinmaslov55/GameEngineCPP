@@ -12,13 +12,20 @@ layout(location = 7) in vec3 a_WindParams;
 layout(location = 8) in vec4 a_CutoutFX;
 
 uniform mat4 u_ViewProjection;
-uniform int u_WindActive;
-uniform float u_WindTime;
-uniform float u_WindStrength;
-uniform float u_WindSpeed;
-uniform float u_WindGustiness;
-uniform float u_WindGustFreq;
 uniform vec3 u_SwayRightAxis;
+
+layout(std140) uniform SceneBlock {
+    mat4 u_LightSpaceMatrix;
+    mat4 u_TorchLightMatrices[4];
+    vec4 u_SunDirIntensity;       // xyz = SunDirection, w = SunIntensity
+    vec4 u_SunColorShadowTexel;   // xyz = SunColor, w = ShadowTexelSize
+    vec4 u_AmbientColorIntensity; // xyz = AmbientColor, w = AmbientIntensity
+    vec4 u_ShadowParams;          // x = ShadowsEnabled, y = Softness, z = Bias, w = TorchShadowsEnabled
+    vec4 u_TorchShadowPosRadius;  // xyz = TorchPos, w = TorchRadius
+    vec4 u_TorchShadowParams;     // xy = TexelSize, z = Softness, w = Bias
+    vec4 u_WindParamsA;           // x = WindActive, y = Time, z = Strength, w = Speed
+    vec4 u_WindParamsB;           // x = Gustiness, y = GustFreq, z/w = reserved
+};
 
 out vec3 v_WorldPos;
 out vec4 v_Color;
@@ -32,12 +39,17 @@ void main() {
     vec3 worldPos = a_Position;
     if (a_WindParams.x > 0.0001 || abs(a_WindParams.z) > 0.0001) {
         float sway = 0.0;
-        if (u_WindActive == 1 && a_WindParams.x > 0.0001) {
-            float primary = sin(u_WindTime * u_WindSpeed + a_WindParams.y);
-            float detail  = 0.32 * sin(u_WindTime * (u_WindSpeed * 2.17) + a_WindParams.y * 1.73 + 1.1);
-            float gustOsc = 0.55 + 0.45 * sin(u_WindTime * u_WindGustFreq + a_WindParams.y * 0.37);
-            float gustEnv = mix(1.0, gustOsc, u_WindGustiness);
-            sway = (primary + detail) * u_WindStrength * gustEnv * a_WindParams.x;
+        if (u_WindParamsA.x > 0.5 && a_WindParams.x > 0.0001) {
+            float windTime = u_WindParamsA.y;
+            float windStrength = u_WindParamsA.z;
+            float windSpeed = u_WindParamsA.w;
+            float windGustiness = u_WindParamsB.x;
+            float windGustFreq = u_WindParamsB.y;
+            float primary = sin(windTime * windSpeed + a_WindParams.y);
+            float detail  = 0.32 * sin(windTime * (windSpeed * 2.17) + a_WindParams.y * 1.73 + 1.1);
+            float gustOsc = 0.55 + 0.45 * sin(windTime * windGustFreq + a_WindParams.y * 0.37);
+            float gustEnv = mix(1.0, gustOsc, windGustiness);
+            sway = (primary + detail) * windStrength * gustEnv * a_WindParams.x;
         }
         worldPos += u_SwayRightAxis * (sway + a_WindParams.z);
     }

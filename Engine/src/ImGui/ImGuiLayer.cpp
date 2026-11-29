@@ -1,4 +1,5 @@
 #include "Engine/ImGui/ImGuiLayer.h"
+#include "Engine/Renderer/RHI/Renderer.h"
 #include "Engine/Utils/Logger.h"
 
 #include <imgui.h>
@@ -117,6 +118,7 @@ void ImGuiLayer::End() {
     ImGuiIO& io = ImGui::GetIO();
     if (io.BackendRendererUserData != nullptr) {
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+        Renderer::RestoreBaselineState();
     }
 }
 

@@ -30,7 +30,7 @@ void ConfigureAndUploadTexture2D(uint32_t& rendererID,
         glGenTextures(1, &rendererID);
     }
 
-    glBindTexture(GL_TEXTURE_2D, rendererID);
+    Renderer::BindTexture2D(rendererID);
 
     const GLint minFilter = linearFilter
         ? (hasMipmaps ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR)
@@ -60,7 +60,7 @@ void ConfigureAndUploadTexture2D(uint32_t& rendererID,
     } else {
         outAnisotropy = 1.0f;
     }
-    glBindTexture(GL_TEXTURE_2D, 0);
+    Renderer::BindTexture2D(0);
 }
 
 void ConfigureAndUploadCompressedTexture2D(uint32_t& rendererID,
@@ -76,7 +76,7 @@ void ConfigureAndUploadCompressedTexture2D(uint32_t& rendererID,
         glGenTextures(1, &rendererID);
     }
 
-    glBindTexture(GL_TEXTURE_2D, rendererID);
+    Renderer::BindTexture2D(rendererID);
 
     const bool hasMipmaps = (mips.size() > 1);
     const GLint minFilter = hasMipmaps ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR;
@@ -117,7 +117,7 @@ void ConfigureAndUploadCompressedTexture2D(uint32_t& rendererID,
         outAnisotropy = 1.0f;
     }
 
-    glBindTexture(GL_TEXTURE_2D, 0);
+    Renderer::BindTexture2D(0);
 }
 } // namespace
 
@@ -256,6 +256,7 @@ Texture::Texture(uint32_t width,
 Texture::~Texture() {
     if (m_RendererID != 0) {
         ENGINE_CORE_DEBUG("Texture destroyed with ID: {}", m_RendererID);
+        Renderer::InvalidateCachedTexture(m_RendererID);
         if (glad_glDeleteTextures != nullptr) {
             glDeleteTextures(1, &m_RendererID);
         }
@@ -282,6 +283,7 @@ Texture::Texture(Texture&& other) noexcept
 Texture& Texture::operator=(Texture&& other) noexcept {
     if (this != &other) {
         if (m_RendererID != 0 && glad_glDeleteTextures != nullptr) {
+            Renderer::InvalidateCachedTexture(m_RendererID);
             glDeleteTextures(1, &m_RendererID);
         }
         m_RendererID = std::exchange(other.m_RendererID, 0);
@@ -306,7 +308,7 @@ void Texture::SetFilterLinear(bool linear) {
     if (m_RendererID == 0 || !HasActiveGLContext()) {
         return;
     }
-    glBindTexture(GL_TEXTURE_2D, m_RendererID);
+    Renderer::BindTexture2D(m_RendererID);
     const GLint minFilter = linear
         ? (m_HasMipmaps ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR)
         : GL_NEAREST;
@@ -323,7 +325,7 @@ void Texture::SetFilterLinear(bool linear) {
         }
         m_Anisotropy = targetAniso;
     }
-    glBindTexture(GL_TEXTURE_2D, 0);
+    Renderer::BindTexture2D(0);
 }
 
 void Texture::SetAnisotropy(float aniso) {
@@ -338,9 +340,9 @@ void Texture::SetAnisotropy(float aniso) {
     const float maxSupported = anisoSupported ? GetMaxSupportedAnisotropy() : 1.0f;
     m_Anisotropy = std::clamp(std::isfinite(aniso) ? aniso : 1.0f, 1.0f, maxSupported);
     if (m_RendererID != 0 && anisoSupported && glad_glTexParameterf != nullptr) {
-        glBindTexture(GL_TEXTURE_2D, m_RendererID);
+        Renderer::BindTexture2D(m_RendererID);
         glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, m_Anisotropy);
-        glBindTexture(GL_TEXTURE_2D, 0);
+        Renderer::BindTexture2D(0);
     }
 }
 
@@ -350,10 +352,10 @@ void Texture::SetWrapRepeat(bool repeat) {
         return;
     }
     const GLint wrap = repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE;
-    glBindTexture(GL_TEXTURE_2D, m_RendererID);
+    Renderer::BindTexture2D(m_RendererID);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
-    glBindTexture(GL_TEXTURE_2D, 0);
+    Renderer::BindTexture2D(0);
 }
 
 void Texture::SetData(const void* rgbaData, uint32_t sizeBytes) {
@@ -374,14 +376,10 @@ void Texture::SetData(const void* rgbaData, uint32_t sizeBytes) {
         return;
     }
 
-    GLint prevActive = GL_TEXTURE0;
-    GLint prevBound = 0;
-    if (glad_glGetIntegerv != nullptr) {
-        glGetIntegerv(GL_ACTIVE_TEXTURE, &prevActive);
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevBound);
-    }
+    const uint32_t prevActive = Renderer::GetActiveTexture();
+    const uint32_t prevBound = Renderer::GetBoundTexture2D(prevActive);
 
-    glBindTexture(GL_TEXTURE_2D, m_RendererID);
+    Renderer::BindTexture2D(prevActive, m_RendererID);
     {
         ScopedUnpackAlignment unpackAlign(1);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, m_Width, m_Height, GL_RGBA, GL_UNSIGNED_BYTE, rgbaData);
@@ -390,12 +388,7 @@ void Texture::SetData(const void* rgbaData, uint32_t sizeBytes) {
         glGenerateMipmap(GL_TEXTURE_2D);
     }
 
-    if (glad_glBindTexture != nullptr) {
-        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prevBound));
-    }
-    if (glad_glActiveTexture != nullptr) {
-        glActiveTexture(static_cast<GLenum>(prevActive));
-    }
+    Renderer::BindTexture2D(prevActive, prevBound);
 }
 
 void Texture::SetSubData(uint32_t xOffset,
@@ -420,14 +413,10 @@ void Texture::SetSubData(uint32_t xOffset,
         return;
     }
 
-    GLint prevActive = GL_TEXTURE0;
-    GLint prevBound = 0;
-    if (glad_glGetIntegerv != nullptr) {
-        glGetIntegerv(GL_ACTIVE_TEXTURE, &prevActive);
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevBound);
-    }
+    const uint32_t prevActive = Renderer::GetActiveTexture();
+    const uint32_t prevBound = Renderer::GetBoundTexture2D(prevActive);
 
-    glBindTexture(GL_TEXTURE_2D, m_RendererID);
+    Renderer::BindTexture2D(prevActive, m_RendererID);
     {
         ScopedUnpackAlignment unpackAlign(1);
         glTexSubImage2D(GL_TEXTURE_2D,
@@ -444,27 +433,21 @@ void Texture::SetSubData(uint32_t xOffset,
         glGenerateMipmap(GL_TEXTURE_2D);
     }
 
-    if (glad_glBindTexture != nullptr) {
-        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prevBound));
-    }
-    if (glad_glActiveTexture != nullptr) {
-        glActiveTexture(static_cast<GLenum>(prevActive));
-    }
+    Renderer::BindTexture2D(prevActive, prevBound);
 }
 
 void Texture::Bind(uint32_t slot) const {
     if (m_RendererID == 0 || !HasActiveGLContext()) {
         return;
     }
-    glActiveTexture(GL_TEXTURE0 + slot);
-    glBindTexture(GL_TEXTURE_2D, m_RendererID);
+    Renderer::BindTexture2D(slot, m_RendererID);
 }
 
 void Texture::Unbind() const {
     if (!HasActiveGLContext()) {
         return;
     }
-    glBindTexture(GL_TEXTURE_2D, 0);
+    Renderer::BindTexture2D(0);
 }
 
 bool Texture::ReloadFromDisk() {

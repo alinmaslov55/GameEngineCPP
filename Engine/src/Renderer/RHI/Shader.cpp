@@ -1,4 +1,5 @@
 #include "Engine/Renderer/RHI/Shader.h"
+#include "Engine/Renderer/RHI/Renderer.h"
 #include "Engine/Utils/Logger.h"
 
 #include <glad/glad.h>
@@ -162,6 +163,7 @@ bool Shader::Compile(const std::unordered_map<uint32_t, std::string>& shaderSour
     }
 
     if (m_RendererID != 0 && glad_glDeleteProgram != nullptr) {
+        Renderer::InvalidateCachedProgram(m_RendererID);
         glDeleteProgram(m_RendererID);
     }
     m_RendererID = program;
@@ -202,6 +204,7 @@ Shader::Shader(const std::string& name, const std::string& vertexSrc, const std:
 Shader::~Shader() {
     if (m_RendererID != 0 && glad_glDeleteProgram != nullptr) {
         ENGINE_CORE_DEBUG("Shader program destroyed with ID: {}", m_RendererID);
+        Renderer::InvalidateCachedProgram(m_RendererID);
         glDeleteProgram(m_RendererID);
         m_RendererID = 0;
     }
@@ -218,6 +221,7 @@ Shader::Shader(Shader&& other) noexcept
 Shader& Shader::operator=(Shader&& other) noexcept {
     if (this != &other) {
         if (m_RendererID != 0 && glad_glDeleteProgram != nullptr) {
+            Renderer::InvalidateCachedProgram(m_RendererID);
             glDeleteProgram(m_RendererID);
         }
         m_RendererID = std::exchange(other.m_RendererID, 0);
@@ -248,14 +252,14 @@ void Shader::Bind() const {
     if (m_RendererID == 0 || glad_glUseProgram == nullptr) {
         return;
     }
-    glUseProgram(m_RendererID);
+    Renderer::UseProgram(m_RendererID);
 }
 
 void Shader::Unbind() const {
     if (glad_glUseProgram == nullptr) {
         return;
     }
-    glUseProgram(0);
+    Renderer::UseProgram(0);
 }
 
 int Shader::GetUniformLocation(std::string_view name) const {
@@ -384,6 +388,14 @@ void Shader::BindUniformBlock(std::string_view blockName, uint32_t bindingPoint)
             ENGINE_CORE_WARN("Shader ID {}: Uniform block '{}' not found or unused", m_RendererID, blockName);
         }
     }
+}
+
+bool Shader::HasUniformBlock(std::string_view blockName) const {
+    if (m_RendererID == 0 || blockName.empty() || glad_glGetUniformBlockIndex == nullptr) {
+        return false;
+    }
+    std::string nameStr(blockName);
+    return glGetUniformBlockIndex(m_RendererID, nameStr.c_str()) != GL_INVALID_INDEX;
 }
 
 } // namespace Engine

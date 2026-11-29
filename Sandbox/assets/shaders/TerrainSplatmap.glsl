@@ -8,9 +8,18 @@ uniform mat4 u_ViewProjection;
 uniform vec3 u_TerrainOrigin;
 uniform vec2 u_TerrainSizeXZ;
 
-uniform int u_ShadowsEnabled;
-uniform mat4 u_LightSpaceMatrix;
-uniform vec3 u_SunDirection;
+layout(std140) uniform SceneBlock {
+    mat4 u_LightSpaceMatrix;
+    mat4 u_TorchLightMatrices[4];
+    vec4 u_SunDirIntensity;       // xyz = SunDirection, w = SunIntensity
+    vec4 u_SunColorShadowTexel;   // xyz = SunColor, w = ShadowTexelSize
+    vec4 u_AmbientColorIntensity; // xyz = AmbientColor, w = AmbientIntensity
+    vec4 u_ShadowParams;          // x = ShadowsEnabled, y = Softness, z = Bias, w = TorchShadowsEnabled
+    vec4 u_TorchShadowPosRadius;  // xyz = TorchPos, w = TorchRadius
+    vec4 u_TorchShadowParams;     // xy = TexelSize, z = Softness, w = Bias
+    vec4 u_WindParamsA;           // x = WindActive, y = Time, z = Strength, w = Speed
+    vec4 u_WindParamsB;           // x = Gustiness, y = GustFreq, z/w = reserved
+};
 
 out vec2 v_SplatUV;
 out vec3 v_WorldPos;
@@ -24,8 +33,8 @@ void main() {
     );
     v_SplatUV = a_SplatUV;
     v_WorldPos = worldPos;
-    v_LightSpacePos = (u_ShadowsEnabled == 1)
-        ? (u_LightSpaceMatrix * vec4(worldPos - u_SunDirection * 0.015, 1.0))
+    v_LightSpacePos = (u_ShadowParams.x > 0.5)
+        ? (u_LightSpaceMatrix * vec4(worldPos - u_SunDirIntensity.xyz * 0.015, 1.0))
         : vec4(0.0);
     gl_Position = u_ViewProjection * vec4(worldPos, 1.0);
 }
@@ -59,23 +68,19 @@ uniform vec3 u_CameraPos;
 
 // 2.5D Scene Lighting & Cutout Shadow Uniforms
 uniform int u_LightingEnabled;
-uniform vec3 u_SunDirection;
-uniform vec3 u_SunColor;
-uniform float u_SunIntensity;
-uniform vec3 u_AmbientColor;
-uniform float u_AmbientIntensity;
 
-uniform int u_ShadowsEnabled;
-uniform float u_ShadowTexelSize;
-uniform float u_ShadowSoftness;
-uniform float u_ShadowBias;
-
-uniform int u_TorchShadowsEnabled;
-uniform vec4 u_TorchShadowPosRadius;
-uniform mat4 u_TorchLightMatrices[4];
-uniform vec2 u_TorchShadowTexelSize;
-uniform float u_TorchShadowSoftness;
-uniform float u_TorchShadowBias;
+layout(std140) uniform SceneBlock {
+    mat4 u_LightSpaceMatrix;
+    mat4 u_TorchLightMatrices[4];
+    vec4 u_SunDirIntensity;       // xyz = SunDirection, w = SunIntensity
+    vec4 u_SunColorShadowTexel;   // xyz = SunColor, w = ShadowTexelSize
+    vec4 u_AmbientColorIntensity; // xyz = AmbientColor, w = AmbientIntensity
+    vec4 u_ShadowParams;          // x = ShadowsEnabled, y = Softness, z = Bias, w = TorchShadowsEnabled
+    vec4 u_TorchShadowPosRadius;  // xyz = TorchPos, w = TorchRadius
+    vec4 u_TorchShadowParams;     // xy = TexelSize, z = Softness, w = Bias
+    vec4 u_WindParamsA;           // x = WindActive, y = Time, z = Strength, w = Speed
+    vec4 u_WindParamsB;           // x = Gustiness, y = GustFreq, z/w = reserved
+};
 
 // Per-chunk 32-bit bitmask of PointLights intersecting this chunk AABB
 uniform uint u_ChunkLightMask;
@@ -119,7 +124,7 @@ float organicBreakup(vec2 xz) {
 }
 
 float computeShadowVisibility(vec4 lightClip) {
-    if (u_ShadowsEnabled == 0) {
+    if (u_ShadowParams.x < 0.5) {
         return 1.0;
     }
     vec3 projCoords = (lightClip.xyz / max(lightClip.w, 1e-5)) * 0.5 + 0.5;
@@ -136,8 +141,8 @@ float computeShadowVisibility(vec4 lightClip) {
         vec2(-0.875,  0.375)
     );
 
-    float radiusUV = u_ShadowTexelSize * max(u_ShadowSoftness, 0.25);
-    float currentDepth = projCoords.z - u_ShadowBias;
+    float radiusUV = u_SunColorShadowTexel.w * max(u_ShadowParams.y, 0.25);
+    float currentDepth = projCoords.z - u_ShadowParams.z;
     float litSum = 0.0;
     for (int i = 0; i < 4; ++i) {
         litSum += texture(u_ShadowMap, vec3(projCoords.xy + rotGrid[i] * radiusUV, currentDepth));
@@ -186,7 +191,7 @@ void evaluatePointLights(vec3 worldPos,
             float atten = pow(x * x * (3.0 - 2.0 * x), falloff);
             float torchVis = 1.0;
 
-            if (i == 0 && u_TorchShadowsEnabled == 1 && u_PointLightHeader.y == 1) {
+            if (i == 0 && u_ShadowParams.w > 0.5 && u_PointLightHeader.y == 1) {
                 vec3 toSample = worldPos - u_TorchShadowPosRadius.xyz;
                 float horizDist = length(toSample.xz);
                 if (horizDist >= 0.45) {
@@ -208,15 +213,15 @@ void evaluatePointLights(vec3 worldPos,
                                 vec2(-0.875,  0.375)
                             );
                             float distRatio = clamp(horizDist / max(u_TorchShadowPosRadius.w, 1.0), 0.0, 1.0);
-                            float softnessScale = mix(0.65, 2.6, distRatio) * max(u_TorchShadowSoftness, 0.25);
-                            vec2 radiusUV = u_TorchShadowTexelSize * softnessScale;
-                            float halfTexelU = u_TorchShadowTexelSize.x * 0.5;
-                            float halfTexelV = u_TorchShadowTexelSize.y * 0.5;
+                            float softnessScale = mix(0.65, 2.6, distRatio) * max(u_TorchShadowParams.z, 0.25);
+                            vec2 radiusUV = u_TorchShadowParams.xy * softnessScale;
+                            float halfTexelU = u_TorchShadowParams.x * 0.5;
+                            float halfTexelV = u_TorchShadowParams.y * 0.5;
                             float quadMinU = float(quad) * 0.25 + halfTexelU;
                             float quadMaxU = float(quad + 1) * 0.25 - halfTexelU;
                             float baseU = float(quad) * 0.25 + projCoords.x * 0.25;
                             float baseV = projCoords.y;
-                            float bias = max(0.00015, u_TorchShadowBias * (1.0 - projCoords.z));
+                            float bias = max(0.00015, u_TorchShadowParams.w * (1.0 - projCoords.z));
                             float currentDepth = projCoords.z - bias;
                             float litSum = 0.0;
                             for (int s = 0; s < 4; ++s) {
@@ -427,12 +432,12 @@ void main() {
 
         float shadowVis = computeShadowVisibility(v_LightSpacePos);
 
-        float sunLenSq = dot(u_SunDirection, u_SunDirection);
-        vec3 toSun = sunLenSq > 1e-6 ? (-u_SunDirection) * inversesqrt(sunLenSq) : vec3(0.0, 1.0, 0.0);
+        float sunLenSq = dot(u_SunDirIntensity.xyz, u_SunDirIntensity.xyz);
+        vec3 toSun = sunLenSq > 1e-6 ? (-u_SunDirIntensity.xyz) * inversesqrt(sunLenSq) : vec3(0.0, 1.0, 0.0);
 
         float sunSlope = clamp(dot(blendedNormal, toSun) / max(toSun.y, 0.25), 0.45, 1.35);
-        vec3 sunAndAmbient = u_AmbientColor * u_AmbientIntensity +
-                             u_SunColor * (u_SunIntensity * shadowVis * sunSlope);
+        vec3 sunAndAmbient = u_AmbientColorIntensity.xyz * u_AmbientColorIntensity.w +
+                             u_SunColorShadowTexel.xyz * (u_SunDirIntensity.w * shadowVis * sunSlope);
 
         vec3 ptDiffuse = vec3(0.0);
         vec3 ptSpecular = vec3(0.0);

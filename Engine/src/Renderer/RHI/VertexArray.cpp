@@ -1,4 +1,5 @@
 #include "Engine/Renderer/RHI/VertexArray.h"
+#include "Engine/Renderer/RHI/Renderer.h"
 #include "Engine/Utils/Logger.h"
 #include <glad/glad.h>
 #include <utility>
@@ -35,6 +36,7 @@ VertexArray::VertexArray() {
 VertexArray::~VertexArray() {
     if (m_RendererID != 0 && glad_glDeleteVertexArrays != nullptr) {
         ENGINE_CORE_DEBUG("VertexArray destroyed with ID: {}", m_RendererID);
+        Renderer::InvalidateCachedVertexArray(m_RendererID);
         glDeleteVertexArrays(1, &m_RendererID);
         m_RendererID = 0;
     }
@@ -50,6 +52,7 @@ VertexArray::VertexArray(VertexArray&& other) noexcept
 VertexArray& VertexArray::operator=(VertexArray&& other) noexcept {
     if (this != &other) {
         if (m_RendererID != 0 && glad_glDeleteVertexArrays != nullptr) {
+            Renderer::InvalidateCachedVertexArray(m_RendererID);
             glDeleteVertexArrays(1, &m_RendererID);
         }
         m_RendererID = std::exchange(other.m_RendererID, 0);
@@ -64,14 +67,14 @@ void VertexArray::Bind() const {
     if (m_RendererID == 0 || glad_glBindVertexArray == nullptr) {
         return;
     }
-    glBindVertexArray(m_RendererID);
+    Renderer::BindVertexArray(m_RendererID);
 }
 
 void VertexArray::Unbind() const {
     if (glad_glBindVertexArray == nullptr) {
         return;
     }
-    glBindVertexArray(0);
+    Renderer::BindVertexArray(0);
 }
 
 void VertexArray::AddVertexBuffer(const std::shared_ptr<VertexBuffer>& vertexBuffer) {

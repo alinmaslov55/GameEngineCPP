@@ -688,156 +688,168 @@ void SceneRenderer::RenderPassTorchShadowMap(SceneRenderContext& ctx) {
 }
 
 void SceneRenderer::RenderPassGroundPlane(SceneRenderContext& ctx) {
+    const bool hasSplatTerrain = !m_TerrainScratch.empty() || !m_TerrainChunkScratch.empty();
+    const bool hasTilemaps = !m_TilemapRenderScratch.empty();
+    const bool hasDecals = !m_FlatDecalScratch.empty() || (ctx.decalManager && ctx.decalManager->GetActiveCount() > 0u);
+    if (!hasSplatTerrain && !hasTilemaps && !hasDecals) {
+        return;
+    }
+
     Renderer::SetDepthTest(true);
     Renderer::SetDepthMask(true);
 
     // 1A. Continuous 4-Layer Splatmap Terrain (Finite & Infinite Chunked Managers)
-    bool hasSplatTerrain = false;
-    Renderer::SetPolygonOffset(true, 1.0f, 1.0f);
-    for (const auto& [terrain, transform] : m_TerrainScratch) {
-        const glm::vec3 origin = transform ? transform->GetWorldPosition() : glm::vec3(0.0f);
-        const glm::vec3 scale  = transform ? transform->GetWorldScale()    : glm::vec3(1.0f);
-        TerrainRenderer::RenderTerrain(*terrain, origin, scale, *ctx.activeCam, &ctx.lighting);
-        hasSplatTerrain = true;
-    }
-    for (const auto& [chunkMgr, transform] : m_TerrainChunkScratch) {
-        const float groundY = transform ? transform->GetWorldPosition().y : 0.0f;
-        TerrainRenderer::RenderChunkManager(*chunkMgr, groundY, *ctx.activeCam, &ctx.lighting);
-        hasSplatTerrain = true;
+    if (hasSplatTerrain) {
+        Renderer::SetPolygonOffset(true, 1.0f, 1.0f);
+        for (const auto& [terrain, transform] : m_TerrainScratch) {
+            const glm::vec3 origin = transform ? transform->GetWorldPosition() : glm::vec3(0.0f);
+            const glm::vec3 scale  = transform ? transform->GetWorldScale()    : glm::vec3(1.0f);
+            TerrainRenderer::RenderTerrain(*terrain, origin, scale, *ctx.activeCam, &ctx.lighting);
+        }
+        for (const auto& [chunkMgr, transform] : m_TerrainChunkScratch) {
+            const float groundY = transform ? transform->GetWorldPosition().y : 0.0f;
+            TerrainRenderer::RenderChunkManager(*chunkMgr, groundY, *ctx.activeCam, &ctx.lighting);
+        }
     }
 
     // 1B. Discrete XZ Tilemaps (no discard -> Early-Z enabled via OpaqueGround shader)
-    Renderer::SetPolygonOffset(true, hasSplatTerrain ? 0.5f : 1.0f, hasSplatTerrain ? 0.5f : 1.0f);
-    Renderer2D::BeginScene(*ctx.activeCam, ctx.lighting, /*depthTest=*/true, /*defaultAlphaCutoff=*/0.0f,
-                           Renderer2D::BatchShaderVariant::OpaqueGround);
-
-    const glm::mat4 groundFlatRotation = glm::rotate(glm::mat4(1.0f), glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
-    const float tileOverlayLift = hasSplatTerrain ? 0.002f : 0.0f;
-
-    for (const auto& [tilemap, transform] : m_TilemapRenderScratch) {
-        if (!tilemap || !tilemap->tileSet) continue;
-
-        const glm::vec3 mapOrigin = transform ? transform->GetWorldPosition() : glm::vec3(0.0f);
-        const glm::vec3 mapScale  = transform ? transform->GetWorldScale()    : glm::vec3(1.0f);
-        const float scaleX = (std::abs(mapScale.x) > 1e-4f) ? std::abs(mapScale.x) : 1.0f;
-        const float scaleZ = (std::abs(mapScale.z) > 1e-4f) ? std::abs(mapScale.z) : 1.0f;
-
-        glm::vec2 visMinXZ{ 0.0f };
-        glm::vec2 visMaxXZ{ 0.0f };
-        ctx.activeCam->GetGroundPlaneVisibleAABB(mapOrigin.y + tileOverlayLift, visMinXZ, visMaxXZ);
-
-        const int mapW = static_cast<int>(tilemap->GetWidth());
-        const int mapH = static_cast<int>(tilemap->GetHeight());
-
-        const int minX = std::max(0, static_cast<int>(std::floor((visMinXZ.x - mapOrigin.x) / scaleX)) - 1);
-        const int maxX = std::min(mapW - 1, static_cast<int>(std::ceil((visMaxXZ.x - mapOrigin.x) / scaleX)) + 1);
-        const int minZ = std::max(0, static_cast<int>(std::floor((visMinXZ.y - mapOrigin.z) / scaleZ)) - 1);
-        const int maxZ = std::min(mapH - 1, static_cast<int>(std::ceil((visMaxXZ.y - mapOrigin.z) / scaleZ)) + 1);
-
-        if (minX > maxX || minZ > maxZ) {
-            continue;
-        }
-
-        const glm::vec2 tileSize = { mapScale.x, mapScale.z };
-
-        for (int z = minZ; z <= maxZ; ++z) {
-            for (int x = minX; x <= maxX; ++x) {
-                const uint32_t ux = static_cast<uint32_t>(x);
-                const uint32_t uz = static_cast<uint32_t>(z);
-                const uint32_t tileId = tilemap->GetTile(ux, uz).id;
-                if (tileId == 0) continue;
-
-                const auto& subTexture = tilemap->tileSet->GetTileTexture(tileId);
-                if (!subTexture) continue;
-
-                const glm::vec3 worldPos = mapOrigin + glm::vec3(
-                    static_cast<float>(x) * mapScale.x,
-                    tileOverlayLift,
-                    static_cast<float>(z) * mapScale.z
-                );
-
-                Renderer2D::DrawGroundTile(worldPos, tileSize, subTexture, glm::vec4(1.0f), 0.0f, 0.0f, 0.02f);
-            }
-        }
+    if (hasTilemaps || hasDecals) {
+        Renderer::SetPolygonOffset(true, hasSplatTerrain ? 0.5f : 1.0f, hasSplatTerrain ? 0.5f : 1.0f);
     }
 
-    // Switch to Cutout shader if decals/flat sprites use alpha cutoff or dissolve
-    if (!m_FlatDecalScratch.empty() || (ctx.decalManager && ctx.decalManager->GetActiveCount() > 0u)) {
+    if (hasTilemaps) {
+        Renderer2D::BeginScene(*ctx.activeCam, ctx.lighting, /*depthTest=*/true, /*defaultAlphaCutoff=*/0.0f,
+                               Renderer2D::BatchShaderVariant::OpaqueGround);
+
+        const float tileOverlayLift = hasSplatTerrain ? 0.002f : 0.0f;
+        for (const auto& [tilemap, transform] : m_TilemapRenderScratch) {
+            if (!tilemap || !tilemap->tileSet) continue;
+
+            const glm::vec3 mapOrigin = transform ? transform->GetWorldPosition() : glm::vec3(0.0f);
+            const glm::vec3 mapScale  = transform ? transform->GetWorldScale()    : glm::vec3(1.0f);
+            const float scaleX = (std::abs(mapScale.x) > 1e-4f) ? std::abs(mapScale.x) : 1.0f;
+            const float scaleZ = (std::abs(mapScale.z) > 1e-4f) ? std::abs(mapScale.z) : 1.0f;
+
+            glm::vec2 visMinXZ{ 0.0f };
+            glm::vec2 visMaxXZ{ 0.0f };
+            ctx.activeCam->GetGroundPlaneVisibleAABB(mapOrigin.y + tileOverlayLift, visMinXZ, visMaxXZ);
+
+            const int mapW = static_cast<int>(tilemap->GetWidth());
+            const int mapH = static_cast<int>(tilemap->GetHeight());
+
+            const int minX = std::max(0, static_cast<int>(std::floor((visMinXZ.x - mapOrigin.x) / scaleX)) - 1);
+            const int maxX = std::min(mapW - 1, static_cast<int>(std::ceil((visMaxXZ.x - mapOrigin.x) / scaleX)) + 1);
+            const int minZ = std::max(0, static_cast<int>(std::floor((visMinXZ.y - mapOrigin.z) / scaleZ)) - 1);
+            const int maxZ = std::min(mapH - 1, static_cast<int>(std::ceil((visMaxXZ.y - mapOrigin.z) / scaleZ)) + 1);
+
+            if (minX > maxX || minZ > maxZ) {
+                continue;
+            }
+
+            const glm::vec2 tileSize = { mapScale.x, mapScale.z };
+
+            for (int z = minZ; z <= maxZ; ++z) {
+                for (int x = minX; x <= maxX; ++x) {
+                    const uint32_t ux = static_cast<uint32_t>(x);
+                    const uint32_t uz = static_cast<uint32_t>(z);
+                    const uint32_t tileId = tilemap->GetTile(ux, uz).id;
+                    if (tileId == 0) continue;
+
+                    const auto& subTexture = tilemap->tileSet->GetTileTexture(tileId);
+                    if (!subTexture) continue;
+
+                    const glm::vec3 worldPos = mapOrigin + glm::vec3(
+                        static_cast<float>(x) * mapScale.x,
+                        tileOverlayLift,
+                        static_cast<float>(z) * mapScale.z
+                    );
+
+                    Renderer2D::DrawGroundTile(worldPos, tileSize, subTexture, glm::vec4(1.0f), 0.0f, 0.0f, 0.02f);
+                }
+            }
+        }
         Renderer2D::EndScene();
+    }
+
+    // 1C. Ground decals (switch to Cutout shader only when decals actually exist)
+    if (hasDecals) {
+        const glm::mat4 groundFlatRotation = glm::rotate(glm::mat4(1.0f), glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
         Renderer2D::BeginScene(*ctx.activeCam, ctx.lighting, /*depthTest=*/true, /*defaultAlphaCutoff=*/0.0f,
                                Renderer2D::BatchShaderVariant::Cutout);
-    }
 
-    // Render FlatGround decal sprites just above the tilemap
-    for (const auto& [sprite, transform] : m_FlatDecalScratch) {
-        if (!sprite || !transform) continue;
+        for (const auto& [sprite, transform] : m_FlatDecalScratch) {
+            if (!sprite || !transform) continue;
 
-        glm::vec3 decalPos = transform->GetWorldPosition();
-        decalPos.y += 0.004f;
-        const float decalEmissive = sprite->GetReceiveLighting() ? sprite->GetEmissive() : -1.0f;
-        const glm::vec3 worldRot = transform->GetWorldRotation();
-        const glm::vec3 worldScale = transform->GetWorldScale();
+            glm::vec3 decalPos = transform->GetWorldPosition();
+            decalPos.y += 0.004f;
+            const float decalEmissive = sprite->GetReceiveLighting() ? sprite->GetEmissive() : -1.0f;
+            const glm::vec3 worldRot = transform->GetWorldRotation();
+            const glm::vec3 worldScale = transform->GetWorldScale();
 
-        if (std::abs(worldRot.y) < 1e-4f) {
-            const glm::vec2 decalSize = { worldScale.x, worldScale.z };
-            if (sprite->GetSubTexture()) {
-                Renderer2D::DrawGroundTile(decalPos, decalSize, sprite->GetSubTexture(), sprite->GetColor(),
-                                           sprite->GetAlphaCutoff(), decalEmissive, 0.02f);
+            if (std::abs(worldRot.y) < 1e-4f) {
+                const glm::vec2 decalSize = { worldScale.x, worldScale.z };
+                if (sprite->GetSubTexture()) {
+                    Renderer2D::DrawGroundTile(decalPos, decalSize, sprite->GetSubTexture(), sprite->GetColor(),
+                                               sprite->GetAlphaCutoff(), decalEmissive, 0.02f);
+                } else {
+                    Renderer2D::DrawGroundTile(decalPos, decalSize, sprite->GetTexture(), sprite->GetColor(),
+                                               sprite->GetAlphaCutoff(), decalEmissive, 0.02f);
+                }
             } else {
-                Renderer2D::DrawGroundTile(decalPos, decalSize, sprite->GetTexture(), sprite->GetColor(),
-                                           sprite->GetAlphaCutoff(), decalEmissive, 0.02f);
+                const glm::mat4 decalMatrix = glm::translate(glm::mat4(1.0f), decalPos) *
+                                              glm::rotate(glm::mat4(1.0f), glm::radians(worldRot.y), glm::vec3(0.0f, 1.0f, 0.0f)) *
+                                              groundFlatRotation *
+                                              glm::scale(glm::mat4(1.0f), glm::vec3(worldScale.x, worldScale.z, 1.0f));
+
+                if (sprite->GetSubTexture()) {
+                    Renderer2D::DrawQuad(decalMatrix, sprite->GetSubTexture(), sprite->GetColor(),
+                                         sprite->GetAlphaCutoff(), decalEmissive, 0.02f);
+                } else {
+                    Renderer2D::DrawQuad(decalMatrix, sprite->GetTexture(), sprite->GetColor(),
+                                         sprite->GetAlphaCutoff(), decalEmissive, 0.02f);
+                }
             }
+        }
+
+        // Render ring-buffered ground decals (blood splatters, scorched craters) with depth write OFF
+        // so fading translucent edges never punch holes in underlying decals
+        if (ctx.decalManager && ctx.decalManager->GetActiveCount() > 0u) {
+            Renderer2D::Flush();
+            Renderer::SetDepthMask(false);
+            ctx.decalManager->Render(ctx.activeCam->GetFrustum());
+            Renderer2D::EndScene();
+            Renderer::SetDepthMask(true);
         } else {
-            const glm::mat4 decalMatrix = glm::translate(glm::mat4(1.0f), decalPos) *
-                                          glm::rotate(glm::mat4(1.0f), glm::radians(worldRot.y), glm::vec3(0.0f, 1.0f, 0.0f)) *
-                                          groundFlatRotation *
-                                          glm::scale(glm::mat4(1.0f), glm::vec3(worldScale.x, worldScale.z, 1.0f));
-
-            if (sprite->GetSubTexture()) {
-                Renderer2D::DrawQuad(decalMatrix, sprite->GetSubTexture(), sprite->GetColor(),
-                                     sprite->GetAlphaCutoff(), decalEmissive, 0.02f);
-            } else {
-                Renderer2D::DrawQuad(decalMatrix, sprite->GetTexture(), sprite->GetColor(),
-                                     sprite->GetAlphaCutoff(), decalEmissive, 0.02f);
-            }
+            Renderer2D::EndScene();
         }
     }
 
-    // Render ring-buffered ground decals (blood splatters, scorched craters) with depth write OFF
-    // so fading translucent edges never punch holes in underlying decals
-    if (ctx.decalManager && ctx.decalManager->GetActiveCount() > 0u) {
-        Renderer2D::Flush();
-        Renderer::SetDepthMask(false);
-        ctx.decalManager->Render(ctx.activeCam->GetFrustum());
-        Renderer2D::EndScene();
-        Renderer::SetDepthMask(true);
-    } else {
-        Renderer2D::EndScene();
-    }
     Renderer::SetPolygonOffset(false);
 }
 
 void SceneRenderer::RenderPassCutoutStandees(SceneRenderContext& ctx) {
-    // Sort front-to-back by precalculated viewDepth for maximum Early-Z rejection on hard cutouts
-    std::sort(m_StandeeCommands.begin(), m_StandeeCommands.end(), [](const auto& a, const auto& b) noexcept {
-        const bool aFin = std::isfinite(a.viewDepth);
-        const bool bFin = std::isfinite(b.viewDepth);
-        if (aFin != bFin) return aFin;
-        return aFin ? (a.viewDepth < b.viewDepth) : false;
-    });
-
     const glm::vec3 camRightXZ = ctx.activeCam->GetRightXZ();
-    if (glad_glDisable) glDisable(GL_BLEND);
-    Renderer2D::BeginScene(*ctx.activeCam, ctx.lighting, /*depthTest=*/true, /*defaultAlphaCutoff=*/0.15f,
-                           Renderer2D::BatchShaderVariant::Cutout);
-    if (ctx.windComp) {
-        Renderer2D::SetWindData(ctx.BuildWindUniforms(camRightXZ));
+    if (!m_StandeeCommands.empty()) {
+        // Sort front-to-back by precalculated viewDepth for maximum Early-Z rejection on hard cutouts
+        std::sort(m_StandeeCommands.begin(), m_StandeeCommands.end(), [](const auto& a, const auto& b) noexcept {
+            const bool aFin = std::isfinite(a.viewDepth);
+            const bool bFin = std::isfinite(b.viewDepth);
+            if (aFin != bFin) return aFin;
+            return aFin ? (a.viewDepth < b.viewDepth) : false;
+        });
+
+        Renderer::SetBlend(false);
+        Renderer2D::BeginScene(*ctx.activeCam, ctx.lighting, /*depthTest=*/true, /*defaultAlphaCutoff=*/0.15f,
+                               Renderer2D::BatchShaderVariant::Cutout);
+        if (ctx.windComp) {
+            Renderer2D::SetWindData(ctx.BuildWindUniforms(camRightXZ));
+        }
+
+        Renderer2D::DrawStandeesParallel(m_StandeeCommands, ctx.activeCam->GetRight(), ctx.activeCam->GetUp(), camRightXZ, /*isShadowPass=*/false);
+
+        Renderer2D::EndScene();
+        Renderer::SetBlend(true);
     }
-
-    Renderer2D::DrawStandeesParallel(m_StandeeCommands, ctx.activeCam->GetRight(), ctx.activeCam->GetUp(), camRightXZ, /*isShadowPass=*/false);
-
-    Renderer2D::EndScene();
-    if (glad_glEnable) glEnable(GL_BLEND);
 
     // Canopy Occlusion / Shadow Sight Silhouette Pass:
     // Second lightweight draw state for entities flagged RenderSilhouette == true occluded by foreground geometry.
@@ -849,12 +861,14 @@ void SceneRenderer::RenderPassCutoutStandees(SceneRenderContext& ctx) {
             return aFin ? (a.viewDepth > b.viewDepth) : false;
         });
 
-        if (glad_glDepthFunc) glDepthFunc(GL_GREATER);
-        if (glad_glDepthMask) glDepthMask(GL_FALSE);
-        if (glad_glEnable) glEnable(GL_BLEND);
-        if (glad_glBlendFunc) glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        Renderer::SetDepthFunc(GL_GREATER);
+        Renderer::SetDepthMask(false);
+        Renderer::SetBlend(true);
+        Renderer::SetBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-        Renderer2D::BeginScene(*ctx.activeCam, ctx.lighting, /*depthTest=*/true, /*defaultAlphaCutoff=*/0.01f);
+        // Pass unlit mode cleanly to the silhouette pass (skips lighting uniform/texture updates)
+        Renderer2D::BeginScene(*ctx.activeCam, /*depthTest=*/true, /*defaultAlphaCutoff=*/0.01f,
+                               Renderer2D::BatchShaderVariant::Cutout);
         if (ctx.windComp) {
             Renderer2D::SetWindData(ctx.BuildWindUniforms(camRightXZ));
         }
@@ -864,12 +878,23 @@ void SceneRenderer::RenderPassCutoutStandees(SceneRenderContext& ctx) {
 
         Renderer2D::EndScene();
 
-        if (glad_glDepthFunc) glDepthFunc(GL_LEQUAL);
-        if (glad_glDepthMask) glDepthMask(GL_TRUE);
+        Renderer::SetDepthFunc(GL_LEQUAL);
+        Renderer::SetDepthMask(true);
     }
 }
 
 void SceneRenderer::RenderPassParticles(SceneRenderContext& ctx) {
+    bool hasActiveParticles = false;
+    for (const ParticleSystem* ps : m_ParticleScratch) {
+        if (ps && ps->GetActiveParticleCount() > 0u) {
+            hasActiveParticles = true;
+            break;
+        }
+    }
+    if (!hasActiveParticles) {
+        return;
+    }
+
     Renderer::SetDepthMask(false);
     Renderer2D::BeginScene(*ctx.activeCam, ctx.lighting, /*depthTest=*/true, /*defaultAlphaCutoff=*/0.0f,
                            Renderer2D::BatchShaderVariant::Particle);
@@ -1317,6 +1342,8 @@ void SceneRenderer::Render(Scene& scene, const PerspectiveCamera* overrideCamera
     }
 
     Renderer::UploadPointLights(&ctx.lighting);
+    const SceneWindData mainWind = ctx.windComp ? ctx.BuildWindUniforms(ctx.activeCam->GetRightXZ()) : SceneWindData{};
+    Renderer::UploadSceneUBO(&ctx.lighting, ctx.windComp ? &mainWind : nullptr);
     RenderPassGroundPlane(ctx);
     RenderPassCutoutStandees(ctx);
     RenderPassParticles(ctx);

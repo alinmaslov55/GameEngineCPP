@@ -78,12 +78,11 @@ TEST(ShaderCompilationTest, TerrainSplatmapCompilesAndLinksCleanlyWithValidUnifo
     EXPECT_NE(shader.GetUniformLocation("u_EdgeDarkening"), -1);
     EXPECT_NE(shader.GetUniformLocation("u_CameraPos"), -1);
     EXPECT_NE(shader.GetUniformLocation("u_LightingEnabled"), -1);
-    EXPECT_NE(shader.GetUniformLocation("u_SunDirection"), -1);
-    EXPECT_NE(shader.GetUniformLocation("u_ShadowsEnabled"), -1);
-    EXPECT_NE(shader.GetUniformLocation("u_TorchShadowsEnabled"), -1);
     EXPECT_NE(shader.GetUniformLocation("u_BrushEnabled"), -1);
     EXPECT_NE(shader.GetUniformLocation("u_LayerGlossiness"), -1);
     EXPECT_NE(shader.GetUniformLocation("u_ChunkLightMask"), -1);
+    EXPECT_TRUE(shader.HasUniformBlock("SceneBlock"));
+    EXPECT_TRUE(shader.HasUniformBlock("PointLightBlock"));
 }
 
 TEST(ShaderCompilationTest, Batch2DCompilesAndLinksCleanly) {
@@ -99,17 +98,19 @@ TEST(ShaderCompilationTest, Batch2DCompilesAndLinksCleanly) {
     ASSERT_NE(shader.GetRendererID(), 0u) << "Batch2D.glsl failed to compile or link!";
     EXPECT_NE(shader.GetUniformLocation("u_ViewProjection"), -1);
     EXPECT_NE(shader.GetUniformLocation("u_Textures"), -1);
+    EXPECT_TRUE(shader.HasUniformBlock("SceneBlock"));
+    EXPECT_TRUE(shader.HasUniformBlock("PointLightBlock"));
 }
 
 TEST(ShaderCompilationTest, SplitBatch2DShadersCompileAndLinkCleanly) {
     struct VariantExpectation {
         const char* path;
-        bool expectLightSpace;
+        bool expectSceneBlock;
         bool expectTextures;
     };
     const VariantExpectation variants[] = {
-        { "Sandbox/assets/shaders/Batch2D_Shadow.glsl",       false, true },
-        { "Sandbox/assets/shaders/Batch2D_Particle.glsl",     false, true },
+        { "Sandbox/assets/shaders/Batch2D_Shadow.glsl",       true,  true },
+        { "Sandbox/assets/shaders/Batch2D_Particle.glsl",     true,  true },
         { "Sandbox/assets/shaders/Batch2D_UI.glsl",           false, true },
         { "Sandbox/assets/shaders/Batch2D_OpaqueGround.glsl", true,  true },
         { "Sandbox/assets/shaders/Batch2D_Cutout.glsl",       true,  true },
@@ -131,8 +132,10 @@ TEST(ShaderCompilationTest, SplitBatch2DShadersCompileAndLinkCleanly) {
         if (v.expectTextures) {
             EXPECT_NE(shader.GetUniformLocation("u_Textures"), -1) << v.path;
         }
-        if (v.expectLightSpace) {
-            EXPECT_NE(shader.GetUniformLocation("u_LightSpaceMatrix"), -1) << v.path;
+        if (v.expectSceneBlock) {
+            EXPECT_TRUE(shader.HasUniformBlock("SceneBlock")) << v.path;
+        } else {
+            EXPECT_FALSE(shader.HasUniformBlock("SceneBlock")) << v.path;
         }
     }
 }

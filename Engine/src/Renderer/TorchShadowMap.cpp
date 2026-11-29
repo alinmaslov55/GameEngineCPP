@@ -1,11 +1,13 @@
 #include "Engine/Renderer/TorchShadowMap.h"
 #include "Engine/Renderer/RHI/GLUtils.h"
+#include "Engine/Renderer/RHI/Renderer.h"
 #include "Engine/Utils/Logger.h"
 
 #include <glad/glad.h>
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <memory>
 
@@ -24,18 +26,20 @@ struct TorchShadowMapStorage {
     uint32_t AtlasWidth = TorchShadowMap::QuadrantCount * TorchShadowMap::DefaultQuadrantResolution;
     uint32_t AtlasHeight = TorchShadowMap::DefaultQuadrantResolution;
 
-    GLint SavedFBO = 0;
-    GLint SavedViewport[4] = { 0, 0, 1280, 720 };
-    GLint SavedScissorBox[4] = { 0, 0, 1280, 720 };
-    GLboolean SavedScissorEnabled = GL_FALSE;
+    uint32_t SavedFBO = 0;
+    std::array<int32_t, 4> SavedViewport{ 0, 0, 1280, 720 };
+    std::array<int32_t, 4> SavedScissorBox{ 0, 0, 1280, 720 };
+    bool SavedScissorEnabled = false;
 
     ~TorchShadowMapStorage() {
         if (HasGLFramebufferSupport()) {
             if (FramebufferID != 0) {
+                Renderer::InvalidateCachedFramebuffer(FramebufferID);
                 glDeleteFramebuffers(1, &FramebufferID);
                 FramebufferID = 0;
             }
             if (DepthTextureID != 0) {
+                Renderer::InvalidateCachedTexture(DepthTextureID);
                 glDeleteTextures(1, &DepthTextureID);
                 DepthTextureID = 0;
             }
@@ -67,7 +71,7 @@ void TorchShadowMap::Init(uint32_t quadrantResolution) {
     glGenFramebuffers(1, &s_TorchShadowData->FramebufferID);
     glGenTextures(1, &s_TorchShadowData->DepthTextureID);
 
-    glBindTexture(GL_TEXTURE_2D, s_TorchShadowData->DepthTextureID);
+    Renderer::BindTexture2D(s_TorchShadowData->DepthTextureID);
     glTexImage2D(GL_TEXTURE_2D,
                  0,
                  GL_DEPTH_COMPONENT24,
@@ -85,18 +89,17 @@ void TorchShadowMap::Init(uint32_t quadrantResolution) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
-    GLint prevFBO = 0;
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFBO);
+    const uint32_t prevFBO = Renderer::GetBoundFramebuffer();
 
-    glBindFramebuffer(GL_FRAMEBUFFER, s_TorchShadowData->FramebufferID);
+    Renderer::BindFramebuffer(s_TorchShadowData->FramebufferID);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, s_TorchShadowData->DepthTextureID, 0);
     glDrawBuffer(GL_NONE);
     glReadBuffer(GL_NONE);
 
     CheckFramebufferComplete("TorchShadowMap");
 
-    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prevFBO));
-    glBindTexture(GL_TEXTURE_2D, 0);
+    Renderer::BindFramebuffer(prevFBO);
+    Renderer::BindTexture2D(0);
 }
 
 void TorchShadowMap::Shutdown() {
@@ -118,24 +121,24 @@ void TorchShadowMap::BeginCapture() {
         return;
     }
 
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &s_TorchShadowData->SavedFBO);
-    glGetIntegerv(GL_VIEWPORT, s_TorchShadowData->SavedViewport);
-    s_TorchShadowData->SavedScissorEnabled = glIsEnabled(GL_SCISSOR_TEST);
-    glGetIntegerv(GL_SCISSOR_BOX, s_TorchShadowData->SavedScissorBox);
+    s_TorchShadowData->SavedFBO = Renderer::GetBoundFramebuffer();
+    s_TorchShadowData->SavedViewport = Renderer::GetViewport();
+    s_TorchShadowData->SavedScissorEnabled = Renderer::GetScissorTest();
+    s_TorchShadowData->SavedScissorBox = Renderer::GetScissorBox();
 
-    // Ensure the torch shadow depth atlas is unbound from shader sampler units (6 & 14) before FBO write
-    glActiveTexture(GL_TEXTURE6);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glActiveTexture(GL_TEXTURE14);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glActiveTexture(GL_TEXTURE0);
+    // Ensure the torch shadow depth atlas is unbound from shader sampler units (slots 6 & 14) before FBO write
+    Renderer::BindTexture2D(6, 0);
+    Renderer::BindTexture2D(14, 0);
+    Renderer::SetActiveTexture(0);
 
-    glDisable(GL_SCISSOR_TEST);
-    glBindFramebuffer(GL_FRAMEBUFFER, s_TorchShadowData->FramebufferID);
-    glViewport(0, 0, static_cast<GLsizei>(s_TorchShadowData->AtlasWidth), static_cast<GLsizei>(s_TorchShadowData->AtlasHeight));
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_TRUE);
-    glClear(GL_DEPTH_BUFFER_BIT);
+    Renderer::SetScissorTest(false);
+    Renderer::BindFramebuffer(s_TorchShadowData->FramebufferID);
+    Renderer::SetViewport(0, 0, s_TorchShadowData->AtlasWidth, s_TorchShadowData->AtlasHeight);
+    Renderer::SetDepthTest(true);
+    Renderer::SetDepthMask(true);
+    if (glad_glClear != nullptr) {
+        glClear(GL_DEPTH_BUFFER_BIT);
+    }
 }
 
 void TorchShadowMap::BeginQuadrant(TorchShadowQuadrant quadrant) {
@@ -145,12 +148,11 @@ void TorchShadowMap::BeginQuadrant(TorchShadowQuadrant quadrant) {
 
     const uint32_t qIdx = std::min(static_cast<uint32_t>(quadrant), QuadrantCount - 1u);
     const uint32_t qSize = s_TorchShadowData->QuadrantResolution;
-    const GLint xOffset = static_cast<GLint>(qIdx * qSize);
-    const GLsizei size = static_cast<GLsizei>(qSize);
+    const int32_t xOffset = static_cast<int32_t>(qIdx * qSize);
 
-    glViewport(xOffset, 0, size, size);
-    glEnable(GL_SCISSOR_TEST);
-    glScissor(xOffset, 0, size, size);
+    Renderer::SetViewport(xOffset, 0, qSize, qSize);
+    Renderer::SetScissorTest(true);
+    Renderer::SetScissorBox(xOffset, 0, qSize, qSize);
 }
 
 void TorchShadowMap::EndCapture() {
@@ -158,21 +160,17 @@ void TorchShadowMap::EndCapture() {
         return;
     }
 
-    if (s_TorchShadowData->SavedScissorEnabled) {
-        glEnable(GL_SCISSOR_TEST);
-    } else {
-        glDisable(GL_SCISSOR_TEST);
-    }
-    glScissor(s_TorchShadowData->SavedScissorBox[0],
-              s_TorchShadowData->SavedScissorBox[1],
-              s_TorchShadowData->SavedScissorBox[2],
-              s_TorchShadowData->SavedScissorBox[3]);
+    Renderer::SetScissorTest(s_TorchShadowData->SavedScissorEnabled);
+    Renderer::SetScissorBox(s_TorchShadowData->SavedScissorBox[0],
+                            s_TorchShadowData->SavedScissorBox[1],
+                            static_cast<uint32_t>(std::max(0, s_TorchShadowData->SavedScissorBox[2])),
+                            static_cast<uint32_t>(std::max(0, s_TorchShadowData->SavedScissorBox[3])));
 
-    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(s_TorchShadowData->SavedFBO));
-    glViewport(s_TorchShadowData->SavedViewport[0],
-               s_TorchShadowData->SavedViewport[1],
-               s_TorchShadowData->SavedViewport[2],
-               s_TorchShadowData->SavedViewport[3]);
+    Renderer::BindFramebuffer(s_TorchShadowData->SavedFBO);
+    Renderer::SetViewport(s_TorchShadowData->SavedViewport[0],
+                          s_TorchShadowData->SavedViewport[1],
+                          static_cast<uint32_t>(std::max(0, s_TorchShadowData->SavedViewport[2])),
+                          static_cast<uint32_t>(std::max(0, s_TorchShadowData->SavedViewport[3])));
 }
 
 uint32_t TorchShadowMap::GetDepthTextureID() {

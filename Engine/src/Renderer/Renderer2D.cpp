@@ -75,20 +75,31 @@ struct Renderer2DStorage {
     uint32_t BoundTorchShadowTextureID = 0;
     std::vector<float> PreassignedTexIndices;
 
+    std::array<int, static_cast<size_t>(Renderer2D::BatchShaderVariant::Count)> CachedLightingEnabled{
+        -1, -1, -1, -1, -1
+    };
+    std::array<bool, static_cast<size_t>(Renderer2D::BatchShaderVariant::Count)> HasCachedSwayAxis{};
+    std::array<glm::vec3, static_cast<size_t>(Renderer2D::BatchShaderVariant::Count)> CachedSwayAxis{};
+    SceneWindData CurrentWind{};
+    bool HasCurrentWind = false;
+
     glm::mat4 CurrentViewProjection{ 1.0f };
 
     Renderer2D::Statistics Stats;
 
     ~Renderer2DStorage() {
         if (WhiteTexture != 0 && glad_glDeleteTextures != nullptr) {
+            Renderer::InvalidateCachedTexture(WhiteTexture);
             glDeleteTextures(1, &WhiteTexture);
             WhiteTexture = 0;
         }
         if (FallbackShadowTexture != 0 && glad_glDeleteTextures != nullptr) {
+            Renderer::InvalidateCachedTexture(FallbackShadowTexture);
             glDeleteTextures(1, &FallbackShadowTexture);
             FallbackShadowTexture = 0;
         }
         if (DissolveNoiseTexture != 0 && glad_glDeleteTextures != nullptr) {
+            Renderer::InvalidateCachedTexture(DissolveNoiseTexture);
             glDeleteTextures(1, &DissolveNoiseTexture);
             DissolveNoiseTexture = 0;
         }
@@ -147,7 +158,7 @@ void Renderer2D::Init() {
     // Create 1x1 white texture for solid color rendering in slot 0 & fallback shadow slot 13/14
     if (glad_glGenTextures != nullptr) {
         glGenTextures(1, &s_Data->WhiteTexture);
-        glBindTexture(GL_TEXTURE_2D, s_Data->WhiteTexture);
+        Renderer::BindTexture2D(s_Data->WhiteTexture);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -157,7 +168,7 @@ void Renderer2D::Init() {
 
         // 1x1 depth-compare texture (depth = 1.0) so sampler2DShadow always has valid compare state
         glGenTextures(1, &s_Data->FallbackShadowTexture);
-        glBindTexture(GL_TEXTURE_2D, s_Data->FallbackShadowTexture);
+        Renderer::BindTexture2D(s_Data->FallbackShadowTexture);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
@@ -166,11 +177,11 @@ void Renderer2D::Init() {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         const float fallbackDepth = 1.0f;
         glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, 1, 1, 0, GL_DEPTH_COMPONENT, GL_FLOAT, &fallbackDepth);
-        glBindTexture(GL_TEXTURE_2D, 0);
+        Renderer::BindTexture2D(0);
 
         // Create 256x256 seamless procedural R8 noise texture for ash dissolve in slot 15
         glGenTextures(1, &s_Data->DissolveNoiseTexture);
-        glBindTexture(GL_TEXTURE_2D, s_Data->DissolveNoiseTexture);
+        Renderer::BindTexture2D(s_Data->DissolveNoiseTexture);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
@@ -213,7 +224,7 @@ void Renderer2D::Init() {
             }
         }
         glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 256, 256, 0, GL_RED, GL_UNSIGNED_BYTE, noiseData.data());
-        glBindTexture(GL_TEXTURE_2D, 0);
+        Renderer::BindTexture2D(0);
     }
 
     int32_t samplers[Renderer2DStorage::MaxTextureSlots];
@@ -222,7 +233,7 @@ void Renderer2D::Init() {
     }
 
     auto loadVariant = [&](Renderer2D::BatchShaderVariant variant, const char* relPath,
-                           bool hasShadows, bool hasPointLights, bool hasDissolve) {
+                           bool hasShadows, bool hasPointLights, bool hasDissolve, bool hasSceneUBO) {
         const std::string shaderPath = ResourceManager::ResolvePath(relPath);
         auto shader = std::make_shared<Shader>(shaderPath);
         shader->Bind();
@@ -237,14 +248,17 @@ void Renderer2D::Init() {
         if (hasPointLights) {
             shader->BindUniformBlock("PointLightBlock", SceneLightingData::PointLightUBOBinding);
         }
+        if (hasSceneUBO) {
+            shader->BindUniformBlock("SceneBlock", SceneLightingData::SceneUBOBinding);
+        }
         s_Data->Shaders[static_cast<size_t>(variant)] = std::move(shader);
     };
 
-    loadVariant(Renderer2D::BatchShaderVariant::Cutout,       "assets/shaders/Batch2D_Cutout.glsl",       true,  true,  true);
-    loadVariant(Renderer2D::BatchShaderVariant::Shadow,       "assets/shaders/Batch2D_Shadow.glsl",       false, false, true);
-    loadVariant(Renderer2D::BatchShaderVariant::Particle,     "assets/shaders/Batch2D_Particle.glsl",     false, true,  false);
-    loadVariant(Renderer2D::BatchShaderVariant::UI,           "assets/shaders/Batch2D_UI.glsl",           false, false, false);
-    loadVariant(Renderer2D::BatchShaderVariant::OpaqueGround, "assets/shaders/Batch2D_OpaqueGround.glsl", true,  true,  false);
+    loadVariant(Renderer2D::BatchShaderVariant::Cutout,       "assets/shaders/Batch2D_Cutout.glsl",       true,  true,  true,  true);
+    loadVariant(Renderer2D::BatchShaderVariant::Shadow,       "assets/shaders/Batch2D_Shadow.glsl",       false, false, true,  true);
+    loadVariant(Renderer2D::BatchShaderVariant::Particle,     "assets/shaders/Batch2D_Particle.glsl",     false, true,  false, true);
+    loadVariant(Renderer2D::BatchShaderVariant::UI,           "assets/shaders/Batch2D_UI.glsl",           false, false, false, false);
+    loadVariant(Renderer2D::BatchShaderVariant::OpaqueGround, "assets/shaders/Batch2D_OpaqueGround.glsl", true,  true,  false, true);
 
     s_Data->ActiveVariant = Renderer2D::BatchShaderVariant::Cutout;
     s_Data->TextureShader = s_Data->Shaders[static_cast<size_t>(Renderer2D::BatchShaderVariant::Cutout)];
@@ -313,70 +327,49 @@ void Renderer2D::ApplyLightingUniforms(const SceneLightingData* lighting) {
     auto& shader = *s_Data->TextureShader;
     shader.Bind();
 
+    const size_t variantIdx = static_cast<size_t>(s_Data->ActiveVariant);
     const bool supportsLighting = (s_Data->ActiveVariant == Renderer2D::BatchShaderVariant::Cutout ||
                                    s_Data->ActiveVariant == Renderer2D::BatchShaderVariant::OpaqueGround ||
                                    s_Data->ActiveVariant == Renderer2D::BatchShaderVariant::Particle);
     const bool supportsShadows = (s_Data->ActiveVariant == Renderer2D::BatchShaderVariant::Cutout ||
                                   s_Data->ActiveVariant == Renderer2D::BatchShaderVariant::OpaqueGround);
+    const bool supportsDissolve = (s_Data->ActiveVariant == Renderer2D::BatchShaderVariant::Cutout ||
+                                   s_Data->ActiveVariant == Renderer2D::BatchShaderVariant::Shadow);
+    const bool hasLighting = (lighting && lighting->LightingActive);
 
-    if (lighting && lighting->LightingActive && supportsLighting) {
-        s_Data->BoundShadowTextureID = (lighting->ShadowsEnabled && lighting->ShadowMapTextureID != 0)
+    if (supportsLighting) {
+        const int litFlag = hasLighting ? 1 : 0;
+        if (s_Data->CachedLightingEnabled[variantIdx] != litFlag) {
+            shader.SetInt("u_LightingEnabled", litFlag);
+            s_Data->CachedLightingEnabled[variantIdx] = litFlag;
+        }
+        if (hasLighting) {
+            // Memcmp-deduplicated: no-op when SceneRenderer already uploaded SceneUBO for this frame
+            Renderer::UploadSceneUBO(lighting, s_Data->HasCurrentWind ? &s_Data->CurrentWind : nullptr);
+        }
+    }
+
+    // Bind global shadow/noise textures once per pass via Renderer's state cache
+    if (supportsShadows) {
+        s_Data->BoundShadowTextureID = (hasLighting && lighting->ShadowsEnabled && lighting->ShadowMapTextureID != 0)
             ? lighting->ShadowMapTextureID
             : s_Data->FallbackShadowTexture;
-        s_Data->BoundTorchShadowTextureID = (lighting->TorchShadowsEnabled && lighting->TorchShadowMapTextureID != 0)
+        s_Data->BoundTorchShadowTextureID = (hasLighting && lighting->TorchShadowsEnabled && lighting->TorchShadowMapTextureID != 0)
             ? lighting->TorchShadowMapTextureID
             : s_Data->FallbackShadowTexture;
 
-        shader.SetInt("u_LightingEnabled", 1);
-        shader.SetFloat3("u_SunDirection", lighting->SunDirection);
-        shader.SetFloat3("u_SunColor", lighting->SunColor);
-        shader.SetFloat("u_SunIntensity", lighting->SunIntensity);
-        shader.SetFloat3("u_AmbientColor", lighting->AmbientColor);
-        shader.SetFloat("u_AmbientIntensity", lighting->AmbientIntensity);
-
-        if (supportsShadows) {
-            shader.SetInt("u_ShadowsEnabled", (lighting->ShadowsEnabled && lighting->ShadowMapTextureID != 0) ? 1 : 0);
-            shader.SetMat4("u_LightSpaceMatrix", lighting->LightSpaceMatrix);
-            shader.SetFloat("u_ShadowTexelSize", lighting->ShadowMapTexelSize);
-            shader.SetFloat("u_ShadowSoftness", lighting->ShadowSoftness);
-            shader.SetFloat("u_ShadowBias", lighting->ShadowBias);
-
-            const bool torchActive = (lighting->TorchShadowsEnabled && lighting->TorchShadowMapTextureID != 0);
-            shader.SetInt("u_TorchShadowsEnabled", torchActive ? 1 : 0);
-            if (torchActive) {
-                shader.SetFloat4("u_TorchShadowPosRadius", lighting->TorchShadowPosRadius);
-                shader.SetFloat2("u_TorchShadowTexelSize", lighting->TorchShadowTexelSize);
-                shader.SetFloat("u_TorchShadowSoftness", lighting->TorchShadowSoftness);
-                shader.SetFloat("u_TorchShadowBias", lighting->TorchShadowBias);
-                static constexpr const char* kTorchMatNames[4] = {
-                    "u_TorchLightMatrices[0]", "u_TorchLightMatrices[1]",
-                    "u_TorchLightMatrices[2]", "u_TorchLightMatrices[3]"
-                };
-                for (int q = 0; q < 4; ++q) {
-                    shader.SetMat4(kTorchMatNames[q], lighting->TorchLightMatrices[static_cast<size_t>(q)]);
-                }
-            }
-        }
+        Renderer::BindTexture2D(Renderer2DStorage::ShadowMapTextureSlot, s_Data->BoundShadowTextureID);
+        Renderer::BindTexture2D(Renderer2DStorage::TorchShadowMapTextureSlot, s_Data->BoundTorchShadowTextureID);
     } else {
-        // Bind WhiteTexture to slots 13 & 14 immediately so ShadowMap / TorchShadowMap are never still bound during FBO writes
         s_Data->BoundShadowTextureID = s_Data->FallbackShadowTexture;
         s_Data->BoundTorchShadowTextureID = s_Data->FallbackShadowTexture;
-        if (glad_glActiveTexture != nullptr && glad_glBindTexture != nullptr) {
-            glActiveTexture(GL_TEXTURE0 + Renderer2DStorage::ShadowMapTextureSlot);
-            glBindTexture(GL_TEXTURE_2D, s_Data->FallbackShadowTexture);
-            glActiveTexture(GL_TEXTURE0 + Renderer2DStorage::TorchShadowMapTextureSlot);
-            glBindTexture(GL_TEXTURE_2D, s_Data->FallbackShadowTexture);
-            glActiveTexture(GL_TEXTURE0);
-        }
-
-        if (supportsLighting) {
-            shader.SetInt("u_LightingEnabled", 0);
-        }
-        if (supportsShadows) {
-            shader.SetInt("u_ShadowsEnabled", 0);
-            shader.SetInt("u_TorchShadowsEnabled", 0);
-        }
     }
+
+    if (supportsDissolve) {
+        Renderer::BindTexture2D(Renderer2DStorage::DissolveNoiseTextureSlot, s_Data->DissolveNoiseTexture);
+    }
+
+    Renderer::SetActiveTexture(0);
 }
 
 void Renderer2D::ApplyWindUniforms(const SceneWindData* wind) {
@@ -387,17 +380,20 @@ void Renderer2D::ApplyWindUniforms(const SceneWindData* wind) {
     auto& shader = *s_Data->TextureShader;
     shader.Bind();
 
+    const size_t variantIdx = static_cast<size_t>(s_Data->ActiveVariant);
+    const glm::vec3 axis = wind ? wind->SwayRightAxis : glm::vec3{ 1.0f, 0.0f, 0.0f };
+    if (!s_Data->HasCachedSwayAxis[variantIdx] || s_Data->CachedSwayAxis[variantIdx] != axis) {
+        shader.SetFloat3("u_SwayRightAxis", axis);
+        s_Data->CachedSwayAxis[variantIdx] = axis;
+        s_Data->HasCachedSwayAxis[variantIdx] = true;
+    }
+
     if (wind) {
-        shader.SetInt("u_WindActive", wind->WindActive ? 1 : 0);
-        shader.SetFloat("u_WindTime", wind->TimeSeconds);
-        shader.SetFloat("u_WindStrength", wind->Strength);
-        shader.SetFloat("u_WindSpeed", wind->Speed);
-        shader.SetFloat("u_WindGustiness", std::clamp(wind->Gustiness, 0.0f, 1.0f));
-        shader.SetFloat("u_WindGustFreq", wind->GustFrequency);
-        shader.SetFloat3("u_SwayRightAxis", wind->SwayRightAxis);
+        s_Data->CurrentWind = *wind;
+        s_Data->HasCurrentWind = true;
+        Renderer::UploadSceneUBO(nullptr, wind);
     } else {
-        shader.SetInt("u_WindActive", 0);
-        shader.SetFloat3("u_SwayRightAxis", { 1.0f, 0.0f, 0.0f });
+        s_Data->HasCurrentWind = false;
     }
 }
 
@@ -533,20 +529,10 @@ void Renderer2D::FlushQuads() {
     const uint32_t byteOffset = s_Data->CurrentVertexOffset * static_cast<uint32_t>(sizeof(QuadVertex));
     s_Data->QuadVertexBuffer->SetSubData(s_Data->QuadVertexBufferBase.get(), dataSize, byteOffset);
 
-    if (glad_glActiveTexture != nullptr && glad_glBindTexture != nullptr) {
-        for (uint32_t i = 0; i < s_Data->TextureSlotIndex; i++) {
-            glActiveTexture(GL_TEXTURE0 + i);
-            glBindTexture(GL_TEXTURE_2D, s_Data->TextureSlots[i]);
-        }
-
-        glActiveTexture(GL_TEXTURE0 + Renderer2DStorage::ShadowMapTextureSlot);
-        glBindTexture(GL_TEXTURE_2D, s_Data->BoundShadowTextureID);
-        glActiveTexture(GL_TEXTURE0 + Renderer2DStorage::TorchShadowMapTextureSlot);
-        glBindTexture(GL_TEXTURE_2D, s_Data->BoundTorchShadowTextureID);
-        glActiveTexture(GL_TEXTURE0 + Renderer2DStorage::DissolveNoiseTextureSlot);
-        glBindTexture(GL_TEXTURE_2D, s_Data->DissolveNoiseTexture);
-        glActiveTexture(GL_TEXTURE0);
+    for (uint32_t i = 0; i < s_Data->TextureSlotIndex; i++) {
+        Renderer::BindTexture2D(i, s_Data->TextureSlots[i]);
     }
+    Renderer::SetActiveTexture(0);
 
     s_Data->TextureShader->Bind();
     s_Data->QuadVertexArray->Bind();
@@ -578,20 +564,12 @@ void Renderer2D::FlushLines() {
     }
 
     const uint32_t dataSize = lineVertexCount * static_cast<uint32_t>(sizeof(LineVertex));
+    s_Data->LineVertexBuffer->Orphan();
     s_Data->LineVertexBuffer->SetSubData(s_Data->LineVertexBufferBase.get(), dataSize, 0);
 
     s_Data->LineShader->Bind();
     s_Data->LineShader->SetMat4("u_ViewProjection", s_Data->CurrentViewProjection);
-
-    if (glad_glLineWidth != nullptr) {
-        float lineWidth = s_Data->LineWidth;
-        if (glad_glGetFloatv != nullptr) {
-            GLfloat range[2] = { 1.0f, 1.0f };
-            glGetFloatv(GL_ALIASED_LINE_WIDTH_RANGE, range);
-            lineWidth = std::clamp(lineWidth, range[0], range[1]);
-        }
-        glLineWidth(lineWidth);
-    }
+    Renderer::SetLineWidth(s_Data->LineWidth);
 
     if (s_Data->LineVertexArray) {
         s_Data->LineVertexArray->Bind();

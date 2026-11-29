@@ -51,6 +51,10 @@ void UniformBuffer::SetData(const void* data, uint32_t size, uint32_t offset) co
         return;
     }
     glBindBufferBase(GL_UNIFORM_BUFFER, m_BindingPoint, m_RendererID);
+    if (offset == 0 && glad_glBufferData != nullptr) {
+        // Orphan entire buffer before sub-upload so dynamic updates never stall the GPU pipeline
+        glBufferData(GL_UNIFORM_BUFFER, m_Size, nullptr, GL_DYNAMIC_DRAW);
+    }
     glBufferSubData(GL_UNIFORM_BUFFER, offset, size, data);
 }
 

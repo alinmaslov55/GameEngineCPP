@@ -1,6 +1,7 @@
 #ifndef RENDERER_GLUTILS_H
 #define RENDERER_GLUTILS_H
 
+#include "Engine/Renderer/RHI/Renderer.h"
 #include "Engine/Utils/Logger.h"
 
 #include <glad/glad.h>
@@ -8,23 +9,21 @@
 
 namespace Engine {
 
-/// @brief RAII guard that temporarily sets GL_UNPACK_ALIGNMENT and restores the prior value on exit.
+/// @brief RAII guard that temporarily sets GL_UNPACK_ALIGNMENT using the CPU-side Renderer state cache.
 class ScopedUnpackAlignment {
 public:
     explicit ScopedUnpackAlignment(GLint alignment = 1) noexcept
-        : m_TargetAlignment(alignment) {
-        if (glad_glGetIntegerv != nullptr && glad_glPixelStorei != nullptr) {
-            glGetIntegerv(GL_UNPACK_ALIGNMENT, &m_PreviousAlignment);
-            if (m_PreviousAlignment != m_TargetAlignment) {
-                glPixelStorei(GL_UNPACK_ALIGNMENT, m_TargetAlignment);
-                m_Modified = true;
-            }
+        : m_PreviousAlignment(Renderer::GetUnpackAlignment()),
+          m_TargetAlignment(alignment) {
+        if (m_PreviousAlignment != m_TargetAlignment) {
+            Renderer::SetUnpackAlignment(m_TargetAlignment);
+            m_Modified = true;
         }
     }
 
     ~ScopedUnpackAlignment() noexcept {
-        if (m_Modified && glad_glPixelStorei != nullptr) {
-            glPixelStorei(GL_UNPACK_ALIGNMENT, m_PreviousAlignment);
+        if (m_Modified) {
+            Renderer::SetUnpackAlignment(m_PreviousAlignment);
         }
     }
 
