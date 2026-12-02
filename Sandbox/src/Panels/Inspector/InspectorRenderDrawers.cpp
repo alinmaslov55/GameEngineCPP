@@ -593,9 +593,7 @@ void InspectorPanel::DrawAnimator(Engine::Animator& animator, [[maybe_unused]] E
 
     // 3. Transport & Live Scrub Bar
     if (currentClip) {
-        const uint32_t frameCount = static_cast<uint32_t>(!currentClip->Frames.empty()
-            ? currentClip->Frames.size()
-            : currentClip->frames.size());
+        const uint32_t frameCount = static_cast<uint32_t>(currentClip->GetFrameCount());
         const float totalDuration = currentClip->GetTotalDuration();
 
         ImGui::Text("Frames: %u | Total Duration: %.3f s", frameCount, totalDuration);

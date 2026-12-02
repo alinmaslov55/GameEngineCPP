@@ -4,6 +4,7 @@
 #include "Engine/Scene/Component.h"
 #include "Engine/Animation/AnimationClip.h"
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <vector>
 #include <utility>
@@ -22,16 +23,24 @@ class Animator final : public Component {
 public:
     using AnimEventCallback = std::function<void(std::string_view eventID, const AnimationEvent& ev)>;
 
+    struct TransparentStringHash {
+        using is_transparent = void;
+        [[nodiscard]] size_t operator()(std::string_view sv) const noexcept {
+            return std::hash<std::string_view>{}(sv);
+        }
+    };
+    using ClipMap = std::unordered_map<std::string, std::shared_ptr<AnimationClip>, TransparentStringHash, std::equal_to<>>;
+
     Animator() = default;
     ~Animator() override = default;
 
     void AddClip(const std::shared_ptr<AnimationClip>& clip);
-    [[nodiscard]] const std::unordered_map<std::string, std::shared_ptr<AnimationClip>>& GetClips() const noexcept { return m_Clips; }
+    [[nodiscard]] const ClipMap& GetClips() const noexcept { return m_Clips; }
     [[nodiscard]] std::shared_ptr<AnimationClip> GetClip(std::string_view name) const;
     [[nodiscard]] std::shared_ptr<AnimationClip> GetCurrentClip() const noexcept { return m_CurrentClip; }
 
     // Direct playback (backward compatible)
-    void Play(const std::string& clipName);
+    void Play(std::string_view clipName);
     void Stop() noexcept;
 
     // Live editor preview & scrubbing
@@ -70,7 +79,7 @@ public:
     uint32_t AddEventListener(AnimEventCallback callback);
     bool RemoveEventListener(uint32_t handle);
     void ClearEventListeners() noexcept;
-    [[nodiscard]] size_t GetEventListenerCount() const noexcept { return m_EventListeners.size(); }
+    [[nodiscard]] size_t GetEventListenerCount() const noexcept;
 
     // Returns local socket offset mirrored horizontally if the standee is flipped
     [[nodiscard]] glm::vec2 GetEventSocketOffset(const AnimationEvent& ev) const noexcept {
@@ -92,19 +101,45 @@ public:
         bool* outFlipX = nullptr);
 
 private:
+    struct DirectionalClipSlot {
+        std::shared_ptr<AnimationClip> Clip = nullptr;
+        uint8_t Priority = 255;
+    };
+    using DirectionalSlots = std::array<DirectionalClipSlot, 5>;
+    using DirectionalTable = std::unordered_map<std::string, DirectionalSlots, TransparentStringHash, std::equal_to<>>;
+
+    struct EventListenerEntry {
+        uint32_t Handle = 0;
+        AnimEventCallback Callback;
+        bool PendingRemoval = false;
+    };
+
     void ResetState() noexcept;
+    [[nodiscard]] SpriteRenderer* ResolveSpriteRenderer() const noexcept;
     void UpdateSpriteRenderer();
-    std::string ResolveClipName(std::string_view stateName, FacingDirection dir) const;
+    [[nodiscard]] std::shared_ptr<AnimationClip> ResolveClip(std::string_view stateName, FacingDirection dir) const noexcept;
+    void ApplyResolvedState(std::string_view stateName,
+                            const glm::vec2& facingXZ,
+                            FacingDirection newDir,
+                            bool flipX,
+                            const std::shared_ptr<AnimationClip>& resolvedClip,
+                            bool forceRestart);
     void GetCameraBasis(glm::vec3& outRightXZ, glm::vec3& outForwardXZ) const;
     void TriggerFrameEvents(uint32_t frameIndex);
     void DispatchEvent(const AnimationEvent& ev);
+    void CompactRemovedEventListeners() noexcept;
 
 private:
     uint64_t m_PlayGeneration = 0;
-    std::unordered_map<std::string, std::shared_ptr<AnimationClip>> m_Clips;
+    ClipMap m_Clips;
+    DirectionalTable m_DirectionalTable;
     std::shared_ptr<AnimationClip> m_CurrentClip = nullptr;
     std::string m_CurrentClipName = "";
     std::string m_CurrentBaseState = "";
+
+    mutable SpriteRenderer* m_CachedSpriteRenderer = nullptr;
+    const AnimationClip* m_LastAppliedClip = nullptr;
+    uint32_t m_LastAppliedFrame = ~0u;
 
     float m_CurrentTime = 0.0f;
     uint32_t m_CurrentFrameIndex = 0;
@@ -123,7 +158,10 @@ private:
     std::string m_QueuedLoopState = "";
 
     // Event listener callbacks & frame tracking
-    std::vector<std::pair<uint32_t, AnimEventCallback>> m_EventListeners;
+    std::vector<EventListenerEntry> m_EventListeners;
+    std::vector<EventListenerEntry> m_PendingAddListeners;
+    uint32_t m_EventDispatchDepth = 0;
+    bool m_EventListenersHavePendingRemovals = false;
     uint32_t m_NextListenerHandle = 1;
     bool m_Frame0Fired = false;
     bool m_IsPreviewPlaying = false;

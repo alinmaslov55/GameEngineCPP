@@ -17,21 +17,90 @@ void Animator::AddClip(const std::shared_ptr<AnimationClip>& clip) {
         ENGINE_CORE_WARN("Animator: Attempted to add null AnimationClip");
         return;
     }
-    [[maybe_unused]] const size_t frameCount = !clip->Frames.empty() ? clip->Frames.size() : clip->frames.size();
+    [[maybe_unused]] const size_t frameCount = clip->GetFrameCount();
     ENGINE_CORE_DEBUG("Animator: Added clip '{}' ({} frames, total duration: {:.3f}s, loop: {})",
                       clip->name, frameCount, clip->GetTotalDuration(), clip->loop);
     m_Clips[clip->name] = clip;
+
+    auto assignSlot = [&](std::string_view baseState, FacingDirection dir, uint8_t rank) {
+        if (baseState.empty()) {
+            return;
+        }
+        auto it = m_DirectionalTable.find(baseState);
+        if (it == m_DirectionalTable.end()) {
+            it = m_DirectionalTable.emplace(std::string(baseState), DirectionalSlots{}).first;
+        }
+        auto& slot = it->second[static_cast<size_t>(dir)];
+        if (!slot.Clip || rank <= slot.Priority || slot.Clip->name == clip->name) {
+            slot.Clip = clip;
+            slot.Priority = rank;
+        }
+    };
+
+    // Exact base clip name maps to FacingDirection::None (0)
+    assignSlot(clip->name, FacingDirection::None, 0);
+
+    // Directional suffixes matching ResolveClip priority order
+    struct SuffixRule {
+        std::string_view Suffix;
+        FacingDirection TargetDir;
+        uint8_t Rank;
+        FacingDirection SecondaryDir;
+        uint8_t SecondaryRank;
+    };
+    static constexpr SuffixRule kSuffixRules[] = {
+        { "_Down",     FacingDirection::Down, 0, FacingDirection::Diag, 13 },
+        { "_down",     FacingDirection::Down, 1, FacingDirection::Diag, 14 },
+        { "_d",        FacingDirection::Down, 2, FacingDirection::Diag, 15 },
+        { "_Front",    FacingDirection::Down, 3, FacingDirection::None, 255 },
+        { "_front",    FacingDirection::Down, 4, FacingDirection::None, 255 },
+        { "_South",    FacingDirection::Down, 5, FacingDirection::None, 255 },
+        { "_south",    FacingDirection::Down, 6, FacingDirection::None, 255 },
+
+        { "_Up",       FacingDirection::Up,   0, FacingDirection::None, 255 },
+        { "_up",       FacingDirection::Up,   1, FacingDirection::None, 255 },
+        { "_u",        FacingDirection::Up,   2, FacingDirection::None, 255 },
+        { "_Back",     FacingDirection::Up,   3, FacingDirection::None, 255 },
+        { "_back",     FacingDirection::Up,   4, FacingDirection::None, 255 },
+        { "_North",    FacingDirection::Up,   5, FacingDirection::None, 255 },
+        { "_north",    FacingDirection::Up,   6, FacingDirection::None, 255 },
+
+        { "_Side",     FacingDirection::Side, 0, FacingDirection::Diag, 10 },
+        { "_side",     FacingDirection::Side, 1, FacingDirection::Diag, 11 },
+        { "_s",        FacingDirection::Side, 2, FacingDirection::Diag, 12 },
+        { "_Right",    FacingDirection::Side, 3, FacingDirection::None, 255 },
+        { "_right",    FacingDirection::Side, 4, FacingDirection::None, 255 },
+        { "_East",     FacingDirection::Side, 5, FacingDirection::None, 255 },
+        { "_east",     FacingDirection::Side, 6, FacingDirection::None, 255 },
+
+        { "_Diag",     FacingDirection::Diag, 0, FacingDirection::None, 255 },
+        { "_diag",     FacingDirection::Diag, 1, FacingDirection::None, 255 },
+        { "_Diagonal", FacingDirection::Diag, 2, FacingDirection::None, 255 },
+        { "_diagonal", FacingDirection::Diag, 3, FacingDirection::None, 255 },
+    };
+
+    const std::string_view fullName(clip->name);
+    for (const auto& rule : kSuffixRules) {
+        if (fullName.size() > rule.Suffix.size() && fullName.ends_with(rule.Suffix)) {
+            const std::string_view base = fullName.substr(0, fullName.size() - rule.Suffix.size());
+            assignSlot(base, rule.TargetDir, rule.Rank);
+            if (rule.SecondaryRank < 255) {
+                assignSlot(base, rule.SecondaryDir, rule.SecondaryRank);
+            }
+            break;
+        }
+    }
 }
 
 std::shared_ptr<AnimationClip> Animator::GetClip(std::string_view name) const {
-    auto it = m_Clips.find(std::string(name));
+    auto it = m_Clips.find(name);
     if (it != m_Clips.end()) {
         return it->second;
     }
     return nullptr;
 }
 
-void Animator::Play(const std::string& clipName) {
+void Animator::Play(std::string_view clipName) {
     if (m_CurrentClipName == clipName && m_CurrentClip) {
         return;
     }
@@ -44,20 +113,20 @@ void Animator::Play(const std::string& clipName) {
 
     ENGINE_CORE_TRACE("Animator: Playing clip '{}'", clipName);
     m_PlayGeneration++;
-    m_CurrentClipName = clipName;
-    m_CurrentBaseState = clipName;
+    m_CurrentClipName.assign(clipName.data(), clipName.size());
+    m_CurrentBaseState = m_CurrentClipName;
     m_CurrentClip = it->second;
     m_CurrentTime = 0.0f;
     m_CurrentFrameIndex = 0;
     m_IsOneShotPlaying = false;
     m_OneShotPriority = 0;
     m_Frame0Fired = false;
+    m_LastAppliedClip = nullptr;
+    m_LastAppliedFrame = ~0u;
 
-    if (auto* go = GetGameObject()) {
-        if (auto* sr = go->GetComponent<SpriteRenderer>()) {
-            if (sr->GetFlipX() && !m_CurrentFlipX) {
-                m_CurrentFlipX = sr->GetFlipX();
-            }
+    if (auto* sr = ResolveSpriteRenderer()) {
+        if (sr->GetFlipX() && !m_CurrentFlipX) {
+            m_CurrentFlipX = sr->GetFlipX();
         }
     }
 
@@ -83,9 +152,7 @@ void Animator::ScrubToFrame(uint32_t frameIndex, bool triggerEvents) {
     if (!m_CurrentClip) {
         return;
     }
-    const size_t frameCount = !m_CurrentClip->Frames.empty()
-        ? m_CurrentClip->Frames.size()
-        : m_CurrentClip->frames.size();
+    const size_t frameCount = m_CurrentClip->GetFrameCount();
     if (frameCount == 0) {
         return;
     }
@@ -93,6 +160,7 @@ void Animator::ScrubToFrame(uint32_t frameIndex, bool triggerEvents) {
     m_IsPreviewPlaying = false;
     m_CurrentFrameIndex = std::min(frameIndex, static_cast<uint32_t>(frameCount - 1));
     m_CurrentTime = 0.0f;
+    m_LastAppliedFrame = ~0u;
 
     if (triggerEvents) {
         TriggerFrameEvents(m_CurrentFrameIndex);
@@ -101,8 +169,13 @@ void Animator::ScrubToFrame(uint32_t frameIndex, bool triggerEvents) {
 }
 
 void Animator::SetCurrentFlipX(bool flipX) {
+    if (m_CurrentFlipX == flipX) {
+        return;
+    }
     m_CurrentFlipX = flipX;
-    UpdateSpriteRenderer();
+    if (auto* sr = ResolveSpriteRenderer()) {
+        sr->SetFlipX(m_CurrentFlipX);
+    }
 }
 
 uint32_t Animator::AddEventListener(AnimEventCallback callback) {
@@ -110,22 +183,82 @@ uint32_t Animator::AddEventListener(AnimEventCallback callback) {
         return 0;
     }
     const uint32_t handle = m_NextListenerHandle++;
-    m_EventListeners.emplace_back(handle, std::move(callback));
+    if (m_EventDispatchDepth > 0) {
+        m_PendingAddListeners.push_back({ handle, std::move(callback), false });
+    } else {
+        m_EventListeners.push_back({ handle, std::move(callback), false });
+    }
     return handle;
 }
 
 bool Animator::RemoveEventListener(uint32_t handle) {
-    auto it = std::remove_if(m_EventListeners.begin(), m_EventListeners.end(),
-        [handle](const auto& pair) { return pair.first == handle; });
-    if (it != m_EventListeners.end()) {
-        m_EventListeners.erase(it, m_EventListeners.end());
-        return true;
+    if (m_EventDispatchDepth > 0) {
+        for (auto& entry : m_EventListeners) {
+            if (entry.Handle == handle && !entry.PendingRemoval) {
+                entry.PendingRemoval = true;
+                entry.Callback = nullptr;
+                m_EventListenersHavePendingRemovals = true;
+                return true;
+            }
+        }
+        for (size_t i = 0; i < m_PendingAddListeners.size(); ++i) {
+            if (m_PendingAddListeners[i].Handle == handle) {
+                m_PendingAddListeners.erase(m_PendingAddListeners.begin() + static_cast<ptrdiff_t>(i));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    for (size_t i = 0; i < m_EventListeners.size(); ++i) {
+        if (m_EventListeners[i].Handle == handle) {
+            m_EventListeners.erase(m_EventListeners.begin() + static_cast<ptrdiff_t>(i));
+            return true;
+        }
     }
     return false;
 }
 
 void Animator::ClearEventListeners() noexcept {
+    if (m_EventDispatchDepth > 0) {
+        for (auto& entry : m_EventListeners) {
+            entry.PendingRemoval = true;
+            entry.Callback = nullptr;
+        }
+        m_PendingAddListeners.clear();
+        m_EventListenersHavePendingRemovals = !m_EventListeners.empty();
+        return;
+    }
     m_EventListeners.clear();
+}
+
+size_t Animator::GetEventListenerCount() const noexcept {
+    if (!m_EventListenersHavePendingRemovals) {
+        return m_EventListeners.size() + m_PendingAddListeners.size();
+    }
+    size_t live = m_PendingAddListeners.size();
+    for (const auto& entry : m_EventListeners) {
+        if (!entry.PendingRemoval) {
+            ++live;
+        }
+    }
+    return live;
+}
+
+void Animator::CompactRemovedEventListeners() noexcept {
+    if (m_EventListenersHavePendingRemovals) {
+        std::erase_if(m_EventListeners, [](const EventListenerEntry& e) {
+            return e.PendingRemoval;
+        });
+        m_EventListenersHavePendingRemovals = false;
+    }
+    if (!m_PendingAddListeners.empty()) {
+        m_EventListeners.reserve(m_EventListeners.size() + m_PendingAddListeners.size());
+        for (auto& pending : m_PendingAddListeners) {
+            m_EventListeners.push_back(std::move(pending));
+        }
+        m_PendingAddListeners.clear();
+    }
 }
 
 void Animator::TriggerFrameEvents(uint32_t frameIndex) {
@@ -133,19 +266,56 @@ void Animator::TriggerFrameEvents(uint32_t frameIndex) {
         return;
     }
 
-    // Take a snapshot copy of matching events to guard against m_CurrentClip->Events mutation during callbacks
-    std::vector<AnimationEvent> matchingEvents;
-    matchingEvents.reserve(m_CurrentClip->Events.size());
+    constexpr size_t kStackCap = 8;
+    std::array<const AnimationEvent*, kStackCap> matchedPtrs{};
+    size_t matchCount = 0;
+    std::vector<AnimationEvent> overflowEvents;
+
     for (const auto& ev : m_CurrentClip->Events) {
-        if (ev.FrameIndex == frameIndex) {
-            matchingEvents.push_back(ev);
+        if (ev.FrameIndex != frameIndex) {
+            continue;
         }
+        if (matchCount < kStackCap) {
+            matchedPtrs[matchCount] = &ev;
+        } else {
+            if (overflowEvents.empty()) {
+                overflowEvents.reserve(kStackCap * 2);
+                for (size_t i = 0; i < kStackCap; ++i) {
+                    overflowEvents.push_back(*matchedPtrs[i]);
+                }
+            }
+            overflowEvents.push_back(ev);
+        }
+        ++matchCount;
+    }
+
+    if (matchCount == 0) {
+        return;
     }
 
     const uint64_t startGen = m_PlayGeneration;
-    for (const auto& ev : matchingEvents) {
+    if (matchCount == 1) {
+        const AnimationEvent evCopy = *matchedPtrs[0];
+        DispatchEvent(evCopy);
+        return;
+    }
+
+    if (matchCount <= kStackCap) {
+        std::array<AnimationEvent, kStackCap> stackCopies;
+        for (size_t i = 0; i < matchCount; ++i) {
+            stackCopies[i] = *matchedPtrs[i];
+        }
+        for (size_t i = 0; i < matchCount; ++i) {
+            if (m_PlayGeneration != startGen) {
+                break;
+            }
+            DispatchEvent(stackCopies[i]);
+        }
+        return;
+    }
+
+    for (const auto& ev : overflowEvents) {
         if (m_PlayGeneration != startGen) {
-            // A listener forced a state change or clip restart; stop dispatching events from superseded clip
             break;
         }
         DispatchEvent(ev);
@@ -157,23 +327,27 @@ void Animator::DispatchEvent(const AnimationEvent& ev) {
         return;
     }
 
-    // Take a snapshot copy of the listeners for re-entrancy safety, verifying handle membership and clip generation
+    struct DispatchScope {
+        Animator& Self;
+        explicit DispatchScope(Animator& s) noexcept : Self(s) { ++Self.m_EventDispatchDepth; }
+        ~DispatchScope() noexcept {
+            if (--Self.m_EventDispatchDepth == 0) {
+                Self.CompactRemovedEventListeners();
+            }
+        }
+    } scope(*this);
+
     const uint64_t startGen = m_PlayGeneration;
-    auto snapshot = m_EventListeners;
-    for (const auto& [handle, callback] : snapshot) {
+    const size_t initialCount = m_EventListeners.size();
+    for (size_t i = 0; i < initialCount; ++i) {
         if (m_PlayGeneration != startGen) {
             break;
         }
-        const bool stillRegistered = std::any_of(
-            m_EventListeners.begin(),
-            m_EventListeners.end(),
-            [handle](const auto& entry) { return entry.first == handle; });
-        if (!stillRegistered) {
+        const auto& entry = m_EventListeners[i];
+        if (entry.PendingRemoval || !entry.Callback) {
             continue;
         }
-        if (callback) {
-            callback(ev.EventID, ev);
-        }
+        entry.Callback(ev.EventID, ev);
     }
 }
 
@@ -182,6 +356,9 @@ void Animator::ResetState() noexcept {
     m_CurrentClip = nullptr;
     m_CurrentClipName.clear();
     m_CurrentBaseState.clear();
+    m_CachedSpriteRenderer = nullptr;
+    m_LastAppliedClip = nullptr;
+    m_LastAppliedFrame = ~0u;
     m_CurrentTime = 0.0f;
     m_CurrentFrameIndex = 0;
     m_IsOneShotPlaying = false;
@@ -324,85 +501,90 @@ FacingDirection Animator::ResolveDirection(
     return resolved;
 }
 
-std::string Animator::ResolveClipName(std::string_view stateName, FacingDirection dir) const {
-    const std::string base(stateName);
-
-    std::vector<std::string> candidates;
-    if (dir == FacingDirection::Down) {
-        candidates = {
-            base + "_Down", base + "_down", base + "_d",
-            base + "_Front", base + "_front",
-            base + "_South", base + "_south"
-        };
-    } else if (dir == FacingDirection::Up) {
-        candidates = {
-            base + "_Up", base + "_up", base + "_u",
-            base + "_Back", base + "_back",
-            base + "_North", base + "_north"
-        };
-    } else if (dir == FacingDirection::Side) {
-        candidates = {
-            base + "_Side", base + "_side", base + "_s",
-            base + "_Right", base + "_right",
-            base + "_East", base + "_east"
-        };
-    } else if (dir == FacingDirection::Diag) {
-        candidates = {
-            base + "_Diag", base + "_diag",
-            base + "_Diagonal", base + "_diagonal"
-        };
-    }
-
-    for (const auto& cand : candidates) {
-        if (m_Clips.find(cand) != m_Clips.end()) {
-            return cand;
+std::shared_ptr<AnimationClip> Animator::ResolveClip(std::string_view stateName, FacingDirection dir) const noexcept {
+    if (const auto it = m_DirectionalTable.find(stateName); it != m_DirectionalTable.end()) {
+        const size_t dirIdx = static_cast<size_t>(dir);
+        if (dirIdx < 5 && it->second[dirIdx].Clip) {
+            return it->second[dirIdx].Clip;
+        }
+        if (it->second[0].Clip) {
+            return it->second[0].Clip;
         }
     }
 
-    if (dir == FacingDirection::Diag) {
-        const std::string sideFallbacks[] = {
-            base + "_Side", base + "_side", base + "_s",
-            base + "_Down", base + "_down", base + "_d"
-        };
-        for (const auto& cand : sideFallbacks) {
-            if (m_Clips.find(cand) != m_Clips.end()) {
-                return cand;
-            }
-        }
-    }
-
-    if (m_Clips.find(base) != m_Clips.end()) {
-        return base;
-    }
-
+    // Cold fallback: case-insensitive match on base state name
     for (const auto& [name, clip] : m_Clips) {
-        if (name.size() == base.size()) {
+        if (name.size() == stateName.size()) {
             bool match = true;
-            for (size_t i = 0; i < base.size(); ++i) {
+            for (size_t i = 0; i < stateName.size(); ++i) {
                 if (std::tolower(static_cast<unsigned char>(name[i])) !=
-                    std::tolower(static_cast<unsigned char>(base[i]))) {
+                    std::tolower(static_cast<unsigned char>(stateName[i]))) {
                     match = false;
                     break;
                 }
             }
             if (match) {
-                return name;
+                return clip;
             }
         }
     }
 
-    return "";
+    return nullptr;
+}
+
+void Animator::ApplyResolvedState(std::string_view stateName,
+                                  const glm::vec2& facingXZ,
+                                  FacingDirection newDir,
+                                  bool flipX,
+                                  const std::shared_ptr<AnimationClip>& resolvedClip,
+                                  bool forceRestart) {
+    if (m_CurrentBaseState != stateName) {
+        m_CurrentBaseState.assign(stateName.data(), stateName.size());
+    }
+    m_LastFacingXZ = facingXZ;
+    m_CurrentFacingDirection = newDir;
+    m_CurrentFlipX = flipX;
+
+    if (!resolvedClip) {
+        ENGINE_CORE_WARN("Animator: No matching clip found for state '{}' and direction {}",
+                         stateName, static_cast<int>(newDir));
+        return;
+    }
+
+    if (resolvedClip.get() != m_CurrentClip.get() || forceRestart) {
+        m_PlayGeneration++;
+        m_CurrentClip = resolvedClip;
+        m_CurrentClipName = resolvedClip->name;
+        m_CurrentTime = 0.0f;
+        m_CurrentFrameIndex = 0;
+        m_IsOneShotPlaying = false;
+        m_OneShotPriority = 0;
+        m_Frame0Fired = false;
+        m_LastAppliedClip = nullptr;
+        m_LastAppliedFrame = ~0u;
+    }
+
+    UpdateSpriteRenderer();
 }
 
 void Animator::PlayState(std::string_view stateName, const glm::vec2& facingXZ, bool forceRestart) {
     if (m_IsOneShotPlaying && !forceRestart) {
-        m_QueuedLoopState = std::string(stateName);
+        if (m_QueuedLoopState != stateName) {
+            m_QueuedLoopState.assign(stateName.data(), stateName.size());
+        }
         m_LastFacingXZ = facingXZ;
         return;
     }
 
-    m_CurrentBaseState = std::string(stateName);
-    m_LastFacingXZ = facingXZ;
+    // Ultra-fast early out for Omni_1Way when state is unchanged
+    if (!forceRestart && m_CurrentClip &&
+        m_DirectionalScheme == DirectionalScheme::Omni_1Way &&
+        m_CurrentBaseState == stateName &&
+        m_CurrentFacingDirection == FacingDirection::None &&
+        !m_CurrentFlipX) {
+        m_LastFacingXZ = facingXZ;
+        return;
+    }
 
     glm::vec3 camRight{ 1.0f, 0.0f, 0.0f };
     glm::vec3 camForward{ 0.0f, 0.0f, -1.0f };
@@ -411,31 +593,23 @@ void Animator::PlayState(std::string_view stateName, const glm::vec2& facingXZ, 
     bool flipX = m_CurrentFlipX;
     const FacingDirection newDir = ResolveDirection(facingXZ, camRight, camForward, m_CurrentFacingDirection,
                                                     m_HysteresisDegrees, m_DirectionalScheme, &flipX);
-    m_CurrentFacingDirection = newDir;
-    m_CurrentFlipX = flipX;
 
-    const std::string resolvedClipName = ResolveClipName(stateName, newDir);
-    if (resolvedClipName.empty()) {
-        ENGINE_CORE_WARN("Animator: No matching clip found for state '{}' and direction {}",
-                         stateName, static_cast<int>(newDir));
+    // Fast early out when (stateName, facingDir, flipX) is unchanged and !forceRestart
+    if (!forceRestart && m_CurrentClip &&
+        m_CurrentBaseState == stateName &&
+        newDir == m_CurrentFacingDirection) {
+        m_LastFacingXZ = facingXZ;
+        if (flipX != m_CurrentFlipX) {
+            m_CurrentFlipX = flipX;
+            if (auto* sr = ResolveSpriteRenderer()) {
+                sr->SetFlipX(m_CurrentFlipX);
+            }
+        }
         return;
     }
 
-    if (resolvedClipName != m_CurrentClipName || forceRestart || !m_CurrentClip) {
-        auto it = m_Clips.find(resolvedClipName);
-        if (it != m_Clips.end()) {
-            m_PlayGeneration++;
-            m_CurrentClip = it->second;
-            m_CurrentClipName = resolvedClipName;
-            m_CurrentTime = 0.0f;
-            m_CurrentFrameIndex = 0;
-            m_IsOneShotPlaying = false;
-            m_OneShotPriority = 0;
-            m_Frame0Fired = false;
-        }
-    }
-
-    UpdateSpriteRenderer();
+    const std::shared_ptr<AnimationClip> resolvedClip = ResolveClip(stateName, newDir);
+    ApplyResolvedState(stateName, facingXZ, newDir, flipX, resolvedClip, forceRestart);
 }
 
 void Animator::PlayOneShot(std::string_view stateName, const glm::vec2& facingXZ,
@@ -452,30 +626,28 @@ void Animator::PlayOneShot(std::string_view stateName, const glm::vec2& facingXZ
     const FacingDirection newDir = ResolveDirection(facingXZ, camRight, camForward, m_CurrentFacingDirection,
                                                     m_HysteresisDegrees, m_DirectionalScheme, &flipX);
 
-    const std::string resolvedClipName = ResolveClipName(stateName, newDir);
-    if (resolvedClipName.empty()) {
+    const std::shared_ptr<AnimationClip> resolvedClip = ResolveClip(stateName, newDir);
+    if (!resolvedClip) {
         ENGINE_CORE_WARN("Animator: OneShot clip not found for state '{}'", stateName);
-        return;
-    }
-
-    auto it = m_Clips.find(resolvedClipName);
-    if (it == m_Clips.end()) {
-        ENGINE_CORE_WARN("Animator: OneShot clip '{}' not found in clips map", resolvedClipName);
         return;
     }
 
     m_PlayGeneration++;
     m_IsOneShotPlaying = true;
     m_OneShotPriority = priority;
-    m_OneShotFallbackState = std::string(fallbackLoopState);
+    if (m_OneShotFallbackState != fallbackLoopState) {
+        m_OneShotFallbackState.assign(fallbackLoopState.data(), fallbackLoopState.size());
+    }
     m_LastFacingXZ = facingXZ;
     m_CurrentFacingDirection = newDir;
     m_CurrentFlipX = flipX;
-    m_CurrentClip = it->second;
-    m_CurrentClipName = resolvedClipName;
+    m_CurrentClip = resolvedClip;
+    m_CurrentClipName = resolvedClip->name;
     m_CurrentTime = 0.0f;
     m_CurrentFrameIndex = 0;
     m_Frame0Fired = false;
+    m_LastAppliedClip = nullptr;
+    m_LastAppliedFrame = ~0u;
 
     UpdateSpriteRenderer();
 }
@@ -485,9 +657,7 @@ void Animator::Update(float deltaTime) {
         return;
     }
 
-    const size_t frameCount = !m_CurrentClip->Frames.empty()
-        ? m_CurrentClip->Frames.size()
-        : m_CurrentClip->frames.size();
+    const size_t frameCount = m_CurrentClip->GetFrameCount();
     if (frameCount == 0) {
         return;
     }
@@ -534,7 +704,7 @@ void Animator::Update(float deltaTime) {
                 m_CurrentTime = 0.0f;
                 m_Frame0Fired = false;
 
-                std::string returnState = m_QueuedLoopState;
+                std::string returnState = std::move(m_QueuedLoopState);
                 m_QueuedLoopState.clear();
 
                 glm::vec3 camRight{ 1.0f, 0.0f, 0.0f };
@@ -545,12 +715,16 @@ void Animator::Update(float deltaTime) {
                                                              m_CurrentFacingDirection, m_HysteresisDegrees,
                                                              m_DirectionalScheme, &flipX);
 
-                if (returnState.empty() || ResolveClipName(returnState, dir).empty()) {
+                std::shared_ptr<AnimationClip> nextClip = !returnState.empty() ? ResolveClip(returnState, dir) : nullptr;
+                if (!nextClip) {
                     returnState = m_OneShotFallbackState;
+                    if (!returnState.empty()) {
+                        nextClip = ResolveClip(returnState, dir);
+                    }
                 }
 
                 if (!returnState.empty()) {
-                    PlayState(returnState, m_LastFacingXZ, /*forceRestart=*/true);
+                    ApplyResolvedState(returnState, m_LastFacingXZ, dir, flipX, nextClip, /*forceRestart=*/true);
                     return;
                 }
                 break;
@@ -589,23 +763,42 @@ void Animator::Update(float deltaTime) {
     }
 }
 
+SpriteRenderer* Animator::ResolveSpriteRenderer() const noexcept {
+    auto* go = GetGameObject();
+    if (!go || !go->HasComponent<SpriteRenderer>()) {
+        m_CachedSpriteRenderer = nullptr;
+        return nullptr;
+    }
+    if (!m_CachedSpriteRenderer) {
+        m_CachedSpriteRenderer = go->GetComponent<SpriteRenderer>();
+    }
+    return m_CachedSpriteRenderer;
+}
+
 void Animator::UpdateSpriteRenderer() {
-    if (!m_CurrentClip || !GetGameObject()) {
+    if (!m_CurrentClip) {
         return;
     }
 
-    auto spriteRenderer = GetGameObject()->GetComponent<SpriteRenderer>();
+    auto* spriteRenderer = ResolveSpriteRenderer();
     if (!spriteRenderer) {
         return;
     }
 
-    if (!m_CurrentClip->Frames.empty() && m_CurrentFrameIndex < m_CurrentClip->Frames.size()) {
-        spriteRenderer->SetSubTexture(m_CurrentClip->Frames[m_CurrentFrameIndex].SubTex);
-    } else if (!m_CurrentClip->frames.empty() && m_CurrentFrameIndex < m_CurrentClip->frames.size()) {
-        spriteRenderer->SetSubTexture(m_CurrentClip->frames[m_CurrentFrameIndex]);
+    const AnimationClip* clipRaw = m_CurrentClip.get();
+    if (clipRaw != m_LastAppliedClip || m_CurrentFrameIndex != m_LastAppliedFrame) {
+        if (!clipRaw->Frames.empty() && m_CurrentFrameIndex < clipRaw->Frames.size()) {
+            spriteRenderer->SetSubTexture(clipRaw->Frames[m_CurrentFrameIndex].SubTex);
+        } else if (!clipRaw->frames.empty() && m_CurrentFrameIndex < clipRaw->frames.size()) {
+            spriteRenderer->SetSubTexture(clipRaw->frames[m_CurrentFrameIndex]);
+        }
+        m_LastAppliedClip = clipRaw;
+        m_LastAppliedFrame = m_CurrentFrameIndex;
     }
 
-    spriteRenderer->SetFlipX(m_CurrentFlipX);
+    if (spriteRenderer->GetFlipX() != m_CurrentFlipX) {
+        spriteRenderer->SetFlipX(m_CurrentFlipX);
+    }
 }
 
 } // namespace Engine

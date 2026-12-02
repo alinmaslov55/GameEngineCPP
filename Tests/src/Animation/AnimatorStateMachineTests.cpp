@@ -593,4 +593,43 @@ TEST(AnimatorTest, NonFiniteDeltaTimeIgnoredWithoutPoisoningTimer) {
     EXPECT_FLOAT_EQ(animator->GetCurrentTime(), 0.15f);
 }
 
+TEST(AnimatorTest, PlayStateRepeatedIdenticalInputsEarlyOutWithoutRestart) {
+    Engine::GameObject entity("Runner");
+    auto* sprite = entity.AddComponent<Engine::SpriteRenderer>();
+    auto* animator = entity.AddComponent<Engine::Animator>();
+    animator->SetDirectionalScheme(Engine::DirectionalScheme::Cardinal_4Way);
+
+    auto walkSide = std::make_shared<Engine::AnimationClip>("Walk_Side", 0.1f, true);
+    walkSide->AddFrame(nullptr, 0.1f);
+    walkSide->AddFrame(nullptr, 0.1f);
+    walkSide->AddFrame(nullptr, 0.1f);
+    animator->AddClip(walkSide);
+
+    animator->PlayState("Walk", { -1.0f, 0.0f });
+    EXPECT_EQ(animator->GetCurrentClipName(), "Walk_Side");
+    EXPECT_EQ(animator->GetCurrentFacingDirection(), Engine::FacingDirection::Side);
+    EXPECT_TRUE(animator->GetCurrentFlipX());
+    EXPECT_TRUE(sprite->GetFlipX());
+
+    // Advance mid-clip to frame 1 + partial time
+    animator->Update(0.15f);
+    EXPECT_EQ(animator->GetCurrentFrameIndex(), 1u);
+    EXPECT_FLOAT_EQ(animator->GetCurrentTime(), 0.05f);
+
+    // Calling PlayState repeatedly with identical (stateName, facingXZ) and !forceRestart must early-out
+    for (int i = 0; i < 10; ++i) {
+        animator->PlayState("Walk", { -1.0f, 0.0f });
+    }
+    EXPECT_EQ(animator->GetCurrentClipName(), "Walk_Side");
+    EXPECT_EQ(animator->GetCurrentFacingDirection(), Engine::FacingDirection::Side);
+    EXPECT_TRUE(animator->GetCurrentFlipX());
+    EXPECT_EQ(animator->GetCurrentFrameIndex(), 1u);
+    EXPECT_FLOAT_EQ(animator->GetCurrentTime(), 0.05f);
+
+    // forceRestart=true still resets frame & timer
+    animator->PlayState("Walk", { -1.0f, 0.0f }, /*forceRestart=*/true);
+    EXPECT_EQ(animator->GetCurrentFrameIndex(), 0u);
+    EXPECT_FLOAT_EQ(animator->GetCurrentTime(), 0.0f);
+}
+
 } // namespace

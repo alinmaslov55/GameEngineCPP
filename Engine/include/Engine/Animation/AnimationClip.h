@@ -40,7 +40,7 @@ enum class FacingDirection : uint8_t {
 struct AnimationClip {
     std::string name;
     std::vector<AnimationFrame> Frames;
-    // Maintained for backward compatibility:
+    /// @deprecated Prefer Frames; retained only for legacy compatibility.
     std::vector<std::shared_ptr<SubTexture2D>> frames;
     float frameDuration = 0.1f; // Default time per frame in seconds
     bool loop = true;
@@ -94,6 +94,10 @@ struct AnimationClip {
         for (auto& f : Frames) {
             f.DurationSeconds = frameDuration;
         }
+    }
+
+    [[nodiscard]] size_t GetFrameCount() const noexcept {
+        return !Frames.empty() ? Frames.size() : frames.size();
     }
 
     [[nodiscard]] float GetTotalDuration() const noexcept {
