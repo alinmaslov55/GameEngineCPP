@@ -1,4 +1,5 @@
 #include "Engine/Scene/GameObject.h"
+#include "Engine/Scene/EntityPoolManager.h"
 #include "Engine/Scene/Scene.h"
 #include "Engine/Scene/Components/CameraComponent.h"
 #include "Engine/Scene/Components/PointLightComponent.h"
@@ -27,10 +28,27 @@ bool GameObject::HasStaticSpatialCollider() const noexcept {
     return !HasDynamicRigidbody();
 }
 
-void GameObject::NotifyStaticSpatialColliderStateChanged() const noexcept {
-    if (m_Scene && IsAlive() && HasStaticSpatialCollider()) {
+void GameObject::NotifyStaticSpatialColliderStateChanged(bool forceOnDeactivate) const noexcept {
+    if (m_Scene && IsAlive() && (forceOnDeactivate || IsActiveInHierarchy()) && HasStaticSpatialCollider()) {
         m_Scene->InvalidateSpatialGrid();
     }
+}
+
+void GameObject::SetPoolKey(std::string_view key) {
+    if (key.empty()) {
+        m_PoolId = kInvalidPoolId;
+        return;
+    }
+    if (m_Scene) {
+        m_PoolId = m_Scene->GetPoolManager().GetOrCreateHandle(key);
+    }
+}
+
+std::string_view GameObject::GetPoolKey() const noexcept {
+    if (m_Scene && m_PoolId != kInvalidPoolId) {
+        return m_Scene->GetPoolManager().GetPoolKey(m_PoolId);
+    }
+    return {};
 }
 
 void GameObject::NotifyPhysicsComponentAdded() {

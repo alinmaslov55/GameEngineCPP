@@ -48,23 +48,15 @@ TEST(PrefabAndPoolingTest, PrewarmAndObjectPoolSteadyStateZeroAllocations) {
     EXPECT_EQ(scene->GetPoolFreeCount("BrazierPool"), 16u);
     EXPECT_EQ(scene->GetPoolTotalCount("BrazierPool"), 16u);
 
-    // Total scene GameObjects = 16 root instances * 3 entities per prefab = 48
+    // Total scene GameObjects = 16 * 2 child entities = 32 (16 inactive roots live in pool storage)
     const size_t baselineEntityCount = scene->GetGameObjects().size();
-    EXPECT_EQ(baselineEntityCount, 48u);
+    EXPECT_EQ(baselineEntityCount, 32u);
 
-    // Snapshot prewarmed instances & verify unique UUIDs and inactive state
-    std::unordered_set<Engine::GameObject*> prewarmedSet;
     std::unordered_set<uint64_t> uuidSet;
-
     for (const auto& go : scene->GetGameObjects()) {
         EXPECT_FALSE(go->IsActiveInHierarchy());
-        EXPECT_TRUE(uuidSet.insert(go->GetUUID()).second); // All UUIDs must be unique!
-        if (go->GetTransform() && go->GetTransform()->GetParent() == nullptr) {
-            EXPECT_FALSE(go->IsActive());
-            prewarmedSet.insert(go.get());
-        }
+        EXPECT_TRUE(uuidSet.insert(go->GetUUID()).second);
     }
-    EXPECT_EQ(prewarmedSet.size(), 16u);
 
     // Execute 50 acquire/release cycles during steady state
     for (int i = 0; i < 50; ++i) {
@@ -77,9 +69,9 @@ TEST(PrefabAndPoolingTest, PrewarmAndObjectPoolSteadyStateZeroAllocations) {
         EXPECT_NEAR(acquired->GetTransform()->GetWorldPosition().x, spawnPos.x, 1e-4f);
         EXPECT_NEAR(acquired->GetTransform()->GetWorldPosition().z, spawnPos.z, 1e-4f);
 
-        // Instance was popped from the prewarmed set
-        EXPECT_TRUE(prewarmedSet.contains(acquired));
+        EXPECT_EQ(scene->GetPoolTotalCount("BrazierPool"), 16u);
         EXPECT_EQ(scene->GetPoolFreeCount("BrazierPool"), 15u);
+        EXPECT_EQ(scene->GetGameObjects().size(), baselineEntityCount + 1u);
 
         // Release back to pool
         scene->ReleaseToPool("BrazierPool", acquired);
@@ -679,6 +671,45 @@ TEST(PrefabAndPoolingTest, ReentrantReleaseToPoolDoesNotDuplicateFreeList) {
     scene->ReleaseToPool("ReentrantPool", inst);
     EXPECT_EQ(comp->releaseCount, 1);
     EXPECT_EQ(scene->GetPoolFreeCount("ReentrantPool"), 1u);
+}
+
+TEST(PrefabAndPoolingTest, HandleBasedPoolAndSeparateInactiveStorage) {
+    auto scene = std::make_shared<Engine::Scene>("InactivePoolStorageScene");
+    nlohmann::json prefabJson = {
+        { "Name", "PooledCrate" },
+        { "Components", {
+            { "SpriteRenderer", nlohmann::json::object() }
+        } }
+    };
+    Engine::Prefab prefab(std::move(prefabJson));
+    ASSERT_NE(prefab.GetCompiledTemplate(), nullptr);
+
+    auto& poolMgr = scene->GetPoolManager();
+    const auto handle = poolMgr.GetOrCreateHandle("HandlePool");
+    EXPECT_NE(handle, Engine::EntityPoolManager::kInvalidPoolHandle);
+    EXPECT_EQ(poolMgr.FindHandle("HandlePool"), handle);
+
+    poolMgr.PrewarmPool(handle, prefab, 20u);
+    EXPECT_EQ(poolMgr.GetPoolTotalCount(handle), 20u);
+    EXPECT_EQ(poolMgr.GetPoolFreeCount(handle), 20u);
+    // Inactive pooled reserves must not inflate Scene::GetGameObjects()
+    EXPECT_EQ(scene->GetGameObjects().size(), 0u);
+
+    auto* a = poolMgr.AcquirePooled(handle, prefab, { 1.0f, 0.0f, 2.0f });
+    ASSERT_NE(a, nullptr);
+    EXPECT_EQ(a->GetPoolId(), handle);
+    EXPECT_EQ(a->GetPoolKey(), "HandlePool");
+    EXPECT_EQ(scene->GetGameObjects().size(), 1u);
+    EXPECT_EQ(poolMgr.GetPoolFreeCount(handle), 19u);
+
+    poolMgr.ReleaseToPool(handle, a);
+    EXPECT_EQ(scene->GetGameObjects().size(), 0u);
+    EXPECT_EQ(poolMgr.GetPoolFreeCount(handle), 20u);
+
+    poolMgr.ClearPool(handle);
+    EXPECT_EQ(poolMgr.GetPoolTotalCount(handle), 0u);
+    EXPECT_EQ(poolMgr.GetPoolFreeCount(handle), 0u);
+    EXPECT_EQ(scene->GetGameObjects().size(), 0u);
 }
 
 } // namespace

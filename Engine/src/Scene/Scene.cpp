@@ -529,88 +529,44 @@ std::vector<GameObject*> Scene::FindGameObjectsInLayer(uint32_t layerMask) const
 
 GameObject* Scene::InstantiatePrefab(const Prefab& prefab, const glm::vec3& worldPos) {
     AssertMainThreadAffinity("Scene::InstantiatePrefab");
-    const auto& rootJson = prefab.GetJson();
-    if (!rootJson.contains("Entities") || !rootJson["Entities"].is_array() || rootJson["Entities"].empty()) {
+    const Prefab::CompiledTemplate* tmpl = prefab.GetCompiledTemplate();
+    if (!tmpl || tmpl->Entities.empty()) {
         ENGINE_CORE_ERROR("Scene::InstantiatePrefab: Invalid prefab JSON");
         return nullptr;
     }
 
-    const auto& entitiesArray = rootJson["Entities"];
+    std::vector<GameObject*> createdList;
+    createdList.reserve(tmpl->Entities.size());
     std::unordered_map<uint64_t, uint64_t> oldToNewUUID;
-    std::unordered_map<uint64_t, GameObject*> createdEntities;
-    std::vector<std::pair<GameObject*, uint64_t>> parentLinks;
-    std::vector<std::pair<GameObject*, bool>> pendingActiveStates;
     GameObject* rootGameObject = nullptr;
 
     try {
         ScopedDeferPhysicsRegistration deferPhysics(*this);
 
-        // Pass 1: Instantiate GameObjects with fresh UUIDs and deserialize components
-        for (const auto& entityJson : entitiesArray) {
-            if (!entityJson.is_object()) {
-                continue;
-            }
+        // Pass 1: Instantiate GameObjects from compiled template
+        for (size_t i = 0; i < tmpl->Entities.size(); ++i) {
+            const auto& ce = tmpl->Entities[i];
+            GameObject* go = CreateGameObject(ce.Name);
+            createdList.push_back(go);
 
-            uint64_t oldUUID = 0ULL;
-            if (entityJson.contains("UUID") && entityJson["UUID"].is_number_unsigned()) {
-                oldUUID = entityJson["UUID"].get<uint64_t>();
-            } else if (entityJson.contains("UUID") && entityJson["UUID"].is_number_integer()) {
-                const int64_t signedUuid = entityJson["UUID"].get<int64_t>();
-                if (signedUuid > 0) {
-                    oldUUID = static_cast<uint64_t>(signedUuid);
-                }
+            if (tmpl->NeedsUUIDRemap && ce.OriginalUUID != 0) {
+                oldToNewUUID[ce.OriginalUUID] = go->GetUUID();
             }
-
-            std::string name = "GameObject";
-            if (entityJson.contains("Name") && entityJson["Name"].is_string()) {
-                name = entityJson["Name"].get<std::string>();
+            if (ce.Tag != EntityTag::Untagged) {
+                go->SetTag(ce.Tag);
             }
-
-            GameObject* go = CreateGameObject(name);
-            const uint64_t newUUID = go->GetUUID();
-            if (oldUUID != 0) {
-                oldToNewUUID[oldUUID] = newUUID;
+            if (ce.LayerMask != EntityLayer::Default) {
+                go->SetLayer(ce.LayerMask);
             }
-            createdEntities[newUUID] = go;
-
-            if (entityJson.contains("Tag")) {
-                if (entityJson["Tag"].is_string()) {
-                    go->SetTag(StringToEntityTag(entityJson["Tag"].get<std::string>()));
-                } else if (entityJson["Tag"].is_number_integer()) {
-                    go->SetTag(static_cast<EntityTag>(entityJson["Tag"].get<uint16_t>()));
-                }
-            }
-            if (entityJson.contains("LayerMask") && entityJson["LayerMask"].is_number_integer()) {
-                go->SetLayer(entityJson["LayerMask"].get<uint32_t>());
-            }
-
-            if (entityJson.contains("Components") && entityJson["Components"].is_object()) {
-                SceneSerializer::DeserializeEntityComponents(go, entityJson["Components"], name);
-            }
-
-            if (entityJson.contains("Active") && entityJson["Active"].is_boolean()) {
-                pendingActiveStates.emplace_back(go, entityJson["Active"].get<bool>());
-            }
-
-            uint64_t oldParentUUID = 0ULL;
-            if (entityJson.contains("ParentUUID") && entityJson["ParentUUID"].is_number_unsigned()) {
-                oldParentUUID = entityJson["ParentUUID"].get<uint64_t>();
-            } else if (entityJson.contains("ParentUUID") && entityJson["ParentUUID"].is_number_integer()) {
-                const int64_t signedParent = entityJson["ParentUUID"].get<int64_t>();
-                if (signedParent > 0) {
-                    oldParentUUID = static_cast<uint64_t>(signedParent);
-                }
-            }
-
-            if (oldParentUUID != 0) {
-                parentLinks.emplace_back(go, oldParentUUID);
-            } else if (!rootGameObject) {
-                rootGameObject = go;
+            if (ce.ComponentsJson) {
+                SceneSerializer::DeserializeEntityComponents(go, *ce.ComponentsJson, ce.Name);
             }
         }
 
-        if (!rootGameObject && !createdEntities.empty()) {
-            rootGameObject = createdEntities.begin()->second;
+        if (tmpl->RootIndex >= 0 && static_cast<size_t>(tmpl->RootIndex) < createdList.size()) {
+            rootGameObject = createdList[static_cast<size_t>(tmpl->RootIndex)];
+        } else if (!createdList.empty()) {
+            rootGameObject = createdList[0];
         }
 
         // Pass 2: Position root entity at requested world position
@@ -622,42 +578,33 @@ GameObject* Scene::InstantiatePrefab(const Prefab& prefab, const glm::vec3& worl
             }
         }
 
-        // Pass 3: Re-link parent-child hierarchy using remapped UUIDs
-        for (const auto& [childGo, oldParentUUID] : parentLinks) {
-            auto mapIt = oldToNewUUID.find(oldParentUUID);
-            if (mapIt != oldToNewUUID.end()) {
-                const uint64_t newParentUUID = mapIt->second;
-                auto parentGoIt = createdEntities.find(newParentUUID);
-                if (parentGoIt != createdEntities.end() && parentGoIt->second) {
-                    childGo->GetTransform()->SetParent(parentGoIt->second->GetTransform(), /*keepWorldTransform=*/false);
+        // Pass 3: Re-link parent-child hierarchy using precomputed indices
+        if (tmpl->HasParentLinks) {
+            for (size_t i = 0; i < tmpl->Entities.size(); ++i) {
+                const int32_t pIdx = tmpl->Entities[i].ParentIndex;
+                if (pIdx >= 0 && static_cast<size_t>(pIdx) < createdList.size() && createdList[i] && createdList[pIdx]) {
+                    createdList[i]->GetTransform()->SetParent(createdList[pIdx]->GetTransform(), /*keepWorldTransform=*/false);
                 }
             }
         }
 
         // Pass 4: Remap UIButtonComponent neighbor UUIDs and sync CameraComponents
-        for (const auto& [uuid, go] : createdEntities) {
+        for (GameObject* go : createdList) {
             if (!go) continue;
 
-            if (auto* btn = go->GetComponent<UIButtonComponent>()) {
-                if (btn->UpNeighborUUID != 0) {
-                    if (auto it = oldToNewUUID.find(btn->UpNeighborUUID); it != oldToNewUUID.end()) {
-                        btn->UpNeighborUUID = it->second;
-                    }
-                }
-                if (btn->DownNeighborUUID != 0) {
-                    if (auto it = oldToNewUUID.find(btn->DownNeighborUUID); it != oldToNewUUID.end()) {
-                        btn->DownNeighborUUID = it->second;
-                    }
-                }
-                if (btn->LeftNeighborUUID != 0) {
-                    if (auto it = oldToNewUUID.find(btn->LeftNeighborUUID); it != oldToNewUUID.end()) {
-                        btn->LeftNeighborUUID = it->second;
-                    }
-                }
-                if (btn->RightNeighborUUID != 0) {
-                    if (auto it = oldToNewUUID.find(btn->RightNeighborUUID); it != oldToNewUUID.end()) {
-                        btn->RightNeighborUUID = it->second;
-                    }
+            if (tmpl->NeedsUUIDRemap) {
+                if (auto* btn = go->GetComponent<UIButtonComponent>()) {
+                    auto remap = [&oldToNewUUID](uint64_t& id) {
+                        if (id != 0) {
+                            if (auto it = oldToNewUUID.find(id); it != oldToNewUUID.end()) {
+                                id = it->second;
+                            }
+                        }
+                    };
+                    remap(btn->UpNeighborUUID);
+                    remap(btn->DownNeighborUUID);
+                    remap(btn->LeftNeighborUUID);
+                    remap(btn->RightNeighborUUID);
                 }
             }
 
@@ -666,15 +613,15 @@ GameObject* Scene::InstantiatePrefab(const Prefab& prefab, const glm::vec3& worl
             }
         }
 
-        // Pass 5: Apply active state saved in prefab (works even if UUID was omitted or 0)
-        for (const auto& [go, active] : pendingActiveStates) {
-            if (go) {
-                go->SetActive(active);
+        // Pass 5: Apply active state saved in prefab
+        for (size_t i = 0; i < tmpl->Entities.size(); ++i) {
+            if (tmpl->Entities[i].HasActive && createdList[i]) {
+                createdList[i]->SetActive(tmpl->Entities[i].Active);
             }
         }
     } catch (const std::exception& e) {
         ENGINE_CORE_ERROR("Scene::InstantiatePrefab: Exception while instantiating prefab: {}", e.what());
-        for (const auto& [uuid, go] : createdEntities) {
+        for (GameObject* go : createdList) {
             if (go) {
                 DestroyGameObject(go);
             }
@@ -684,7 +631,7 @@ GameObject* Scene::InstantiatePrefab(const Prefab& prefab, const glm::vec3& worl
 
     // Pass 6: Create runtime physics bodies if runtime is active
     if (m_PhysicsWorld && m_PhysicsWorld->IsRuntimeRunning()) {
-        for (const auto& [uuid, go] : createdEntities) {
+        for (GameObject* go : createdList) {
             m_PhysicsWorld->RegisterRuntimeBody(go);
         }
     }
@@ -696,15 +643,53 @@ GameObject* Scene::InstantiatePrefab(const Prefab& prefab, const glm::vec3& worl
 // Facade: Object Pooling (delegates to EntityPoolManager)
 // ============================================================================
 
-void Scene::PrewarmPool(const std::string& poolKey, const Prefab& prefab, uint32_t count) {
+std::unique_ptr<GameObject> Scene::ExtractEntityForPool(GameObject* go) {
+    if (!go) {
+        return nullptr;
+    }
+    auto extractFrom = [go](std::vector<std::unique_ptr<GameObject>>& vec) -> std::unique_ptr<GameObject> {
+        for (size_t i = vec.size(); i > 0; --i) {
+            if (vec[i - 1].get() == go) {
+                auto owned = std::move(vec[i - 1]);
+                if (i - 1 != vec.size() - 1) {
+                    vec[i - 1] = std::move(vec.back());
+                }
+                vec.pop_back();
+                return owned;
+            }
+        }
+        return nullptr;
+    };
+    if (go->m_LifecycleState == EntityLifecycle::PendingSpawn) {
+        if (auto owned = extractFrom(m_PendingSpawnQueue)) {
+            return owned;
+        }
+    }
+    return extractFrom(m_GameObjects);
+}
+
+void Scene::ReattachEntityFromPool(std::unique_ptr<GameObject> entity) {
+    if (!entity) {
+        return;
+    }
+    if (IsIteratingEntities()) {
+        entity->m_LifecycleState = EntityLifecycle::PendingSpawn;
+        m_PendingSpawnQueue.push_back(std::move(entity));
+    } else {
+        entity->m_LifecycleState = EntityLifecycle::Alive;
+        m_GameObjects.push_back(std::move(entity));
+    }
+}
+
+void Scene::PrewarmPool(std::string_view poolKey, const Prefab& prefab, uint32_t count) {
     if (m_PoolManager) m_PoolManager->PrewarmPool(poolKey, prefab, count);
 }
 
-GameObject* Scene::AcquirePooled(const std::string& poolKey, const Prefab& prefab, const glm::vec3& worldPos) {
+GameObject* Scene::AcquirePooled(std::string_view poolKey, const Prefab& prefab, const glm::vec3& worldPos) {
     return m_PoolManager ? m_PoolManager->AcquirePooled(poolKey, prefab, worldPos) : nullptr;
 }
 
-void Scene::ReleaseToPool(const std::string& poolKey, GameObject* instance) {
+void Scene::ReleaseToPool(std::string_view poolKey, GameObject* instance) {
     if (m_PoolManager) m_PoolManager->ReleaseToPool(poolKey, instance);
 }
 
@@ -720,15 +705,15 @@ void Scene::PropagatePoolRelease(GameObject* root) {
     if (m_PoolManager) m_PoolManager->PropagatePoolRelease(root);
 }
 
-size_t Scene::GetPoolFreeCount(const std::string& poolKey) const noexcept {
+size_t Scene::GetPoolFreeCount(std::string_view poolKey) const noexcept {
     return m_PoolManager ? m_PoolManager->GetPoolFreeCount(poolKey) : 0;
 }
 
-size_t Scene::GetPoolTotalCount(const std::string& poolKey) const noexcept {
+size_t Scene::GetPoolTotalCount(std::string_view poolKey) const noexcept {
     return m_PoolManager ? m_PoolManager->GetPoolTotalCount(poolKey) : 0;
 }
 
-void Scene::ClearPool(const std::string& poolKey) {
+void Scene::ClearPool(std::string_view poolKey) {
     if (m_PoolManager) m_PoolManager->ClearPool(poolKey);
 }
 

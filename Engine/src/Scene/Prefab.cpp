@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <queue>
+#include <unordered_map>
 #include <vector>
 
 namespace Engine {
@@ -31,6 +32,103 @@ Prefab::Prefab(nlohmann::json rootHierarchyJson) {
 
 bool Prefab::IsValid() const noexcept {
     return !m_Json.empty() && m_Json.contains("Entities") && m_Json["Entities"].is_array() && !m_Json["Entities"].empty();
+}
+
+const Prefab::CompiledTemplate* Prefab::GetCompiledTemplate() const noexcept {
+    if (!IsValid()) {
+        return nullptr;
+    }
+    if (!m_CompiledTemplate) {
+        CompileTemplate();
+    }
+    return m_CompiledTemplate.get();
+}
+
+void Prefab::CompileTemplate() const {
+    auto tmpl = std::make_shared<CompiledTemplate>();
+    const auto& entitiesArray = m_Json["Entities"];
+    tmpl->Entities.reserve(entitiesArray.size());
+
+    std::unordered_map<uint64_t, int32_t> uuidToIndex;
+    std::vector<uint64_t> parentUUIDs;
+    parentUUIDs.reserve(entitiesArray.size());
+    int32_t rootIdx = -1;
+
+    for (const auto& entityJson : entitiesArray) {
+        if (!entityJson.is_object()) {
+            continue;
+        }
+        const int32_t idx = static_cast<int32_t>(tmpl->Entities.size());
+        CompiledEntity ce;
+
+        if (entityJson.contains("UUID") && entityJson["UUID"].is_number_unsigned()) {
+            ce.OriginalUUID = entityJson["UUID"].get<uint64_t>();
+        } else if (entityJson.contains("UUID") && entityJson["UUID"].is_number_integer()) {
+            const int64_t signedUuid = entityJson["UUID"].get<int64_t>();
+            if (signedUuid > 0) {
+                ce.OriginalUUID = static_cast<uint64_t>(signedUuid);
+            }
+        }
+        if (ce.OriginalUUID != 0) {
+            uuidToIndex[ce.OriginalUUID] = idx;
+        }
+
+        if (entityJson.contains("Name") && entityJson["Name"].is_string()) {
+            ce.Name = entityJson["Name"].get<std::string>();
+        }
+        if (entityJson.contains("Tag")) {
+            if (entityJson["Tag"].is_string()) {
+                ce.Tag = StringToEntityTag(entityJson["Tag"].get<std::string>());
+            } else if (entityJson["Tag"].is_number_integer()) {
+                ce.Tag = static_cast<EntityTag>(entityJson["Tag"].get<uint16_t>());
+            }
+        }
+        if (entityJson.contains("LayerMask") && entityJson["LayerMask"].is_number_integer()) {
+            ce.LayerMask = entityJson["LayerMask"].get<uint32_t>();
+        }
+        if (entityJson.contains("Components") && entityJson["Components"].is_object()) {
+            ce.ComponentsJson = &entityJson["Components"];
+            if (ce.ComponentsJson->contains("UIButtonComponent")) {
+                tmpl->NeedsUUIDRemap = true;
+            }
+        }
+        if (entityJson.contains("Active") && entityJson["Active"].is_boolean()) {
+            ce.HasActive = true;
+            ce.Active = entityJson["Active"].get<bool>();
+        }
+
+        uint64_t oldParentUUID = 0ULL;
+        if (entityJson.contains("ParentUUID") && entityJson["ParentUUID"].is_number_unsigned()) {
+            oldParentUUID = entityJson["ParentUUID"].get<uint64_t>();
+        } else if (entityJson.contains("ParentUUID") && entityJson["ParentUUID"].is_number_integer()) {
+            const int64_t signedParent = entityJson["ParentUUID"].get<int64_t>();
+            if (signedParent > 0) {
+                oldParentUUID = static_cast<uint64_t>(signedParent);
+            }
+        }
+        if (oldParentUUID == 0 && rootIdx < 0) {
+            rootIdx = idx;
+        }
+        parentUUIDs.push_back(oldParentUUID);
+        tmpl->Entities.push_back(std::move(ce));
+    }
+
+    if (rootIdx < 0 && !tmpl->Entities.empty()) {
+        rootIdx = 0;
+    }
+    tmpl->RootIndex = rootIdx;
+
+    for (size_t i = 0; i < tmpl->Entities.size(); ++i) {
+        const uint64_t pUuid = parentUUIDs[i];
+        if (pUuid != 0) {
+            if (auto it = uuidToIndex.find(pUuid); it != uuidToIndex.end()) {
+                tmpl->Entities[i].ParentIndex = it->second;
+                tmpl->HasParentLinks = true;
+            }
+        }
+    }
+
+    m_CompiledTemplate = std::move(tmpl);
 }
 
 std::shared_ptr<Prefab> Prefab::LoadFromFile(const std::string& path) {

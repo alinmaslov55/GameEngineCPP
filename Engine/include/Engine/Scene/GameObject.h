@@ -221,7 +221,7 @@ public:
                 }
             }
         }
-        NotifyStaticSpatialColliderStateChanged();
+        NotifyStaticSpatialColliderStateChanged(true);
         SyncSceneHierarchyCaches();
         SyncAllComponentPhaseRegistrations();
         if (Transform* firstChild = m_Transform.GetFirstChild()) {
@@ -261,7 +261,7 @@ public:
 
     [[nodiscard]] bool HasDynamicRigidbody() const noexcept;
     [[nodiscard]] bool HasStaticSpatialCollider() const noexcept;
-    void NotifyStaticSpatialColliderStateChanged() const noexcept;
+    void NotifyStaticSpatialColliderStateChanged(bool forceOnDeactivate = false) const noexcept;
 
     [[nodiscard]] bool IsActive() const noexcept { return m_Active; }
 
@@ -270,9 +270,12 @@ public:
     void DispatchTriggerEnter2D(GameObject* other);
     void DispatchTriggerExit2D(GameObject* other);
 
-    void SetPoolKey(std::string_view key) { m_PoolKey = key; }
-    [[nodiscard]] const std::string& GetPoolKey() const noexcept { return m_PoolKey; }
-    [[nodiscard]] bool IsPooled() const noexcept { return !m_PoolKey.empty(); }
+    static constexpr uint32_t kInvalidPoolId = UINT32_MAX;
+    void SetPoolId(uint32_t poolId) noexcept { m_PoolId = poolId; }
+    [[nodiscard]] uint32_t GetPoolId() const noexcept { return m_PoolId; }
+    void SetPoolKey(std::string_view key);
+    [[nodiscard]] std::string_view GetPoolKey() const noexcept;
+    [[nodiscard]] bool IsPooled() const noexcept { return m_PoolId != kInvalidPoolId; }
 
     [[nodiscard]] bool IsInFreeList() const noexcept { return m_InFreeList; }
     void SetInFreeList(bool inFreeList) noexcept { m_InFreeList = inFreeList; }
@@ -767,7 +770,7 @@ private:
     ComponentMask128 m_ComponentMask;
     EntityTag m_Tag{ EntityTag::Untagged };
     uint32_t m_LayerMask{ EntityLayer::Default };
-    std::string m_PoolKey;
+    uint32_t m_PoolId{ kInvalidPoolId };
     bool m_InFreeList{ false };
     bool m_Active{ true };
     bool m_ActiveInHierarchy{ true };

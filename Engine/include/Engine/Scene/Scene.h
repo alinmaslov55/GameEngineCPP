@@ -127,15 +127,15 @@ public:
     GameObject* InstantiatePrefab(const Prefab& prefab, const glm::vec3& worldPos = glm::vec3(0.0f));
 
     // Facade: Object Pooling (delegates to EntityPoolManager)
-    void PrewarmPool(const std::string& poolKey, const Prefab& prefab, uint32_t count);
-    GameObject* AcquirePooled(const std::string& poolKey, const Prefab& prefab, const glm::vec3& worldPos = glm::vec3(0.0f));
-    void ReleaseToPool(const std::string& poolKey, GameObject* instance);
+    void PrewarmPool(std::string_view poolKey, const Prefab& prefab, uint32_t count);
+    GameObject* AcquirePooled(std::string_view poolKey, const Prefab& prefab, const glm::vec3& worldPos = glm::vec3(0.0f));
+    void ReleaseToPool(std::string_view poolKey, GameObject* instance);
     void ReleaseToPool(GameObject* instance);
     void PropagatePoolAcquire(GameObject* root);
     void PropagatePoolRelease(GameObject* root);
-    [[nodiscard]] size_t GetPoolFreeCount(const std::string& poolKey) const noexcept;
-    [[nodiscard]] size_t GetPoolTotalCount(const std::string& poolKey) const noexcept;
-    void ClearPool(const std::string& poolKey);
+    [[nodiscard]] size_t GetPoolFreeCount(std::string_view poolKey) const noexcept;
+    [[nodiscard]] size_t GetPoolTotalCount(std::string_view poolKey) const noexcept;
+    void ClearPool(std::string_view poolKey);
     void ClearAllPools();
 
     // Lifecycle loop
@@ -255,6 +255,10 @@ public:
     }
 
 private:
+    friend class EntityPoolManager;
+    std::unique_ptr<GameObject> ExtractEntityForPool(GameObject* go);
+    void ReattachEntityFromPool(std::unique_ptr<GameObject> entity);
+
 #ifndef NDEBUG
     std::thread::id m_OwnerThreadId{ std::this_thread::get_id() };
 #endif
