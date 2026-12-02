@@ -115,6 +115,7 @@ private:
     uint32_t m_SetupMemoryBytes = 0;
     uint32_t m_TargetBufferedFrames = kDefaultTargetBufferedFrames;
     float m_Gain = 1.0f;
+    float m_LastAppliedGain = -1.0f;
     bool m_Looping = true;
     bool m_IsPlaying = false;
     bool m_EndOfStream = false;

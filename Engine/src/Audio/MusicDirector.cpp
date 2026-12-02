@@ -24,6 +24,8 @@ struct MusicState {
     float CurrentTransitionSlewRate = MusicDirector::kDefaultSlewRate;
     bool InTransition = false;
     float MasterVolume = 1.0f;
+    uint64_t LoadGeneration = 1;
+    std::atomic<bool> StemRefillPending{ false };
 
     // 3 Synchronized Stems
     std::array<std::unique_ptr<AudioStreamTrack>, MusicDirector::kNumStems> Stems;
@@ -156,9 +158,11 @@ void SlewWeightsInternal(MusicState& state, float unscaledDt) noexcept {
 }
 
 void ApplyGainsInternal(MusicState& state) noexcept {
-    const float masterBus = AudioManager::GetBusVolume(AudioBus::Master);
-    const float musicBus = AudioManager::GetBusVolume(AudioBus::Music);
-    const float baseGain = masterBus * musicBus * state.MasterVolume;
+    if (state.Mode == MusicMode::Stopped && !state.InTransition) {
+        return;
+    }
+
+    const float baseGain = AudioManager::GetMusicBusGain() * state.MasterVolume;
 
     for (size_t i = 0; i < MusicDirector::kNumStems; ++i) {
         if (state.Stems[i] && state.Stems[i]->IsOpen()) {
@@ -276,28 +280,51 @@ void MusicDirector::PlaySynchronizedStems(const std::array<std::string, kNumStem
     }
 
     auto& state = GetMusicState();
-    std::lock_guard lock(state.Mutex);
-    EnsureInitializedLocked(state);
-    const SDL_AudioDeviceID deviceId = AudioManager::GetPlaybackDevice();
+    uint64_t loadGen = 0;
+    SDL_AudioDeviceID deviceId = 0;
+    {
+        std::lock_guard lock(state.Mutex);
+        EnsureInitializedLocked(state);
+        loadGen = ++state.LoadGeneration;
+        deviceId = AudioManager::GetPlaybackDevice();
 
-    // Stage all 3 stems first so partial open failure leaves existing music state intact
-    std::array<std::unique_ptr<AudioStreamTrack>, kNumStems> staged;
-    for (size_t i = 0; i < kNumStems; ++i) {
-        staged[i] = std::make_unique<AudioStreamTrack>();
-        if (!staged[i]->OpenFile(oggFilepaths[i], /*loop=*/true)) {
-            ENGINE_CORE_ERROR("MusicDirector: Failed to open stem {} ('{}')", i, oggFilepaths[i]);
-            return;
+        state.CombatTier = EvaluateCombatTier(state.TorchFuel, state.NearbyEnemyCount);
+        state.StemTargetWeights = GetTierTargetWeights(state.CombatTier);
+        if (fadeInSec > 0.0f) {
+            state.StemWeights.fill(0.0f);
+            state.CurrentTransitionSlewRate = 1.0f / std::max(0.01f, fadeInSec);
+            state.InTransition = true;
+        } else {
+            state.StemWeights = state.StemTargetWeights;
+            state.InTransition = false;
         }
-        staged[i]->SetAutoUpdate(false);
-        if (deviceId != 0) {
-            staged[i]->AttachDevice(deviceId);
-        }
-        staged[i]->SeekToStart();
-        staged[i]->PumpFrames(AudioStreamTrack::kDefaultTargetBufferedFrames);
+        state.Mode = MusicMode::SynchronizedStems;
     }
 
-    CommitSynchronizedStemsLocked(state, staged, fadeInSec);
-    ENGINE_CORE_INFO("MusicDirector: Started 3 synchronized stems in tier {}", static_cast<int>(state.CombatTier));
+    AudioManager::EnqueueStreamingTask([oggFilepaths, fadeInSec, loadGen, deviceId]() {
+        std::array<std::unique_ptr<AudioStreamTrack>, kNumStems> staged;
+        for (size_t i = 0; i < kNumStems; ++i) {
+            staged[i] = std::make_unique<AudioStreamTrack>();
+            if (!staged[i]->OpenFile(oggFilepaths[i], /*loop=*/true)) {
+                ENGINE_CORE_ERROR("MusicDirector: Failed to open stem {} ('{}')", i, oggFilepaths[i]);
+                return;
+            }
+            staged[i]->SetAutoUpdate(false);
+            if (deviceId != 0) {
+                staged[i]->AttachDevice(deviceId);
+            }
+            staged[i]->SeekToStart();
+            staged[i]->PumpFrames(AudioStreamTrack::kDefaultTargetBufferedFrames);
+        }
+
+        auto& s = GetMusicState();
+        std::lock_guard lock(s.Mutex);
+        if (s.LoadGeneration != loadGen) {
+            return;
+        }
+        CommitSynchronizedStemsLocked(s, staged, fadeInSec);
+        ENGINE_CORE_INFO("MusicDirector: Started 3 synchronized stems in tier {}", static_cast<int>(s.CombatTier));
+    });
 }
 
 void MusicDirector::PlaySynchronizedStemsFromMemory(
@@ -311,6 +338,7 @@ void MusicDirector::PlaySynchronizedStemsFromMemory(
 
     auto& state = GetMusicState();
     std::lock_guard lock(state.Mutex);
+    ++state.LoadGeneration;
     EnsureInitializedLocked(state);
     const SDL_AudioDeviceID deviceId = AudioManager::GetPlaybackDevice();
 
@@ -339,23 +367,46 @@ void MusicDirector::PlaySingleTrack(const std::string& oggFilepath, float crossf
     }
 
     auto& state = GetMusicState();
-    std::lock_guard lock(state.Mutex);
-    EnsureInitializedLocked(state);
-    const SDL_AudioDeviceID deviceId = AudioManager::GetPlaybackDevice();
+    uint64_t loadGen = 0;
+    SDL_AudioDeviceID deviceId = 0;
+    {
+        std::lock_guard lock(state.Mutex);
+        EnsureInitializedLocked(state);
+        loadGen = ++state.LoadGeneration;
+        deviceId = AudioManager::GetPlaybackDevice();
 
-    auto staged = std::make_unique<AudioStreamTrack>();
-    if (!staged->OpenFile(oggFilepath, /*loop=*/true)) {
-        ENGINE_CORE_ERROR("MusicDirector: Failed to open single track '{}'", oggFilepath);
-        return;
+        state.SingleTrackTargetWeight = 1.0f;
+        if (crossfadeSec > 0.0f) {
+            state.SingleTrackWeight = 0.0f;
+            state.CurrentTransitionSlewRate = 1.0f / std::max(0.01f, crossfadeSec);
+            state.InTransition = true;
+        } else {
+            state.SingleTrackWeight = 1.0f;
+            state.InTransition = false;
+        }
+        state.Mode = MusicMode::SingleTrack;
     }
-    staged->SetAutoUpdate(true);
-    if (deviceId != 0) {
-        staged->AttachDevice(deviceId);
-    }
-    staged->SeekToStart();
 
-    CommitSingleTrackLocked(state, staged, crossfadeSec);
-    ENGINE_CORE_INFO("MusicDirector: Playing single track '{}'", oggFilepath);
+    AudioManager::EnqueueStreamingTask([oggFilepath, crossfadeSec, loadGen, deviceId]() {
+        auto staged = std::make_unique<AudioStreamTrack>();
+        if (!staged->OpenFile(oggFilepath, /*loop=*/true)) {
+            ENGINE_CORE_ERROR("MusicDirector: Failed to open single track '{}'", oggFilepath);
+            return;
+        }
+        staged->SetAutoUpdate(true);
+        if (deviceId != 0) {
+            staged->AttachDevice(deviceId);
+        }
+        staged->SeekToStart();
+
+        auto& s = GetMusicState();
+        std::lock_guard lock(s.Mutex);
+        if (s.LoadGeneration != loadGen) {
+            return;
+        }
+        CommitSingleTrackLocked(s, staged, crossfadeSec);
+        ENGINE_CORE_INFO("MusicDirector: Playing single track '{}'", oggFilepath);
+    });
 }
 
 void MusicDirector::PlaySingleTrackFromMemory(std::span<const uint8_t> oggBuffer,
@@ -368,6 +419,7 @@ void MusicDirector::PlaySingleTrackFromMemory(std::span<const uint8_t> oggBuffer
 
     auto& state = GetMusicState();
     std::lock_guard lock(state.Mutex);
+    ++state.LoadGeneration;
     EnsureInitializedLocked(state);
     const SDL_AudioDeviceID deviceId = AudioManager::GetPlaybackDevice();
 
@@ -413,6 +465,7 @@ void MusicDirector::Update(float unscaledDt) {
 void MusicDirector::Stop(float fadeOutSec) {
     auto& state = GetMusicState();
     std::lock_guard lock(state.Mutex);
+    ++state.LoadGeneration;
     if (fadeOutSec <= 0.0f) {
         state.StemWeights.fill(0.0f);
         state.StemTargetWeights.fill(0.0f);
@@ -441,6 +494,8 @@ void MusicDirector::Stop(float fadeOutSec) {
 void MusicDirector::Shutdown() {
     auto& state = GetMusicState();
     std::lock_guard lock(state.Mutex);
+    ++state.LoadGeneration;
+    state.StemRefillPending.store(false, std::memory_order_release);
     for (auto& stem : state.Stems) {
         if (stem) {
             stem->Close();

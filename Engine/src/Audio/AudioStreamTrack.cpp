@@ -55,6 +55,7 @@ void AudioStreamTrack::MoveFrom(AudioStreamTrack&& other) noexcept {
     m_SetupMemoryBytes = std::exchange(other.m_SetupMemoryBytes, 0);
     m_TargetBufferedFrames = std::exchange(other.m_TargetBufferedFrames, kDefaultTargetBufferedFrames);
     m_Gain = std::exchange(other.m_Gain, 1.0f);
+    m_LastAppliedGain = std::exchange(other.m_LastAppliedGain, -1.0f);
     m_Looping = std::exchange(other.m_Looping, true);
     m_AutoUpdate = std::exchange(other.m_AutoUpdate, true);
     m_BusPaused = std::exchange(other.m_BusPaused, false);
@@ -201,6 +202,7 @@ void AudioStreamTrack::ReleaseAudioStreamInternal() noexcept {
     }
     m_AttachedDevice = 0;
     m_OwnsDeviceStream = false;
+    m_LastAppliedGain = -1.0f;
 }
 
 bool AudioStreamTrack::AttachDevice(SDL_AudioDeviceID deviceId) {
@@ -220,6 +222,7 @@ bool AudioStreamTrack::AttachDevice(SDL_AudioDeviceID deviceId) {
     m_AttachedDevice = deviceId;
     m_OwnsDeviceStream = false;
     SDL_SetAudioStreamGain(m_Stream, m_Gain);
+    m_LastAppliedGain = m_Gain;
     return true;
 }
 
@@ -231,16 +234,25 @@ bool AudioStreamTrack::EnsureAudioStream() {
         return false;
     }
 
-    m_Stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &m_Spec, nullptr, nullptr);
-    if (!m_Stream) {
-        // Headless CI / systems without audio hardware gracefully continue decoding without OS playback
-        ENGINE_CORE_WARN("AudioStreamTrack: No audio playback device available for '{}': {}", m_Filepath, SDL_GetError());
+    const SDL_AudioDeviceID playbackDevice = AudioManager::GetPlaybackDevice();
+    if (playbackDevice == 0) {
         return false;
     }
 
-    m_OwnsDeviceStream = true;
-    m_AttachedDevice = 0;
+    SDL_AudioStream* stream = SDL_CreateAudioStream(&m_Spec, nullptr);
+    if (!stream) {
+        ENGINE_CORE_WARN("AudioStreamTrack: Failed to create audio stream for '{}': {}", m_Filepath, SDL_GetError());
+        return false;
+    }
+
+    m_Stream = stream;
+    m_AttachedDevice = playbackDevice;
+    m_OwnsDeviceStream = false;
     SDL_SetAudioStreamGain(m_Stream, m_Gain);
+    m_LastAppliedGain = m_Gain;
+    if (m_IsPlaying && !m_BusPaused) {
+        SDL_BindAudioStream(m_AttachedDevice, m_Stream);
+    }
     return true;
 }
 
@@ -502,9 +514,14 @@ bool AudioStreamTrack::IsBusPaused() const noexcept {
 
 void AudioStreamTrack::SetGain(float gain) noexcept {
     std::lock_guard lock(m_TrackMutex);
-    m_Gain = std::max(0.0f, gain);
-    if (m_Stream) {
+    const float clamped = std::max(0.0f, gain);
+    if (std::abs(m_Gain - clamped) < 1e-4f && (!m_Stream || std::abs(m_LastAppliedGain - clamped) < 1e-4f)) {
+        return;
+    }
+    m_Gain = clamped;
+    if (m_Stream && std::abs(m_LastAppliedGain - m_Gain) >= 1e-4f) {
         SDL_SetAudioStreamGain(m_Stream, m_Gain);
+        m_LastAppliedGain = m_Gain;
     }
 }
 

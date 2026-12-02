@@ -1379,4 +1379,38 @@ TEST(MusicDirectorTest, FadeInZeroGainAndFadeOutZeroWeightStemStop) {
     Engine::AudioManager::Shutdown();
 }
 
+TEST(MusicDirectorTest, StressStartStopAndStemSwitchingWithoutDeadlockOrLeak) {
+    Engine::AudioManager::Init(48);
+    Engine::MusicDirector::Shutdown();
+
+    const auto oggSpan = std::span<const uint8_t>(Engine::TestFixtures::kTestOggData);
+    const std::array<std::span<const uint8_t>, 3> buffers = { oggSpan, oggSpan, oggSpan };
+
+    const auto wavBytes = BuildSyntheticWavPCM16(44100u, 1u, 1024u);
+    auto clip = Engine::AudioClip::CreateFromMemory(wavBytes, "stress_sfx.wav");
+    ASSERT_NE(clip, nullptr);
+    const std::array<std::shared_ptr<Engine::AudioClip>, 2> variations = { clip, clip };
+
+    for (int iter = 0; iter < 30; ++iter) {
+        Engine::MusicDirector::PlaySynchronizedStemsFromMemory(buffers, /*fadeInSec=*/0.05f);
+        Engine::MusicDirector::UpdateCombatState(static_cast<float>(iter % 10) / 10.0f, static_cast<uint32_t>(iter % 8), 0.016f);
+
+        Engine::SoundPlayParams sp{};
+        sp.SpatializedXZ = (iter % 2 == 0);
+        sp.WorldPos = { static_cast<float>(iter % 5), 0.0f, 1.0f };
+        const auto h = Engine::AudioManager::PlayRandomVariation(variations, sp);
+        EXPECT_NE(h, Engine::kInvalidVoiceHandle);
+
+        Engine::AudioManager::Update({ 0.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f });
+        Engine::MusicDirector::PlaySingleTrackFromMemory(oggSpan, /*crossfadeSec=*/0.05f, "stress_single.ogg");
+        Engine::MusicDirector::Update(0.016f);
+        Engine::AudioManager::StopVoice(h);
+        Engine::MusicDirector::Stop(0.0f);
+    }
+
+    EXPECT_EQ(Engine::AudioManager::GetActiveVoiceCount(), 0u);
+    Engine::MusicDirector::Shutdown();
+    Engine::AudioManager::Shutdown();
+}
+
 } // namespace

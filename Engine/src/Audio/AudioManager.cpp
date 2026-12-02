@@ -8,11 +8,13 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
-#include <cstdlib>
+#include <condition_variable>
 #include <cstring>
+#include <deque>
 #include <limits>
 #include <mutex>
 #include <span>
+#include <thread>
 #include <vector>
 
 namespace Engine {
@@ -44,8 +46,8 @@ TrackRegistryState& GetTrackRegistry() {
     return instance;
 }
 
-// Audio Buses
-std::array<float, static_cast<size_t>(AudioBus::Count)> s_BusVolumes = {
+// Audio Buses (lock-free atomic reads)
+std::array<std::atomic<float>, static_cast<size_t>(AudioBus::Count)> s_BusVolumes = {
     1.0f, // Master
     1.0f, // Music
     1.0f, // SFX
@@ -56,6 +58,33 @@ std::array<float, static_cast<size_t>(AudioBus::Count)> s_BusVolumes = {
 std::array<std::atomic<bool>, static_cast<size_t>(AudioBus::Count)> s_BusPaused = {
     false, false, false, false, false
 };
+
+// Dedicated background streaming thread for OGG Vorbis open/prime/refill
+std::thread s_StreamThread;
+std::mutex s_StreamQueueMutex;
+std::condition_variable s_StreamCV;
+std::deque<std::function<void()>> s_StreamTasks;
+std::atomic<bool> s_StreamThreadRunning{ false };
+
+[[nodiscard]] float NextRandomUnitFloat() noexcept {
+    thread_local uint64_t t_RngState = 0x9E3779B97F4A7C15ULL;
+    t_RngState += 0x9E3779B97F4A7C15ULL;
+    uint64_t z = t_RngState;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    z ^= (z >> 31);
+    constexpr double kInv24 = 1.0 / 16777216.0;
+    return static_cast<float>(static_cast<double>((z >> 40) & 0xFFFFFFULL) * kInv24);
+}
+
+[[nodiscard]] uint64_t NextRandomU64() noexcept {
+    thread_local uint64_t t_RngState = 0xD1B54A32D192ED03ULL;
+    t_RngState += 0x9E3779B97F4A7C15ULL;
+    uint64_t z = t_RngState;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    return z ^ (z >> 31);
+}
 
 // Handle representation: 12-bit slot index (up to 4096 voices), 20-bit generation
 constexpr uint32_t kVoiceIndexBits = 12u;
@@ -81,14 +110,17 @@ glm::vec3 s_ListenerRight{ 1.0f, 0.0f, 0.0f };
 // Voice Pool
 constexpr size_t kSpatialChunkFrames = 2048u;
 constexpr size_t kSpatialTargetBufferedFrames = 4096u;
+constexpr uint32_t kInvalidActivePos = ~0u;
 
 struct VoiceSlot {
     VoiceHandle Handle = kInvalidVoiceHandle;
     uint32_t Generation = 1;
+    uint32_t ActiveListPos = kInvalidActivePos;
     SDL_AudioStream* Stream = nullptr;
     std::shared_ptr<AudioClip> Clip;
     SoundPlayParams Params;
     float EffectiveGain = 1.0f;
+    float LastAppliedGain = -1.0f;
     float CalculatedAttenuation = 1.0f;
     float CalculatedPan = 0.0f;
     float PitchRatio = 1.0f;
@@ -97,7 +129,6 @@ struct VoiceSlot {
     bool Active = false;
     bool UserPaused = false;
     bool BusPaused = false;
-    std::vector<int16_t> PannedBuffer;
 };
 
 [[nodiscard]] bool IsSlotPaused(const VoiceSlot& slot) noexcept {
@@ -105,7 +136,39 @@ struct VoiceSlot {
 }
 
 std::vector<VoiceSlot> s_VoicePool;
+std::vector<uint32_t> s_ActiveVoiceIndices;
+std::vector<uint32_t> s_FreeVoiceIndices;
+std::vector<int16_t> s_PannedScratch;
 std::atomic<uint64_t (*)() noexcept> s_TestClockMs{ nullptr };
+
+void ActivateVoiceSlot(uint32_t slotIdx) {
+    auto& slot = s_VoicePool[slotIdx];
+    if (slot.ActiveListPos == kInvalidActivePos) {
+        slot.ActiveListPos = static_cast<uint32_t>(s_ActiveVoiceIndices.size());
+        s_ActiveVoiceIndices.push_back(slotIdx);
+    }
+    slot.Active = true;
+}
+
+void DeactivateVoiceSlot(uint32_t slotIdx) {
+    auto& slot = s_VoicePool[slotIdx];
+    if (slot.ActiveListPos != kInvalidActivePos && slot.ActiveListPos < s_ActiveVoiceIndices.size()) {
+        const uint32_t pos = slot.ActiveListPos;
+        const uint32_t backIdx = s_ActiveVoiceIndices.back();
+        s_ActiveVoiceIndices[pos] = backIdx;
+        s_VoicePool[backIdx].ActiveListPos = pos;
+        s_ActiveVoiceIndices.pop_back();
+    }
+    slot.ActiveListPos = kInvalidActivePos;
+    slot.Active = false;
+    slot.UserPaused = false;
+    slot.BusPaused = false;
+    slot.CursorFrame = 0u;
+    slot.Generation = (slot.Generation >= kVoiceGenerationMask) ? 1u : (slot.Generation + 1u);
+    slot.Handle = kInvalidVoiceHandle;
+    slot.Clip.reset();
+    s_FreeVoiceIndices.push_back(slotIdx);
+}
 
 uint64_t GetCurrentTimeMs() {
     if (auto* testClock = s_TestClockMs.load(std::memory_order_acquire)) {
@@ -121,10 +184,17 @@ uint64_t GetCurrentTimeMs() {
 float ComputeEffectiveGain(const SoundPlayParams& params, float attenuation) noexcept {
     const size_t masterIdx = static_cast<size_t>(AudioBus::Master);
     const size_t busIdx = static_cast<size_t>(params.Bus);
-    const float masterVol = (masterIdx < s_BusVolumes.size()) ? s_BusVolumes[masterIdx] : 1.0f;
-    const float busVol = (busIdx < s_BusVolumes.size()) ? s_BusVolumes[busIdx] : 1.0f;
+    const float masterVol = (masterIdx < s_BusVolumes.size()) ? s_BusVolumes[masterIdx].load(std::memory_order_relaxed) : 1.0f;
+    const float busVol = (busIdx < s_BusVolumes.size()) ? s_BusVolumes[busIdx].load(std::memory_order_relaxed) : 1.0f;
     const float atten = params.SpatializedXZ ? attenuation : 1.0f;
     return std::clamp(masterVol * busVol * params.Volume * atten, 0.0f, 1.0f);
+}
+
+void ApplyGainIfChanged(VoiceSlot& slot) noexcept {
+    if (slot.Stream && std::abs(slot.LastAppliedGain - slot.EffectiveGain) >= 1e-4f) {
+        SDL_SetAudioStreamGain(slot.Stream, slot.EffectiveGain);
+        slot.LastAppliedGain = slot.EffectiveGain;
+    }
 }
 
 void ApplySpatialParamsToVoice(VoiceSlot& slot,
@@ -148,9 +218,7 @@ void ApplySpatialParamsToVoice(VoiceSlot& slot,
         );
     }
     slot.EffectiveGain = ComputeEffectiveGain(slot.Params, slot.CalculatedAttenuation);
-    if (slot.Stream) {
-        SDL_SetAudioStreamGain(slot.Stream, slot.EffectiveGain);
-    }
+    ApplyGainIfChanged(slot);
 }
 
 void PumpSpatialVoiceChunks(VoiceSlot& slot) {
@@ -173,6 +241,10 @@ void PumpSpatialVoiceChunks(VoiceSlot& slot) {
 
     const int queuedBytes = SDL_GetAudioStreamQueued(slot.Stream);
     size_t queuedFrames = (queuedBytes > 0) ? (static_cast<size_t>(queuedBytes) / (2u * sizeof(int16_t))) : 0u;
+    if (queuedFrames >= kSpatialTargetBufferedFrames) {
+        return;
+    }
+
     const auto* srcSamples = reinterpret_cast<const int16_t*>(clipBuffer);
     const SpatialAudio::PanGains gains = SpatialAudio::CalculateConstantPowerGains(slot.CalculatedPan);
 
@@ -186,15 +258,15 @@ void PumpSpatialVoiceChunks(VoiceSlot& slot) {
         }
 
         const size_t framesToPush = std::min(kSpatialChunkFrames, totalFrames - slot.CursorFrame);
-        slot.PannedBuffer.resize(framesToPush * 2u);
+        s_PannedScratch.resize(framesToPush * 2u);
 
         if (channels == 1u) {
             for (size_t i = 0; i < framesToPush; ++i) {
                 const float s = static_cast<float>(srcSamples[slot.CursorFrame + i]);
                 const float left = std::clamp(s * gains.Left, -32768.0f, 32767.0f);
                 const float right = std::clamp(s * gains.Right, -32768.0f, 32767.0f);
-                slot.PannedBuffer[i * 2u + 0u] = static_cast<int16_t>(left);
-                slot.PannedBuffer[i * 2u + 1u] = static_cast<int16_t>(right);
+                s_PannedScratch[i * 2u + 0u] = static_cast<int16_t>(left);
+                s_PannedScratch[i * 2u + 1u] = static_cast<int16_t>(right);
             }
         } else {
             constexpr float kSqrt2 = 1.41421356f;
@@ -204,15 +276,15 @@ void PumpSpatialVoiceChunks(VoiceSlot& slot) {
                 const float sR = static_cast<float>(srcSamples[srcIdx + 1u]);
                 const float left = std::clamp(sL * gains.Left * kSqrt2, -32768.0f, 32767.0f);
                 const float right = std::clamp(sR * gains.Right * kSqrt2, -32768.0f, 32767.0f);
-                slot.PannedBuffer[i * 2u + 0u] = static_cast<int16_t>(left);
-                slot.PannedBuffer[i * 2u + 1u] = static_cast<int16_t>(right);
+                s_PannedScratch[i * 2u + 0u] = static_cast<int16_t>(left);
+                s_PannedScratch[i * 2u + 1u] = static_cast<int16_t>(right);
             }
         }
 
         SDL_PutAudioStreamData(
             slot.Stream,
-            slot.PannedBuffer.data(),
-            static_cast<int>(slot.PannedBuffer.size() * sizeof(int16_t))
+            s_PannedScratch.data(),
+            static_cast<int>(s_PannedScratch.size() * sizeof(int16_t))
         );
         slot.CursorFrame += framesToPush;
         queuedFrames += framesToPush;
@@ -230,10 +302,10 @@ void PutVoiceData(VoiceSlot& slot,
     slot.CursorFrame = 0u;
     ApplySpatialParamsToVoice(slot, listenerPos, listenerRight);
 
-    // Apply pitch frequency ratio
+    // Apply pitch frequency ratio (lock-free SplitMix64)
     float pitchRatio = 1.0f;
     if (slot.Params.PitchMax > slot.Params.PitchMin) {
-        const float t = static_cast<float>(rand()) / static_cast<float>(RAND_MAX);
+        const float t = NextRandomUnitFloat();
         pitchRatio = slot.Params.PitchMin + t * (slot.Params.PitchMax - slot.Params.PitchMin);
     } else {
         pitchRatio = slot.Params.PitchMin;
@@ -245,13 +317,15 @@ void PutVoiceData(VoiceSlot& slot,
     const uint8_t* clipBuffer = slot.Clip->GetBuffer();
     const uint32_t clipBytes = slot.Clip->GetLength();
 
+    // Bind active stream to playback device before setting format/pushing PCM so SDL3 has dst_spec
+    SetStreamPaused(slot.Stream, IsSlotPaused(slot));
+
     if (slot.Params.SpatializedXZ) {
         if (clipSpec.format != SDL_AUDIO_S16 || clipSpec.channels <= 0 || clipSpec.channels > 2) {
             ENGINE_CORE_WARN("AudioManager::PutVoiceData: Non-S16 or unsupported channel count ({}) for spatialized voice. Falling back to non-spatialized stream.",
                              clipSpec.channels);
             SDL_SetAudioStreamFormat(slot.Stream, &clipSpec, s_PlaybackDevice != 0 ? nullptr : &clipSpec);
             SDL_PutAudioStreamData(slot.Stream, clipBuffer, static_cast<int>(clipBytes));
-            SetStreamPaused(slot.Stream, IsSlotPaused(slot));
             return;
         }
 
@@ -267,8 +341,47 @@ void PutVoiceData(VoiceSlot& slot,
         SDL_SetAudioStreamFormat(slot.Stream, &clipSpec, s_PlaybackDevice != 0 ? nullptr : &clipSpec);
         SDL_PutAudioStreamData(slot.Stream, clipBuffer, static_cast<int>(clipBytes));
     }
+}
 
-    SetStreamPaused(slot.Stream, IsSlotPaused(slot));
+void StreamThreadMain() {
+    std::vector<AudioStreamTrack*> trackSnapshot;
+    while (s_StreamThreadRunning.load(std::memory_order_acquire)) {
+        std::function<void()> task;
+        {
+            std::unique_lock qlock(s_StreamQueueMutex);
+            s_StreamCV.wait_for(qlock, std::chrono::milliseconds(10), []() {
+                return !s_StreamThreadRunning.load(std::memory_order_acquire) || !s_StreamTasks.empty();
+            });
+            if (!s_StreamThreadRunning.load(std::memory_order_acquire)) {
+                break;
+            }
+            if (!s_StreamTasks.empty()) {
+                task = std::move(s_StreamTasks.front());
+                s_StreamTasks.pop_front();
+            }
+        }
+
+        if (task) {
+            task();
+            continue;
+        }
+
+        if (!s_TrackRegistryDestroyed.load(std::memory_order_acquire)) {
+            auto& registry = GetTrackRegistry();
+            if (registry.Alive.load(std::memory_order_acquire)) {
+                std::lock_guard trackLock(registry.Mutex);
+                trackSnapshot.clear();
+                for (AudioStreamTrack* track : registry.Tracks) {
+                    if (track && track->IsPlaying() && track->IsAutoUpdateEnabled() && !track->IsBusPaused()) {
+                        trackSnapshot.push_back(track);
+                    }
+                }
+                for (AudioStreamTrack* track : trackSnapshot) {
+                    track->Update();
+                }
+            }
+        }
+    }
 }
 
 } // namespace
@@ -289,54 +402,67 @@ void AudioManager::Init(uint32_t maxVoices) {
         return;
     }
 
-    std::lock_guard lock(s_AudioMutex);
-    s_PlaybackDevice = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr);
-    if (s_PlaybackDevice == 0) {
-        ENGINE_CORE_WARN("AudioManager::Init: No physical audio device opened (operating in virtualized headless mode): {}", SDL_GetError());
-    } else {
-        ENGINE_CORE_INFO("AudioManager opened logical playback device ID {}", s_PlaybackDevice);
-    }
-
-    s_BusVolumes.fill(1.0f);
-    for (auto& paused : s_BusPaused) {
-        paused.store(false, std::memory_order_release);
-    }
-    s_ListenerPos = glm::vec3(0.0f);
-    s_ListenerRight = glm::vec3(1.0f, 0.0f, 0.0f);
-
-    const uint32_t clampedVoices = std::clamp(maxVoices, 1u, kVoiceIndexMask + 1u);
-    s_VoicePool.resize(clampedVoices);
-    SDL_AudioSpec defaultSpec{};
-    defaultSpec.format = SDL_AUDIO_S16;
-    defaultSpec.channels = 2;
-    defaultSpec.freq = 44100;
-
-    for (size_t i = 0; i < s_VoicePool.size(); ++i) {
-        auto& slot = s_VoicePool[i];
-        slot.Generation = 1;
-        slot.Handle = kInvalidVoiceHandle;
-        slot.Active = false;
-        slot.UserPaused = false;
-        slot.BusPaused = false;
-        slot.CursorFrame = 0u;
-        slot.EffectiveGain = 1.0f;
-        slot.CalculatedAttenuation = 1.0f;
-        slot.CalculatedPan = 0.0f;
-        slot.PitchRatio = 1.0f;
-        slot.StartTimeMs = 0;
-
-        if (s_PlaybackDevice != 0) {
-            slot.Stream = SDL_CreateAudioStream(&defaultSpec, nullptr);
-            if (slot.Stream) {
-                SDL_BindAudioStream(s_PlaybackDevice, slot.Stream);
-            }
+    {
+        std::lock_guard lock(s_AudioMutex);
+        s_PlaybackDevice = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr);
+        if (s_PlaybackDevice == 0) {
+            ENGINE_CORE_WARN("AudioManager::Init: No physical audio device opened (operating in virtualized headless mode): {}", SDL_GetError());
         } else {
-            slot.Stream = SDL_CreateAudioStream(&defaultSpec, &defaultSpec);
+            ENGINE_CORE_INFO("AudioManager opened logical playback device ID {}", s_PlaybackDevice);
         }
+
+        for (auto& vol : s_BusVolumes) {
+            vol.store(1.0f, std::memory_order_relaxed);
+        }
+        for (auto& paused : s_BusPaused) {
+            paused.store(false, std::memory_order_release);
+        }
+        s_ListenerPos = glm::vec3(0.0f);
+        s_ListenerRight = glm::vec3(1.0f, 0.0f, 0.0f);
+
+        const uint32_t clampedVoices = std::clamp(maxVoices, 1u, kVoiceIndexMask + 1u);
+        s_VoicePool.resize(clampedVoices);
+        s_ActiveVoiceIndices.clear();
+        s_ActiveVoiceIndices.reserve(clampedVoices);
+        s_FreeVoiceIndices.clear();
+        s_FreeVoiceIndices.reserve(clampedVoices);
+
+        SDL_AudioSpec defaultSpec{};
+        defaultSpec.format = SDL_AUDIO_S16;
+        defaultSpec.channels = 2;
+        defaultSpec.freq = 44100;
+
+        for (size_t i = 0; i < s_VoicePool.size(); ++i) {
+            auto& slot = s_VoicePool[i];
+            slot.Generation = 1;
+            slot.ActiveListPos = kInvalidActivePos;
+            slot.Handle = kInvalidVoiceHandle;
+            slot.Active = false;
+            slot.UserPaused = false;
+            slot.BusPaused = false;
+            slot.CursorFrame = 0u;
+            slot.EffectiveGain = 1.0f;
+            slot.LastAppliedGain = -1.0f;
+            slot.CalculatedAttenuation = 1.0f;
+            slot.CalculatedPan = 0.0f;
+            slot.PitchRatio = 1.0f;
+            slot.StartTimeMs = 0;
+
+            // Leave pre-allocated voice streams unbound until PlayOneShot activates them
+            slot.Stream = (s_PlaybackDevice != 0)
+                ? SDL_CreateAudioStream(&defaultSpec, nullptr)
+                : SDL_CreateAudioStream(&defaultSpec, &defaultSpec);
+        }
+        for (size_t i = s_VoicePool.size(); i > 0; --i) {
+            s_FreeVoiceIndices.push_back(static_cast<uint32_t>(i - 1));
+        }
+
+        s_AudioInitialized.store(true, std::memory_order_release);
+        ENGINE_CORE_INFO("AudioManager initialized successfully with {} voices", clampedVoices);
     }
 
-    s_AudioInitialized.store(true, std::memory_order_release);
-    ENGINE_CORE_INFO("AudioManager initialized successfully with {} voices", clampedVoices);
+    s_StreamThreadRunning.store(true, std::memory_order_release);
+    s_StreamThread = std::thread(StreamThreadMain);
 }
 
 void AudioManager::Shutdown() {
@@ -346,6 +472,17 @@ void AudioManager::Shutdown() {
     if (!s_AudioInitialized.exchange(false, std::memory_order_acq_rel)) {
         ENGINE_CORE_INFO("AudioManager shut down");
         return;
+    }
+
+    // Stop background streaming thread before tearing down tracks/streams/device
+    s_StreamThreadRunning.store(false, std::memory_order_release);
+    s_StreamCV.notify_all();
+    if (s_StreamThread.joinable()) {
+        s_StreamThread.join();
+    }
+    {
+        std::lock_guard qlock(s_StreamQueueMutex);
+        s_StreamTasks.clear();
     }
 
     if (!s_TrackRegistryDestroyed.load(std::memory_order_acquire)) {
@@ -371,13 +508,16 @@ void AudioManager::Shutdown() {
                 slot.Stream = nullptr;
             }
             slot.Active = false;
+            slot.ActiveListPos = kInvalidActivePos;
             slot.UserPaused = false;
             slot.BusPaused = false;
             slot.CursorFrame = 0u;
             slot.Clip.reset();
-            slot.PannedBuffer.clear();
         }
         s_VoicePool.clear();
+        s_ActiveVoiceIndices.clear();
+        s_FreeVoiceIndices.clear();
+        s_PannedScratch.clear();
 
         if (s_PlaybackDevice != 0) {
             SDL_CloseAudioDevice(s_PlaybackDevice);
@@ -400,11 +540,10 @@ void UpdateInternal(const glm::vec3& listenerWorldPos, const glm::vec3& listener
 
         const uint64_t nowMs = GetCurrentTimeMs();
 
-        for (size_t i = 0; i < s_VoicePool.size(); ++i) {
-            auto& slot = s_VoicePool[i];
-            if (!slot.Active) {
-                continue;
-            }
+        size_t activeIdx = 0;
+        while (activeIdx < s_ActiveVoiceIndices.size()) {
+            const uint32_t slotIdx = s_ActiveVoiceIndices[activeIdx];
+            auto& slot = s_VoicePool[slotIdx];
 
             bool voiceFinished = false;
             if (slot.Stream) {
@@ -444,14 +583,8 @@ void UpdateInternal(const glm::vec3& listenerWorldPos, const glm::vec3& listener
                         SDL_ClearAudioStream(slot.Stream);
                         SetStreamPaused(slot.Stream, true);
                     }
-                    slot.Active = false;
-                    slot.UserPaused = false;
-                    slot.BusPaused = false;
-                    slot.CursorFrame = 0u;
-                    slot.Generation = (slot.Generation >= kVoiceGenerationMask) ? 1u : (slot.Generation + 1u);
-                    slot.Handle = kInvalidVoiceHandle;
-                    slot.Clip.reset();
-                    continue;
+                    DeactivateVoiceSlot(slotIdx);
+                    continue; // swap-and-pop replaced activeIdx with back element
                 }
             }
 
@@ -459,20 +592,11 @@ void UpdateInternal(const glm::vec3& listenerWorldPos, const glm::vec3& listener
                 ApplySpatialParamsToVoice(slot, s_ListenerPos, s_ListenerRight);
                 PumpSpatialVoiceChunks(slot);
             }
+            ++activeIdx;
         }
     }
 
-    if (!s_TrackRegistryDestroyed.load(std::memory_order_acquire)) {
-        auto& registry = GetTrackRegistry();
-        if (registry.Alive.load(std::memory_order_acquire)) {
-            std::lock_guard trackLock(registry.Mutex);
-            for (AudioStreamTrack* track : registry.Tracks) {
-                if (track && track->IsPlaying() && track->IsAutoUpdateEnabled() && !track->IsBusPaused()) {
-                    track->Update();
-                }
-            }
-        }
-    }
+    s_StreamCV.notify_one();
 }
 } // namespace
 
@@ -501,14 +625,13 @@ void AudioManager::SetBusVolume(AudioBus bus, float volume01) {
     }
 
     std::lock_guard lock(s_AudioMutex);
-    s_BusVolumes[busIdx] = std::clamp(volume01, 0.0f, 1.0f);
+    s_BusVolumes[busIdx].store(std::clamp(volume01, 0.0f, 1.0f), std::memory_order_relaxed);
 
-    for (auto& slot : s_VoicePool) {
-        if (slot.Active && (bus == AudioBus::Master || slot.Params.Bus == bus)) {
+    for (uint32_t slotIdx : s_ActiveVoiceIndices) {
+        auto& slot = s_VoicePool[slotIdx];
+        if (bus == AudioBus::Master || slot.Params.Bus == bus) {
             slot.EffectiveGain = ComputeEffectiveGain(slot.Params, slot.CalculatedAttenuation);
-            if (slot.Stream) {
-                SDL_SetAudioStreamGain(slot.Stream, slot.EffectiveGain);
-            }
+            ApplyGainIfChanged(slot);
         }
     }
 }
@@ -518,8 +641,7 @@ float AudioManager::GetBusVolume(AudioBus bus) noexcept {
     if (busIdx >= static_cast<size_t>(AudioBus::Count)) {
         return 0.0f;
     }
-    std::lock_guard lock(s_AudioMutex);
-    return s_BusVolumes[busIdx];
+    return s_BusVolumes[busIdx].load(std::memory_order_relaxed);
 }
 
 bool AudioManager::IsBusPaused(AudioBus bus) noexcept {
@@ -538,20 +660,19 @@ void AudioManager::StopBus(AudioBus bus) {
 
     {
         std::lock_guard lock(s_AudioMutex);
-        for (auto& slot : s_VoicePool) {
-            if (slot.Active && (bus == AudioBus::Master || slot.Params.Bus == bus)) {
+        size_t activeIdx = 0;
+        while (activeIdx < s_ActiveVoiceIndices.size()) {
+            const uint32_t slotIdx = s_ActiveVoiceIndices[activeIdx];
+            auto& slot = s_VoicePool[slotIdx];
+            if (bus == AudioBus::Master || slot.Params.Bus == bus) {
                 if (slot.Stream) {
                     SDL_ClearAudioStream(slot.Stream);
                     SetStreamPaused(slot.Stream, true);
                 }
-                slot.Active = false;
-                slot.UserPaused = false;
-                slot.BusPaused = false;
-                slot.CursorFrame = 0u;
-                slot.Generation = (slot.Generation >= kVoiceGenerationMask) ? 1u : (slot.Generation + 1u);
-                slot.Handle = kInvalidVoiceHandle;
-                slot.Clip.reset();
+                DeactivateVoiceSlot(slotIdx);
+                continue;
             }
+            ++activeIdx;
         }
     }
 
@@ -579,8 +700,9 @@ void AudioManager::PauseBus(AudioBus bus) {
     {
         std::lock_guard lock(s_AudioMutex);
         s_BusPaused[busIdx].store(true, std::memory_order_release);
-        for (auto& slot : s_VoicePool) {
-            if (slot.Active && (bus == AudioBus::Master || slot.Params.Bus == bus)) {
+        for (uint32_t slotIdx : s_ActiveVoiceIndices) {
+            auto& slot = s_VoicePool[slotIdx];
+            if (bus == AudioBus::Master || slot.Params.Bus == bus) {
                 slot.BusPaused = true;
                 SetStreamPaused(slot.Stream, true);
             }
@@ -614,8 +736,9 @@ void AudioManager::ResumeBus(AudioBus bus) {
         s_BusPaused[busIdx].store(false, std::memory_order_release);
         const bool masterPaused = s_BusPaused[static_cast<size_t>(AudioBus::Master)].load(std::memory_order_acquire);
         musicBusPaused = masterPaused || s_BusPaused[static_cast<size_t>(AudioBus::Music)].load(std::memory_order_acquire);
-        for (auto& slot : s_VoicePool) {
-            if (slot.Active && (bus == AudioBus::Master || slot.Params.Bus == bus)) {
+        for (uint32_t slotIdx : s_ActiveVoiceIndices) {
+            auto& slot = s_VoicePool[slotIdx];
+            if (bus == AudioBus::Master || slot.Params.Bus == bus) {
                 const size_t slotBusIdx = static_cast<size_t>(slot.Params.Bus);
                 const bool slotBusPaused = (slotBusIdx < s_BusPaused.size())
                     ? s_BusPaused[slotBusIdx].load(std::memory_order_acquire)
@@ -656,21 +779,30 @@ VoiceHandle AudioManager::PlayOneShot(const std::shared_ptr<AudioClip>& clip, co
         return kInvalidVoiceHandle;
     }
 
-    // 1. Search for inactive or finished voice slot
+    // 1. O(1) acquire from freelist, or reclaim finished non-looping active voice
     int chosenIndex = -1;
-    for (size_t i = 0; i < s_VoicePool.size(); ++i) {
-        auto& slot = s_VoicePool[i];
-        if (!slot.Active || (slot.Stream && SDL_GetAudioStreamAvailable(slot.Stream) == 0 && !slot.Params.Loop)) {
-            chosenIndex = static_cast<int>(i);
-            break;
+    if (!s_FreeVoiceIndices.empty()) {
+        chosenIndex = static_cast<int>(s_FreeVoiceIndices.back());
+        s_FreeVoiceIndices.pop_back();
+    } else {
+        for (uint32_t slotIdx : s_ActiveVoiceIndices) {
+            auto& slot = s_VoicePool[slotIdx];
+            if (slot.Stream && SDL_GetAudioStreamAvailable(slot.Stream) == 0 && !slot.Params.Loop) {
+                SDL_ClearAudioStream(slot.Stream);
+                SetStreamPaused(slot.Stream, true);
+                DeactivateVoiceSlot(slotIdx);
+                chosenIndex = static_cast<int>(s_FreeVoiceIndices.back());
+                s_FreeVoiceIndices.pop_back();
+                break;
+            }
         }
     }
 
     // 2. If pool is saturated, perform priority-based voice stealing
     if (chosenIndex < 0) {
         float lowestScore = std::numeric_limits<float>::max();
-        for (size_t i = 0; i < s_VoicePool.size(); ++i) {
-            const auto& slot = s_VoicePool[i];
+        for (uint32_t slotIdx : s_ActiveVoiceIndices) {
+            const auto& slot = s_VoicePool[slotIdx];
             if (slot.Params.Priority == 255) {
                 continue; // Protected critical voice
             }
@@ -680,13 +812,13 @@ VoiceHandle AudioManager::PlayOneShot(const std::shared_ptr<AudioClip>& clip, co
             const float score = priorityWeight * 10.0f + gainWeight * 100.0f + loopBonus;
             if (score < lowestScore) {
                 lowestScore = score;
-                chosenIndex = static_cast<int>(i);
+                chosenIndex = static_cast<int>(slotIdx);
             }
         }
 
-        // Fallback: if all voices were 255, steal the first slot
+        // Fallback: if all voices were 255, steal the first active slot
         if (chosenIndex < 0) {
-            chosenIndex = 0;
+            chosenIndex = !s_ActiveVoiceIndices.empty() ? static_cast<int>(s_ActiveVoiceIndices[0]) : 0;
         }
 
         auto& stolen = s_VoicePool[static_cast<size_t>(chosenIndex)];
@@ -694,9 +826,9 @@ VoiceHandle AudioManager::PlayOneShot(const std::shared_ptr<AudioClip>& clip, co
             SDL_ClearAudioStream(stolen.Stream);
             SetStreamPaused(stolen.Stream, true);
         }
-        stolen.Active = false;
-        stolen.Generation = (stolen.Generation >= kVoiceGenerationMask) ? 1u : (stolen.Generation + 1u);
-        stolen.Handle = kInvalidVoiceHandle;
+        DeactivateVoiceSlot(static_cast<uint32_t>(chosenIndex));
+        chosenIndex = static_cast<int>(s_FreeVoiceIndices.back());
+        s_FreeVoiceIndices.pop_back();
     }
 
     auto& slot = s_VoicePool[static_cast<size_t>(chosenIndex)];
@@ -705,7 +837,7 @@ VoiceHandle AudioManager::PlayOneShot(const std::shared_ptr<AudioClip>& clip, co
     slot.Clip = clip;
     slot.Params = params;
     slot.StartTimeMs = GetCurrentTimeMs();
-    slot.Active = true;
+    ActivateVoiceSlot(static_cast<uint32_t>(chosenIndex));
     const size_t busIdx = static_cast<size_t>(params.Bus);
     const bool busIsPaused = (busIdx < s_BusPaused.size())
         ? s_BusPaused[busIdx].load(std::memory_order_acquire)
@@ -729,24 +861,25 @@ VoiceHandle AudioManager::PlayRandomVariation(std::span<const std::shared_ptr<Au
         return PlayOneShot(variations[0], params);
     }
 
-    std::vector<size_t> validIndices;
-    validIndices.reserve(variations.size());
-    for (size_t i = 0; i < variations.size(); ++i) {
+    std::array<size_t, 64> stackValid{};
+    size_t validCount = 0;
+    const size_t cap = std::min(variations.size(), stackValid.size());
+    for (size_t i = 0; i < cap; ++i) {
         if (variations[i] && variations[i]->IsValid()) {
-            validIndices.push_back(i);
+            stackValid[validCount++] = i;
         }
     }
 
-    if (validIndices.empty()) {
+    if (validCount == 0) {
         return kInvalidVoiceHandle;
     }
 
-    static size_t s_LastPicked = 0;
-    size_t picked = validIndices[static_cast<size_t>(std::rand()) % validIndices.size()];
-    if (validIndices.size() > 1 && picked == s_LastPicked) {
-        picked = validIndices[static_cast<size_t>(std::rand()) % validIndices.size()];
+    thread_local size_t t_LastPicked = ~size_t(0);
+    size_t picked = stackValid[static_cast<size_t>(NextRandomU64() % validCount)];
+    if (validCount > 1 && picked == t_LastPicked) {
+        picked = stackValid[static_cast<size_t>(NextRandomU64() % validCount)];
     }
-    s_LastPicked = picked;
+    t_LastPicked = picked;
     return PlayOneShot(variations[picked], params);
 }
 
@@ -767,13 +900,7 @@ void AudioManager::StopVoice(VoiceHandle handle) {
             SDL_ClearAudioStream(slot.Stream);
             SetStreamPaused(slot.Stream, true);
         }
-        slot.Active = false;
-        slot.UserPaused = false;
-        slot.BusPaused = false;
-        slot.CursorFrame = 0u;
-        slot.Generation = (slot.Generation >= kVoiceGenerationMask) ? 1u : (slot.Generation + 1u);
-        slot.Handle = kInvalidVoiceHandle;
-        slot.Clip.reset();
+        DeactivateVoiceSlot(index);
     }
 }
 
@@ -883,13 +1010,7 @@ float AudioManager::GetVoiceFrequencyRatio(VoiceHandle handle) noexcept {
 
 uint32_t AudioManager::GetActiveVoiceCount() noexcept {
     std::lock_guard lock(s_AudioMutex);
-    uint32_t count = 0;
-    for (const auto& slot : s_VoicePool) {
-        if (slot.Active) {
-            count++;
-        }
-    }
-    return count;
+    return static_cast<uint32_t>(s_ActiveVoiceIndices.size());
 }
 
 void AudioManager::SetListener(const glm::vec3& listenerWorldPos, const glm::vec3& listenerRightXZ) {
@@ -948,6 +1069,30 @@ void AudioManager::UnregisterStreamTrack(AudioStreamTrack* track) {
 SDL_AudioDeviceID AudioManager::GetPlaybackDevice() noexcept {
     std::lock_guard lock(s_AudioMutex);
     return s_PlaybackDevice;
+}
+
+float AudioManager::GetMusicBusGain() noexcept {
+    return s_BusVolumes[static_cast<size_t>(AudioBus::Master)].load(std::memory_order_relaxed) *
+           s_BusVolumes[static_cast<size_t>(AudioBus::Music)].load(std::memory_order_relaxed);
+}
+
+void AudioManager::EnqueueStreamingTask(std::function<void()> task) {
+    if (!task) {
+        return;
+    }
+    if (!s_StreamThreadRunning.load(std::memory_order_acquire)) {
+        task();
+        return;
+    }
+    {
+        std::lock_guard qlock(s_StreamQueueMutex);
+        s_StreamTasks.push_back(std::move(task));
+    }
+    s_StreamCV.notify_one();
+}
+
+void AudioManager::NotifyStreamThread() noexcept {
+    s_StreamCV.notify_one();
 }
 
 } // namespace Engine

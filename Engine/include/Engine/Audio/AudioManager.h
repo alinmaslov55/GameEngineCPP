@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <glm/glm.hpp>
 #include <memory>
 #include <span>
@@ -131,6 +132,9 @@ public:
     static void RegisterStreamTrack(AudioStreamTrack* track);
     static void UnregisterStreamTrack(AudioStreamTrack* track);
     [[nodiscard]] static SDL_AudioDeviceID GetPlaybackDevice() noexcept;
+    [[nodiscard]] static float GetMusicBusGain() noexcept;
+    static void EnqueueStreamingTask(std::function<void()> task);
+    static void NotifyStreamThread() noexcept;
 
     // Deterministic clock override for unit testing (pass nullptr to restore steady_clock)
     static void SetClockForTesting(uint64_t (*clockFn)() noexcept) noexcept;
