@@ -48,16 +48,16 @@ class GameObject : public Object {
 public:
     explicit GameObject(std::string_view name = "GameObject") : Object(name) {
         ENGINE_CORE_DEBUG("GameObject '{}' created (UUID: {})", GetName(), GetUUID());
-        m_Transform = AddComponent<Transform>();
+        InitInlineTransform();
     }
 
     GameObject(uint64_t uuid, std::string_view name) : Object(uuid, name) {
         ENGINE_CORE_DEBUG("GameObject '{}' created with UUID: {}", GetName(), GetUUID());
-        m_Transform = AddComponent<Transform>();
+        InitInlineTransform();
     }
 
-    [[nodiscard]] Transform* GetTransform() noexcept { return m_Transform; }
-    [[nodiscard]] const Transform* GetTransform() const noexcept { return m_Transform; }
+    [[nodiscard]] Transform* GetTransform() noexcept { return &m_Transform; }
+    [[nodiscard]] const Transform* GetTransform() const noexcept { return &m_Transform; }
 
     [[nodiscard]] Scene* GetScene() const noexcept { return m_Scene; }
     void SetScene(Scene* scene) noexcept;
@@ -83,7 +83,7 @@ public:
     [[nodiscard]] bool HasComponent() const noexcept {
         using CleanT = std::remove_cv_t<T>;
         if constexpr (std::is_same_v<CleanT, Transform>) {
-            return m_Transform != nullptr;
+            return true;
         } else if constexpr (std::is_final_v<CleanT> || Detail::IsRegisteredPolymorphicBase<CleanT>()) {
             return m_ComponentMask.Intersects(Detail::GetComponentTypeMask<CleanT>());
         } else {
@@ -94,6 +94,9 @@ public:
     template<std::derived_from<Component> T, typename... Args>
     T* AddComponent(Args&&... args) {
         using CleanT = std::remove_cv_t<T>;
+        if constexpr (std::is_same_v<CleanT, Transform>) {
+            return &m_Transform;
+        }
         auto component = std::make_unique<T>(std::forward<Args>(args)...);
         T* rawPtr = component.get();
 
@@ -221,17 +224,17 @@ public:
         NotifyStaticSpatialColliderStateChanged();
         SyncSceneHierarchyCaches();
         SyncAllComponentPhaseRegistrations();
-        if (m_Transform) {
-            const auto& children = m_Transform->GetChildren();
-            if (children.empty()) {
-                return;
-            }
-            if (children.size() <= 16) {
-                std::array<Transform*, 16> stackChildren{};
-                const size_t count = children.size();
-                for (size_t i = 0; i < count; ++i) {
-                    stackChildren[i] = children[i];
+        if (Transform* firstChild = m_Transform.GetFirstChild()) {
+            std::array<Transform*, 16> stackChildren{};
+            size_t count = 0;
+            for (Transform* c = firstChild; c != nullptr; c = c->GetNextSibling()) {
+                if (count < stackChildren.size()) {
+                    stackChildren[count++] = c;
+                } else {
+                    break;
                 }
+            }
+            if (count < stackChildren.size() || !stackChildren[15]->GetNextSibling()) {
                 for (size_t i = 0; i < count; ++i) {
                     if (stackChildren[i]) {
                         if (auto* childGo = stackChildren[i]->GetGameObject()) {
@@ -242,7 +245,7 @@ public:
                     }
                 }
             } else {
-                auto childrenCopy = children;
+                const auto childrenCopy = m_Transform.GetChildren();
                 for (auto* child : childrenCopy) {
                     if (child) {
                         if (auto* childGo = child->GetGameObject()) {
@@ -285,8 +288,8 @@ public:
         if (!m_Active || IsPendingDestroy()) {
             return false;
         }
-        if (m_Transform && m_Transform->GetParent()) {
-            if (const auto* parentGo = m_Transform->GetParent()->GetGameObject()) {
+        if (m_Transform.GetParent()) {
+            if (const auto* parentGo = m_Transform.GetParent()->GetGameObject()) {
                 return parentGo->ComputeActiveInHierarchy();
             }
         }
@@ -380,7 +383,7 @@ public:
     [[nodiscard]] T* GetComponent() const noexcept {
         using CleanT = std::remove_cv_t<T>;
         if constexpr (std::is_same_v<CleanT, Transform>) {
-            return m_Transform;
+            return const_cast<Transform*>(&m_Transform);
         } else if constexpr (std::is_same_v<CleanT, Component>) {
             for (const auto& component : m_Components) {
                 if (component && !component->IsPendingRemoval()) {
@@ -420,7 +423,7 @@ public:
     void ForEachComponent(Func&& fn) const {
         using CleanT = std::remove_cv_t<T>;
         if constexpr (std::is_same_v<CleanT, Transform>) {
-            if (m_Transform) fn(m_Transform);
+            fn(const_cast<Transform*>(&m_Transform));
         } else if constexpr (std::is_same_v<CleanT, Component>) {
             for (const auto& component : m_Components) {
                 if (component && !component->IsPendingRemoval()) {
@@ -460,7 +463,7 @@ public:
         std::vector<T*> result;
         using CleanT = std::remove_cv_t<T>;
         if constexpr (std::is_same_v<CleanT, Transform>) {
-            if (m_Transform) result.push_back(m_Transform);
+            result.push_back(const_cast<Transform*>(&m_Transform));
         } else if constexpr (std::is_same_v<CleanT, Component>) {
             result.reserve(m_Components.size());
             for (const auto& component : m_Components) {
@@ -504,7 +507,7 @@ public:
             const uint16_t targetID = Detail::GetComponentTypeID<CleanT>();
 
             auto matchesTarget = [this, targetID](Component* c) noexcept -> bool {
-                if (!c || c == m_Transform || c->IsPendingRemoval()) return false;
+                if (!c || c == &m_Transform || c->IsPendingRemoval()) return false;
                 if constexpr (std::is_same_v<CleanT, Component>) {
                     return true;
                 } else {
@@ -523,7 +526,7 @@ public:
             auto foundIt = m_Components.end();
             for (auto it = m_Components.begin(); it != m_Components.end(); ++it) {
                 auto* comp = it->get();
-                if (!comp || comp == m_Transform || comp->IsPendingRemoval()) continue;
+                if (!comp || comp == &m_Transform || comp->IsPendingRemoval()) continue;
                 if constexpr (std::is_same_v<CleanT, Component>) {
                     foundIt = it;
                     break;
@@ -539,7 +542,7 @@ public:
                 if (foundIt == m_Components.end()) {
                     for (auto it = m_Components.begin(); it != m_Components.end(); ++it) {
                         auto* comp = it->get();
-                        if (comp && comp != m_Transform && !comp->IsPendingRemoval() && dynamic_cast<CleanT*>(comp) != nullptr) {
+                        if (comp && comp != &m_Transform && !comp->IsPendingRemoval() && dynamic_cast<CleanT*>(comp) != nullptr) {
                             foundIt = it;
                             break;
                         }
@@ -547,7 +550,7 @@ public:
                 }
             }
 
-            if (foundIt == m_Components.end() || foundIt->get() == m_Transform) {
+            if (foundIt == m_Components.end() || foundIt->get() == &m_Transform) {
                 return false;
             }
 
@@ -581,7 +584,7 @@ public:
             bool hasMoreOfBase = false;
             for (const auto& other : m_Components) {
                 Component* otherPtr = other.get();
-                if (!otherPtr || otherPtr == comp || otherPtr == m_Transform || otherPtr->IsPendingRemoval()) continue;
+                if (!otherPtr || otherPtr == comp || otherPtr == &m_Transform || otherPtr->IsPendingRemoval()) continue;
                 if (otherPtr->GetTypeID() == removedExactID) {
                     hasMoreOfExact = true;
                 }
@@ -633,7 +636,7 @@ public:
                 bool hasMorePointLights = false;
                 for (const auto& other : m_Components) {
                     const Component* otherPtr = other.get();
-                    if (otherPtr && otherPtr != comp && otherPtr != m_Transform &&
+                    if (otherPtr && otherPtr != comp && otherPtr != &m_Transform &&
                         !otherPtr->IsPendingRemoval() && otherPtr->GetTypeID() == pointLightID) {
                         hasMorePointLights = true;
                         break;
@@ -650,7 +653,7 @@ public:
     }
 
     bool RemoveComponent(Component* instance) {
-        if (!instance || instance == m_Transform || instance->IsPendingRemoval()) {
+        if (!instance || instance == &m_Transform || instance->IsPendingRemoval()) {
             return false;
         }
 
@@ -681,7 +684,7 @@ public:
         bool hasMoreOfBase = false;
         for (const auto& other : m_Components) {
             Component* otherPtr = other.get();
-            if (!otherPtr || otherPtr == comp || otherPtr == m_Transform || otherPtr->IsPendingRemoval()) continue;
+            if (!otherPtr || otherPtr == comp || otherPtr == &m_Transform || otherPtr->IsPendingRemoval()) continue;
             if (otherPtr->GetTypeID() == removedExactID) {
                 hasMoreOfExact = true;
             }
@@ -727,7 +730,7 @@ public:
             bool hasMorePointLights = false;
             for (const auto& other : m_Components) {
                 const Component* otherPtr = other.get();
-                if (otherPtr && otherPtr != comp && otherPtr != m_Transform &&
+                if (otherPtr && otherPtr != comp && otherPtr != &m_Transform &&
                     !otherPtr->IsPendingRemoval() && otherPtr->GetTypeID() == pointLightID) {
                     hasMorePointLights = true;
                     break;
@@ -751,8 +754,15 @@ private:
     void NotifyPhysicsComponentRemoved(bool removedIsTilemap, bool removedIsRigidbody, Component* removedComp = nullptr);
     void SyncSceneHierarchyCaches() noexcept;
 
+    void InitInlineTransform() noexcept {
+        const uint16_t typeID = Detail::GetComponentTypeID<Transform>();
+        m_Transform.m_GameObject = this;
+        m_Transform.m_TypeID = typeID;
+        m_ComponentMask |= ComponentMask128::FromBit(typeID);
+    }
+
     Scene* m_Scene{ nullptr };
-    Transform* m_Transform{nullptr};
+    Transform m_Transform;
     std::vector<std::unique_ptr<Component>> m_Components;
     ComponentMask128 m_ComponentMask;
     EntityTag m_Tag{ EntityTag::Untagged };

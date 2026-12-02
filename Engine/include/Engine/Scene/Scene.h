@@ -140,6 +140,7 @@ public:
 
     // Lifecycle loop
     void Update(float deltaTime);
+    void UpdateWorldTransforms();
     void Render(const PerspectiveCamera* overrideCamera = nullptr);
     void OnViewportResize(uint32_t width, uint32_t height);
 
@@ -314,6 +315,8 @@ private:
     bool m_LateUpdatePhaseHasHoles{ false };
     uint64_t m_FrameTick{ 0 };
     uint64_t m_InstanceId{ 0 };
+    std::vector<Transform*> m_TransformLevelCurr;
+    std::vector<Transform*> m_TransformLevelNext;
 };
 
 } // namespace Engine

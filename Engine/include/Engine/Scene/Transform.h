@@ -3,7 +3,7 @@
 
 #include "Engine/Scene/Component.h"
 
-#include <atomic>
+#include <cstdint>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <vector>
@@ -21,6 +21,11 @@ public:
     Transform() = default;
     ~Transform() override;
 
+    Transform(const Transform&) = delete;
+    Transform& operator=(const Transform&) = delete;
+    Transform(Transform&&) = delete;
+    Transform& operator=(Transform&&) = delete;
+
     void SnapshotPrevious() noexcept {
         prevPosition = position;
         prevRotation = rotation;
@@ -36,29 +41,37 @@ public:
 
     void Translate(const glm::vec3& translation) {
         position += translation;
-        m_LastPosition = position;
         SetDirty();
         NotifySpatialTransformChanged();
     }
 
     void Rotate(const glm::vec3& eulerAngles) {
         rotation += eulerAngles;
-        m_LastRotation = rotation;
         SetDirty();
         NotifySpatialTransformChanged();
     }
 
-    // Hierarchy management
+    // Hierarchy management (intrusive sibling list: m_FirstChild -> m_NextSibling)
     bool SetParent(Transform* newParent, bool keepWorldTransform = true);
     [[nodiscard]] Transform* GetParent() const noexcept { return m_Parent; }
-    [[nodiscard]] const std::vector<Transform*>& GetChildren() const noexcept { return m_Children; }
+    [[nodiscard]] Transform* GetFirstChild() const noexcept { return m_FirstChild; }
+    [[nodiscard]] Transform* GetNextSibling() const noexcept { return m_NextSibling; }
+    [[nodiscard]] bool HasChildren() const noexcept { return m_FirstChild != nullptr; }
+    [[nodiscard]] std::vector<Transform*> GetChildren() const;
     [[nodiscard]] bool IsDescendantOf(const Transform* ancestor) const noexcept;
 
+    template<typename Fn>
+    void ForEachChild(Fn&& fn) const {
+        for (Transform* child = m_FirstChild; child != nullptr; child = child->m_NextSibling) {
+            fn(child);
+        }
+    }
+
     /// @brief Iterates direct children using a caller-owned scratch buffer (stack-sliced by base index)
-    /// so recursive traversals never allocate per node and remain safe if callbacks mutate m_Children.
+    /// so recursive traversals never allocate per node and remain safe if callbacks mutate siblings.
     template<typename Fn>
     void ForEachChildBuffered(std::vector<Transform*>& scratch, Fn&& fn) const {
-        if (m_Children.empty()) {
+        if (!m_FirstChild) {
             return;
         }
         const size_t baseIdx = scratch.size();
@@ -68,7 +81,9 @@ public:
             ~ScratchRestoreGuard() noexcept { vec.resize(base); }
         } restoreGuard{ scratch, baseIdx };
 
-        scratch.insert(scratch.end(), m_Children.begin(), m_Children.end());
+        for (Transform* child = m_FirstChild; child != nullptr; child = child->m_NextSibling) {
+            scratch.push_back(child);
+        }
         const size_t endIdx = scratch.size();
         for (size_t i = baseIdx; i < endIdx; ++i) {
             if (Transform* child = scratch[i]) {
@@ -79,8 +94,9 @@ public:
 
     // Matrices and world coordinate queries
     [[nodiscard]] glm::mat4 GetLocalMatrix() const noexcept;
-    [[nodiscard]] glm::mat4 GetTransformMatrix() const noexcept { return GetWorldMatrix(); }
-    [[nodiscard]] glm::mat4 GetWorldMatrix() const noexcept;
+    [[nodiscard]] const glm::mat4& GetTransformMatrix() const noexcept { return GetWorldMatrix(); }
+    [[nodiscard]] const glm::mat4& GetWorldMatrix() const noexcept;
+    void UpdateWorldMatrixFromParent() const noexcept;
 
     /// @brief Inverts an affine TRS transformation matrix safely, falling back to a regularized
     /// pseudo-inverse if singular (det ~= 0 or zero scale along any axis) to strictly prevent NaNs/Infs.
@@ -93,24 +109,26 @@ public:
     [[nodiscard]] glm::vec3 GetWorldScale() const noexcept;
 
     [[nodiscard]] glm::mat4 GetInterpolatedLocalMatrix(float alpha) const noexcept;
-    [[nodiscard]] glm::mat4 GetInterpolatedTransformMatrix(float alpha) const noexcept;
+    [[nodiscard]] const glm::mat4& GetInterpolatedTransformMatrix(float alpha) const noexcept;
     [[nodiscard]] glm::vec3 GetInterpolatedWorldPosition(float alpha) const noexcept;
     [[nodiscard]] glm::vec3 GetInterpolatedWorldRotation(float alpha) const noexcept;
 
     void SetDirty() const noexcept;
 
 private:
+    void DetachFromParent() noexcept;
+    void AttachChildTail(Transform* child) noexcept;
     void NotifySpatialTransformChanged() const noexcept;
 
     Transform* m_Parent = nullptr;
-    std::vector<Transform*> m_Children;
+    Transform* m_FirstChild = nullptr;
+    Transform* m_NextSibling = nullptr;
 
-    mutable std::atomic_flag m_CacheLock = ATOMIC_FLAG_INIT;
-    mutable std::atomic<bool> m_WorldDirty{ true };
     mutable glm::mat4 m_CachedWorldMatrix{ 1.0f };
-    mutable glm::vec3 m_LastPosition{ 0.0f };
-    mutable glm::vec3 m_LastRotation{ 0.0f };
-    mutable glm::vec3 m_LastScale{ 1.0f };
+    mutable glm::mat4 m_CachedInterpMatrix{ 1.0f };
+    mutable uint64_t m_CachedInterpFrame{ ~0ULL };
+    mutable float m_CachedInterpAlpha{ -1.0f };
+    mutable bool m_WorldDirty{ true };
 };
 
 } // namespace Engine

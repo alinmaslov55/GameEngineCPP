@@ -35,8 +35,8 @@ TorchComponent* TorchComponent::FindOnEntityOrChildren(Engine::GameObject* entit
         return direct;
     }
     if (auto* transform = entity->GetTransform()) {
-        for (Engine::Transform* child : transform->GetChildren()) {
-            if (child && child->GetGameObject() && !child->GetGameObject()->IsPendingDestroy()) {
+        for (Engine::Transform* child = transform->GetFirstChild(); child != nullptr; child = child->GetNextSibling()) {
+            if (child->GetGameObject() && !child->GetGameObject()->IsPendingDestroy()) {
                 if (auto* torch = child->GetGameObject()->GetComponent<TorchComponent>()) {
                     return torch;
                 }

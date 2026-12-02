@@ -96,8 +96,10 @@ public:
                 entry.TorchMissEntityCount = ~size_t(0);
                 return t;
             }
-            for (Engine::Transform* child : player->GetTransform()->GetChildren()) {
-                if (child && child->GetGameObject() && !child->GetGameObject()->IsPendingDestroy()) {
+            for (Engine::Transform* child = player->GetTransform()->GetFirstChild();
+                 child != nullptr;
+                 child = child->GetNextSibling()) {
+                if (child->GetGameObject() && !child->GetGameObject()->IsPendingDestroy()) {
                     if (auto* t = child->GetGameObject()->GetComponent<TTorch>()) {
                         entry.TorchUUID = child->GetGameObject()->GetUUID();
                         entry.TorchMissEntityCount = ~size_t(0);

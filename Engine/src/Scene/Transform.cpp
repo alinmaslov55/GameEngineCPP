@@ -1,4 +1,5 @@
 #include "Engine/Scene/Transform.h"
+#include "Engine/Core/Time.h"
 #include "Engine/Scene/GameObject.h"
 #include "Engine/Utils/Logger.h"
 
@@ -10,10 +11,65 @@ namespace Engine {
 
 namespace {
 
-glm::mat4 EulerDegreesToRotationMatrix(const glm::vec3& eulerDeg) noexcept {
-    return glm::rotate(glm::mat4(1.0f), glm::radians(eulerDeg.x), glm::vec3(1, 0, 0)) *
-           glm::rotate(glm::mat4(1.0f), glm::radians(eulerDeg.y), glm::vec3(0, 1, 0)) *
-           glm::rotate(glm::mat4(1.0f), glm::radians(eulerDeg.z), glm::vec3(0, 0, 1));
+/// @brief Direct analytical TRS matrix for R = Rx(x) * Ry(y) * Rz(z), with a 6-op fast path for unrotated transforms.
+glm::mat4 BuildTRSMatrix(const glm::vec3& pos, const glm::vec3& eulerDeg, const glm::vec3& scl) noexcept {
+    if (eulerDeg.x == 0.0f && eulerDeg.y == 0.0f && eulerDeg.z == 0.0f) {
+        glm::mat4 m(1.0f);
+        m[0][0] = scl.x;
+        m[1][1] = scl.y;
+        m[2][2] = scl.z;
+        m[3] = glm::vec4(pos, 1.0f);
+        return m;
+    }
+
+    const float rx = glm::radians(eulerDeg.x);
+    const float ry = glm::radians(eulerDeg.y);
+    const float rz = glm::radians(eulerDeg.z);
+
+    const float cx = std::cos(rx), sx = std::sin(rx);
+    const float cy = std::cos(ry), sy = std::sin(ry);
+    const float cz = std::cos(rz), sz = std::sin(rz);
+
+    glm::mat4 m(1.0f);
+    m[0][0] = (cy * cz) * scl.x;
+    m[0][1] = (cx * sz + sx * sy * cz) * scl.x;
+    m[0][2] = (sx * sz - cx * sy * cz) * scl.x;
+
+    m[1][0] = (-cy * sz) * scl.y;
+    m[1][1] = (cx * cz - sx * sy * sz) * scl.y;
+    m[1][2] = (sx * cz + cx * sy * sz) * scl.y;
+
+    m[2][0] = (sy) * scl.z;
+    m[2][1] = (-sx * cy) * scl.z;
+    m[2][2] = (cx * cy) * scl.z;
+
+    m[3] = glm::vec4(pos, 1.0f);
+    return m;
+}
+
+glm::mat3 EulerDegreesToRotationMatrix3(const glm::vec3& eulerDeg) noexcept {
+    if (eulerDeg.x == 0.0f && eulerDeg.y == 0.0f && eulerDeg.z == 0.0f) {
+        return glm::mat3(1.0f);
+    }
+    const float rx = glm::radians(eulerDeg.x);
+    const float ry = glm::radians(eulerDeg.y);
+    const float rz = glm::radians(eulerDeg.z);
+
+    const float cx = std::cos(rx), sx = std::sin(rx);
+    const float cy = std::cos(ry), sy = std::sin(ry);
+    const float cz = std::cos(rz), sz = std::sin(rz);
+
+    glm::mat3 m;
+    m[0][0] = cy * cz;
+    m[0][1] = cx * sz + sx * sy * cz;
+    m[0][2] = sx * sz - cx * sy * cz;
+    m[1][0] = -cy * sz;
+    m[1][1] = cx * cz - sx * sy * sz;
+    m[1][2] = sx * cz + cx * sy * sz;
+    m[2][0] = sy;
+    m[2][1] = -sx * cy;
+    m[2][2] = cx * cy;
+    return m;
 }
 
 glm::vec3 DecomposeRotationMatrix(const glm::mat3& rotMat) noexcept {
@@ -55,51 +111,73 @@ void DecomposeMatrix(const glm::mat4& transform, glm::vec3& outPos, glm::vec3& o
     outRot = DecomposeRotationMatrix(rotMat);
 }
 
-class ScopedAtomicSpinLock {
-public:
-    explicit ScopedAtomicSpinLock(std::atomic_flag& flag) noexcept
-        : m_Flag(flag) {
-        while (m_Flag.test_and_set(std::memory_order_acquire)) {
-        }
-    }
-
-    ~ScopedAtomicSpinLock() noexcept {
-        m_Flag.clear(std::memory_order_release);
-    }
-
-    ScopedAtomicSpinLock(const ScopedAtomicSpinLock&) = delete;
-    ScopedAtomicSpinLock& operator=(const ScopedAtomicSpinLock&) = delete;
-
-private:
-    std::atomic_flag& m_Flag;
-};
-
 } // namespace
 
+void Transform::DetachFromParent() noexcept {
+    if (!m_Parent) {
+        m_NextSibling = nullptr;
+        return;
+    }
+    Transform* prev = nullptr;
+    Transform* curr = m_Parent->m_FirstChild;
+    while (curr) {
+        if (curr == this) {
+            if (prev) {
+                prev->m_NextSibling = m_NextSibling;
+            } else {
+                m_Parent->m_FirstChild = m_NextSibling;
+            }
+            break;
+        }
+        prev = curr;
+        curr = curr->m_NextSibling;
+    }
+    m_Parent = nullptr;
+    m_NextSibling = nullptr;
+}
+
+void Transform::AttachChildTail(Transform* child) noexcept {
+    if (!child) {
+        return;
+    }
+    child->m_NextSibling = nullptr;
+    if (!m_FirstChild) {
+        m_FirstChild = child;
+        return;
+    }
+    Transform* tail = m_FirstChild;
+    while (tail->m_NextSibling) {
+        tail = tail->m_NextSibling;
+    }
+    tail->m_NextSibling = child;
+}
+
 Transform::~Transform() {
-    // Detach from parent
-    if (m_Parent) {
-        auto& siblings = m_Parent->m_Children;
-        std::erase(siblings, this);
-        m_Parent = nullptr;
-    }
-    // Orphan remaining children safely
-    if (!m_Children.empty()) {
-        ENGINE_CORE_TRACE("Transform::~Transform orphaning {} child transforms", m_Children.size());
-    }
-    for (auto* child : m_Children) {
-        if (child) {
-            child->m_Parent = nullptr;
-            child->SetDirty();
-            if (auto* childGo = child->GetGameObject()) {
-                if (!childGo->IsPendingDestroy() &&
-                    childGo->ComputeActiveInHierarchy() != childGo->IsActiveInHierarchy()) {
-                    childGo->NotifyHierarchyActiveChanged();
-                }
+    DetachFromParent();
+
+    Transform* child = m_FirstChild;
+    m_FirstChild = nullptr;
+    while (child) {
+        Transform* next = child->m_NextSibling;
+        child->m_NextSibling = nullptr;
+        child->m_Parent = nullptr;
+        child->SetDirty();
+        if (auto* childGo = child->GetGameObject()) {
+            if (!childGo->IsPendingDestroy() &&
+                childGo->ComputeActiveInHierarchy() != childGo->IsActiveInHierarchy()) {
+                childGo->NotifyHierarchyActiveChanged();
             }
         }
+        child = next;
     }
-    m_Children.clear();
+}
+
+std::vector<Transform*> Transform::GetChildren() const {
+    std::vector<Transform*> result;
+    for (Transform* child = m_FirstChild; child != nullptr; child = child->m_NextSibling) {
+        result.push_back(child);
+    }
+    return result;
 }
 
 bool Transform::IsDescendantOf(const Transform* ancestor) const noexcept {
@@ -111,9 +189,10 @@ bool Transform::IsDescendantOf(const Transform* ancestor) const noexcept {
 }
 
 void Transform::SetDirty() const noexcept {
-    m_WorldDirty.store(true, std::memory_order_release);
-    for (auto* child : m_Children) {
-        if (child && !child->m_WorldDirty.load(std::memory_order_acquire)) {
+    m_WorldDirty = true;
+    m_CachedInterpFrame = ~0ULL;
+    for (Transform* child = m_FirstChild; child != nullptr; child = child->m_NextSibling) {
+        if (!child->m_WorldDirty || child->m_CachedInterpFrame != ~0ULL) {
             child->SetDirty();
         }
     }
@@ -123,10 +202,8 @@ void Transform::NotifySpatialTransformChanged() const noexcept {
     if (auto* go = GetGameObject()) {
         go->NotifyStaticSpatialColliderStateChanged();
     }
-    for (const auto* child : m_Children) {
-        if (child) {
-            child->NotifySpatialTransformChanged();
-        }
+    for (const Transform* child = m_FirstChild; child != nullptr; child = child->m_NextSibling) {
+        child->NotifySpatialTransformChanged();
     }
 }
 
@@ -154,22 +231,12 @@ bool Transform::SetParent(Transform* newParent, bool keepWorldTransform) {
         }
     }
 
-    // Detach from old parent
-    if (m_Parent) {
-        auto& siblings = m_Parent->m_Children;
-        std::erase(siblings, this);
-    }
-
+    DetachFromParent();
     m_Parent = newParent;
-
-    // Attach to new parent
     if (m_Parent) {
-        m_Parent->m_Children.push_back(this);
+        m_Parent->AttachChildTail(this);
     }
 
-    m_LastPosition = position;
-    m_LastRotation = rotation;
-    m_LastScale = scale;
     SetDirty();
     NotifySpatialTransformChanged();
 
@@ -193,18 +260,15 @@ glm::mat4 Transform::SafeInvertMatrix(const glm::mat4& mat) noexcept {
         return glm::inverse(mat);
     }
 
-    // Singular matrix (zero or near-zero scale along one or more axes).
-    // Construct regularized pseudo-inverse from TRS decomposition to prevent NaNs/Infs.
-    glm::vec3 scale(1.0f);
-    const glm::mat3 R = ExtractOrthonormalRotation(mat, scale);
+    glm::vec3 scl(1.0f);
+    const glm::mat3 R = ExtractOrthonormalRotation(mat, scl);
     const glm::vec3 T = glm::vec3(mat[3]);
 
     glm::vec3 invScale(0.0f);
-    if (std::abs(scale.x) >= 1e-6f) invScale.x = 1.0f / scale.x;
-    if (std::abs(scale.y) >= 1e-6f) invScale.y = 1.0f / scale.y;
-    if (std::abs(scale.z) >= 1e-6f) invScale.z = 1.0f / scale.z;
+    if (std::abs(scl.x) >= 1e-6f) invScale.x = 1.0f / scl.x;
+    if (std::abs(scl.y) >= 1e-6f) invScale.y = 1.0f / scl.y;
+    if (std::abs(scl.z) >= 1e-6f) invScale.z = 1.0f / scl.z;
 
-    // S^+ * R^T
     const glm::mat3 invRotScale = glm::mat3(glm::scale(glm::mat4(1.0f), invScale)) * glm::transpose(R);
     const glm::vec3 invT = -invRotScale * T;
 
@@ -214,28 +278,21 @@ glm::mat4 Transform::SafeInvertMatrix(const glm::mat4& mat) noexcept {
 }
 
 glm::mat4 Transform::GetLocalMatrix() const noexcept {
-    return glm::translate(glm::mat4(1.0f), position) *
-           EulerDegreesToRotationMatrix(rotation) *
-           glm::scale(glm::mat4(1.0f), scale);
+    return BuildTRSMatrix(position, rotation, scale);
 }
 
-glm::mat4 Transform::GetWorldMatrix() const noexcept {
-    // Evaluate parent BEFORE acquiring m_CacheLock so locks never nest along the hierarchy
-    // and any untracked ancestor edits propagate SetDirty() before this node checks its flag.
-    const glm::mat4 parentWorld = m_Parent ? m_Parent->GetWorldMatrix() : glm::mat4(1.0f);
+void Transform::UpdateWorldMatrixFromParent() const noexcept {
+    const glm::mat4 localMatrix = GetLocalMatrix();
+    m_CachedWorldMatrix = m_Parent ? (m_Parent->m_CachedWorldMatrix * localMatrix) : localMatrix;
+    m_WorldDirty = false;
+}
 
-    ScopedAtomicSpinLock lock(m_CacheLock);
-    if (position != m_LastPosition || rotation != m_LastRotation || scale != m_LastScale) {
-        m_LastPosition = position;
-        m_LastRotation = rotation;
-        m_LastScale = scale;
-        SetDirty();
-    }
-
-    if (m_WorldDirty.load(std::memory_order_acquire)) {
-        const glm::mat4 localMatrix = GetLocalMatrix();
-        m_CachedWorldMatrix = m_Parent ? (parentWorld * localMatrix) : localMatrix;
-        m_WorldDirty.store(false, std::memory_order_release);
+const glm::mat4& Transform::GetWorldMatrix() const noexcept {
+    if (m_WorldDirty) {
+        if (m_Parent) {
+            (void)m_Parent->GetWorldMatrix();
+        }
+        UpdateWorldMatrixFromParent();
     }
     return m_CachedWorldMatrix;
 }
@@ -255,7 +312,6 @@ void Transform::SetWorldPosition(const glm::vec3& worldPos) noexcept {
         const glm::vec4 localPos = parentWorldInv * glm::vec4(worldPos, 1.0f);
         position = glm::vec3(localPos);
     }
-    m_LastPosition = position;
     SetDirty();
     NotifySpatialTransformChanged();
 }
@@ -275,11 +331,10 @@ void Transform::SetWorldRotation(const glm::vec3& worldRot) noexcept {
     } else {
         glm::vec3 unusedParentScale(1.0f);
         const glm::mat3 parentRotMat = ExtractOrthonormalRotation(m_Parent->GetWorldMatrix(), unusedParentScale);
-        const glm::mat3 desiredWorldRotMat(EulerDegreesToRotationMatrix(worldRot));
+        const glm::mat3 desiredWorldRotMat = EulerDegreesToRotationMatrix3(worldRot);
         const glm::mat3 localRotMat = glm::transpose(parentRotMat) * desiredWorldRotMat;
         rotation = DecomposeRotationMatrix(localRotMat);
     }
-    m_LastRotation = rotation;
     SetDirty();
     NotifySpatialTransformChanged();
 }
@@ -296,24 +351,26 @@ glm::vec3 Transform::GetWorldScale() const noexcept {
 glm::mat4 Transform::GetInterpolatedLocalMatrix(float alpha) const noexcept {
     const glm::vec3 interpPos = GetInterpolatedPosition(alpha);
     const glm::vec3 interpRot = GetInterpolatedRotation(alpha);
-
-    return glm::translate(glm::mat4(1.0f), interpPos) *
-           EulerDegreesToRotationMatrix(interpRot) *
-           glm::scale(glm::mat4(1.0f), scale);
+    return BuildTRSMatrix(interpPos, interpRot, scale);
 }
 
-glm::mat4 Transform::GetInterpolatedTransformMatrix(float alpha) const noexcept {
-    if (!m_Parent) {
-        return GetInterpolatedLocalMatrix(alpha);
+const glm::mat4& Transform::GetInterpolatedTransformMatrix(float alpha) const noexcept {
+    const uint64_t frame = Time::GetFrameCount();
+    if (!m_WorldDirty && m_CachedInterpFrame == frame && m_CachedInterpAlpha == alpha) {
+        return m_CachedInterpMatrix;
     }
-    return m_Parent->GetInterpolatedTransformMatrix(alpha) * GetInterpolatedLocalMatrix(alpha);
+    const glm::mat4 local = GetInterpolatedLocalMatrix(alpha);
+    m_CachedInterpMatrix = m_Parent ? (m_Parent->GetInterpolatedTransformMatrix(alpha) * local) : local;
+    m_CachedInterpFrame = frame;
+    m_CachedInterpAlpha = alpha;
+    return m_CachedInterpMatrix;
 }
 
 glm::vec3 Transform::GetInterpolatedWorldPosition(float alpha) const noexcept {
     if (!m_Parent) {
         return GetInterpolatedPosition(alpha);
     }
-    const glm::mat4 worldMat = GetInterpolatedTransformMatrix(alpha);
+    const glm::mat4& worldMat = GetInterpolatedTransformMatrix(alpha);
     return glm::vec3(worldMat[3]);
 }
 
@@ -321,9 +378,8 @@ glm::vec3 Transform::GetInterpolatedWorldRotation(float alpha) const noexcept {
     if (!m_Parent) {
         return GetInterpolatedRotation(alpha);
     }
-    const glm::mat4 worldMat = GetInterpolatedTransformMatrix(alpha);
     glm::vec3 wPos, wRot, wScale;
-    DecomposeMatrix(worldMat, wPos, wRot, wScale);
+    DecomposeMatrix(GetInterpolatedTransformMatrix(alpha), wPos, wRot, wScale);
     return wRot;
 }
 

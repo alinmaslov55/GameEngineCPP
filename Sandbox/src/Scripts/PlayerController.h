@@ -346,8 +346,8 @@ private:
 
     Engine::Transform* FindChildByName(Engine::Transform* parent, std::string_view name) const noexcept {
         if (!parent) return nullptr;
-        for (Engine::Transform* child : parent->GetChildren()) {
-            if (child && child->GetGameObject() && child->GetGameObject()->GetName() == name) {
+        for (Engine::Transform* child = parent->GetFirstChild(); child != nullptr; child = child->GetNextSibling()) {
+            if (child->GetGameObject() && child->GetGameObject()->GetName() == name) {
                 return child;
             }
         }
@@ -382,7 +382,10 @@ private:
             }
         }
 
-        const size_t childCount = transform->GetChildren().size();
+        size_t childCount = 0;
+        for (Engine::Transform* c = transform->GetFirstChild(); c != nullptr; c = c->GetNextSibling()) {
+            ++childCount;
+        }
         if (!m_SocketsResolved || childCount != m_CachedChildCount) {
             m_TorchSocket = FindChildByName(transform, "TorchSocket");
             m_WeaponSocket = FindChildByName(transform, "WeaponSocket");

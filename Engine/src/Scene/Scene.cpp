@@ -1,4 +1,5 @@
 #include "Engine/Scene/Scene.h"
+#include "Engine/Core/JobSystem.h"
 #include "Engine/Core/Time.h"
 #include "Engine/Core/FrameProfiler.h"
 #include "Engine/Particles/DecalManager.h"
@@ -830,9 +831,50 @@ void Scene::Update(float deltaTime) {
             m_FiniteFireGrid->Clear();
         }
     }
+
+    UpdateWorldTransforms();
+}
+
+void Scene::UpdateWorldTransforms() {
+    m_TransformLevelCurr.clear();
+    m_TransformLevelCurr.reserve(m_GameObjects.size());
+
+    for (const auto& goPtr : m_GameObjects) {
+        if (!goPtr || goPtr->IsPendingDestroy()) {
+            continue;
+        }
+        Transform* tr = goPtr->GetTransform();
+        if (!tr->GetParent()) {
+            m_TransformLevelCurr.push_back(tr);
+        }
+    }
+
+    while (!m_TransformLevelCurr.empty()) {
+        const size_t count = m_TransformLevelCurr.size();
+        if (count >= 128u && JobSystem::IsInitialized()) {
+            JobSystem::ParallelFor(count, [this](size_t i) {
+                m_TransformLevelCurr[i]->UpdateWorldMatrixFromParent();
+            }, 64u);
+        } else {
+            for (size_t i = 0; i < count; ++i) {
+                m_TransformLevelCurr[i]->UpdateWorldMatrixFromParent();
+            }
+        }
+
+        m_TransformLevelNext.clear();
+        for (size_t i = 0; i < count; ++i) {
+            for (Transform* child = m_TransformLevelCurr[i]->GetFirstChild(); child != nullptr; child = child->GetNextSibling()) {
+                if (const auto* childGo = child->GetGameObject(); !childGo || !childGo->IsPendingDestroy()) {
+                    m_TransformLevelNext.push_back(child);
+                }
+            }
+        }
+        m_TransformLevelCurr.swap(m_TransformLevelNext);
+    }
 }
 
 void Scene::Render(const PerspectiveCamera* overrideCamera) {
+    UpdateWorldTransforms();
     if (m_Renderer) {
         m_Renderer->Render(*this, overrideCamera);
     }

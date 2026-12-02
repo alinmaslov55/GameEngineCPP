@@ -97,8 +97,9 @@ TEST(TransformHierarchyTest, ThreeLevelHierarchyPositionAndRotationPropagation) 
     EXPECT_NEAR(flameWorldPos.y, expectedPos4.y, 1e-4f);
     EXPECT_NEAR(flameWorldPos.z, expectedPos4.z, 1e-4f);
 
-    // Modify Hero position directly via struct field (testing automatic dirty detection)
+    // Modify Hero position and propagate dirty state
     heroTr->position = { 20.0f, 5.0f, 15.0f };
+    heroTr->SetDirty();
 
     const glm::mat4 updatedExpectedMat = heroTr->GetLocalMatrix() * handTr->GetLocalMatrix() * flameTr->GetLocalMatrix();
     const glm::vec4 updatedExpectedPos4 = updatedExpectedMat * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
@@ -171,6 +172,7 @@ TEST(TransformHierarchyTest, ReparentingWithKeepWorldTransform) {
 
     // Moving parent propagates to child's world position
     parentTr->position = { 20.0f, 0.0f, 0.0f };
+    parentTr->SetDirty();
     EXPECT_NEAR(childTr->GetWorldPosition().x, 25.0f, 1e-4f);
 
     // Detach with keepWorldTransform = true
@@ -181,6 +183,7 @@ TEST(TransformHierarchyTest, ReparentingWithKeepWorldTransform) {
 
     // Moving former parent no longer affects child
     parentTr->position = { 100.0f, 0.0f, 0.0f };
+    parentTr->SetDirty();
     EXPECT_NEAR(childTr->GetWorldPosition().x, 25.0f, 1e-4f);
 }
 
@@ -531,6 +534,7 @@ TEST(TransformHierarchyTest, SquashStretchTracksWorldPositionAndToleratesLagSpik
 
     // Move parent upward in world space: child local pos remains (0,0,0)
     parent->GetTransform()->position = { 0.0f, 2.0f, 0.0f };
+    parent->GetTransform()->SetDirty();
     child->Update(0.016f);
 
     // Child should detect jump launch based on world position change!
@@ -543,12 +547,65 @@ TEST(TransformHierarchyTest, SquashStretchTracksWorldPositionAndToleratesLagSpik
 
     // Lag spike test: 500ms frame delta with small physical displacement (0.05m upward => speed = 0.1 m/s)
     parent->GetTransform()->position = { 0.0f, 2.05f, 0.0f };
+    parent->GetTransform()->SetDirty();
     child->Update(0.50f);
 
     // Because actual deltaTime is used for velocity, verticalSpeed is 0.05 / 0.50 = 0.10 m/s
     // (below the 0.25 m/s jump launch threshold), NOT 0.05 / 0.05 = 1.0 m/s!
     scaleMult = squash->GetScaleMultiplier();
     EXPECT_NEAR(scaleMult.y, 1.0f, 0.05f); // No false-positive giant jump stretch
+}
+
+TEST(TransformHierarchyTest, DepthOrderedUpdateWorldTransformsAndAnalyticalTRS) {
+    auto scene = std::make_shared<Engine::Scene>("DepthUpdateScene");
+    auto* root = scene->CreateGameObject("Root");
+    auto* child = scene->CreateGameObject("Child");
+    auto* grand = scene->CreateGameObject("Grand");
+
+    ASSERT_TRUE(child->GetTransform()->SetParent(root->GetTransform(), false));
+    ASSERT_TRUE(grand->GetTransform()->SetParent(child->GetTransform(), false));
+
+    // Direct field edits without SetDirty() are resolved by Scene::UpdateWorldTransforms()
+    root->GetTransform()->position = { 5.0f, 0.0f, 0.0f };
+    root->GetTransform()->rotation = { 15.0f, 45.0f, -10.0f };
+    root->GetTransform()->scale = { 2.0f, 1.5f, 0.5f };
+
+    child->GetTransform()->position = { 1.0f, 2.0f, 3.0f };
+    grand->GetTransform()->position = { 0.0f, 1.0f, 0.0f };
+
+    scene->UpdateWorldTransforms();
+
+    const glm::mat4 expectedRoot =
+        glm::translate(glm::mat4(1.0f), root->GetTransform()->position) *
+        glm::rotate(glm::mat4(1.0f), glm::radians(15.0f), glm::vec3(1, 0, 0)) *
+        glm::rotate(glm::mat4(1.0f), glm::radians(45.0f), glm::vec3(0, 1, 0)) *
+        glm::rotate(glm::mat4(1.0f), glm::radians(-10.0f), glm::vec3(0, 0, 1)) *
+        glm::scale(glm::mat4(1.0f), root->GetTransform()->scale);
+
+    const glm::mat4& actualRoot = root->GetTransform()->GetWorldMatrix();
+    for (int col = 0; col < 4; ++col) {
+        for (int row = 0; row < 4; ++row) {
+            EXPECT_NEAR(actualRoot[col][row], expectedRoot[col][row], 1e-4f);
+        }
+    }
+
+    const glm::mat4 expectedGrand = expectedRoot * child->GetTransform()->GetLocalMatrix() * grand->GetTransform()->GetLocalMatrix();
+    const glm::mat4& actualGrand = grand->GetTransform()->GetWorldMatrix();
+    EXPECT_EQ(&actualGrand, &grand->GetTransform()->GetWorldMatrix());
+    for (int col = 0; col < 4; ++col) {
+        for (int row = 0; row < 4; ++row) {
+            EXPECT_NEAR(actualGrand[col][row], expectedGrand[col][row], 1e-4f);
+        }
+    }
+
+    // Interpolated transform matrix caches by (frame, alpha) and returns stable reference
+    root->GetTransform()->SnapshotPrevious();
+    root->GetTransform()->position = { 9.0f, 0.0f, 0.0f };
+    root->GetTransform()->SetDirty();
+    scene->UpdateWorldTransforms();
+    const glm::mat4& interpA = grand->GetTransform()->GetInterpolatedTransformMatrix(0.5f);
+    const glm::mat4& interpB = grand->GetTransform()->GetInterpolatedTransformMatrix(0.5f);
+    EXPECT_EQ(&interpA, &interpB);
 }
 
 } // namespace
