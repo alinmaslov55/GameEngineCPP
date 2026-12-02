@@ -38,6 +38,7 @@ bool WeaponController::EquipWeapon(std::string_view weaponId) {
     if (Engine::GameplayData::IsInitialized()) {
         if (const auto* def = Engine::GameplayData::FindWeapon(weaponId)) {
             m_Weapon = *def;
+            m_Behavior = &WeaponArchetypeRegistry::Resolve(m_Weapon.WeaponType);
             m_FrenzyStacks = 0;
             return true;
         }
@@ -53,6 +54,7 @@ bool WeaponController::EquipWeapon(std::string_view weaponId) {
     m_Weapon.Reach = 2.2f;
     m_Weapon.KnockbackImpulse = 22.0f;
     m_Weapon.AttackRate = 0.9f;
+    m_Behavior = &WeaponArchetypeRegistry::Resolve(m_Weapon.WeaponType);
     return false;
 }
 
@@ -165,8 +167,21 @@ void WeaponController::ExecuteActiveCleave() {
     Engine::PhysicsQueries::OverlapArcXZ(
         *scene, originXZ, aimXZ, m_Weapon.Reach, m_Weapon.SwingArcDeg * 0.5f, hitMask, m_HitScratch);
 
-    const auto& behavior = WeaponArchetypeRegistry::Resolve(m_Weapon.WeaponType);
+    const auto& behavior = m_Behavior ? *m_Behavior : WeaponArchetypeRegistry::Resolve(m_Weapon.WeaponType);
     const auto& cfg = behavior.GetConfig();
+
+    float bonusDamage = 0.0f;
+    float bonusKnockback = 0.0f;
+    float burnDPS = cfg.InnateBurnDPS;
+    if (auto* pStats = go->GetComponent<PlayerStatsComponent>()) {
+        bonusDamage = pStats->BonusDamage;
+        bonusKnockback = pStats->BonusKnockbackImpulse;
+        if (pStats->BurnDamageOnHit > 0.0f) {
+            burnDPS = std::max(burnDPS, pStats->BurnDamageOnHit);
+        }
+    }
+    const float totalDamage = m_Weapon.Damage + bonusDamage;
+    const float totalKnockback = m_Weapon.KnockbackImpulse + bonusKnockback;
 
     for (Engine::GameObject* targetGo : m_HitScratch) {
         if (!targetGo || targetGo == go || targetGo->IsPendingDestroy()) {
@@ -180,16 +195,6 @@ void WeaponController::ExecuteActiveCleave() {
             pushDir = SafeNormalizeXZ({ twp.x - originXZ.x, twp.z - originXZ.y }, aimXZ);
         }
 
-        float totalDamage = m_Weapon.Damage;
-        float totalKnockback = m_Weapon.KnockbackImpulse;
-        float burnDPS = cfg.InnateBurnDPS;
-        if (auto* pStats = go->GetComponent<PlayerStatsComponent>()) {
-            totalDamage += pStats->BonusDamage;
-            totalKnockback += pStats->BonusKnockbackImpulse;
-            if (pStats->BurnDamageOnHit > 0.0f) {
-                burnDPS = std::max(burnDPS, pStats->BurnDamageOnHit);
-            }
-        }
         DamageEvent evt;
         evt.Amount = totalDamage;
         evt.Source = go;

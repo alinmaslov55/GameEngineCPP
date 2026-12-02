@@ -21,6 +21,7 @@
 #include "Engine/Utils/Logger.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -31,13 +32,16 @@ namespace Engine {
 static_assert(sizeof(Scene::Box2DTask) == sizeof(PhysicsWorld2D::Box2DTask), "Scene::Box2DTask and PhysicsWorld2D::Box2DTask must match in size");
 static_assert(alignof(Scene::Box2DTask) == alignof(PhysicsWorld2D::Box2DTask), "Scene::Box2DTask and PhysicsWorld2D::Box2DTask must match in alignment");
 
+static std::atomic<uint64_t> s_NextSceneInstanceId{ 1 };
+
 Scene::Scene(const std::string& name)
     : m_Name(name),
       m_PhysicsWorld(std::make_unique<PhysicsWorld2D>(this)),
       m_PoolManager(std::make_unique<EntityPoolManager>(this)),
       m_Renderer(std::make_unique<SceneRenderer>()),
       m_DecalManager(std::make_unique<DecalManager>(512u)),
-      m_FiniteFireGrid(std::make_unique<TerrainFireGrid>()) {
+      m_FiniteFireGrid(std::make_unique<TerrainFireGrid>()),
+      m_InstanceId(s_NextSceneInstanceId.fetch_add(1, std::memory_order_relaxed)) {
     m_TempChildrenScratch.reserve(64);
 
     m_FiniteFireGrid->ConfigureCallbacks(

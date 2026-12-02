@@ -49,6 +49,7 @@ public:
     Scene& operator=(Scene&&) = delete;
 
     // Subsystem accessors (SRP & DIP)
+    [[nodiscard]] uint64_t GetInstanceId() const noexcept { return m_InstanceId; }
     [[nodiscard]] PhysicsWorld2D& GetPhysicsWorld() noexcept;
     [[nodiscard]] const PhysicsWorld2D& GetPhysicsWorld() const noexcept;
     [[nodiscard]] EntityPoolManager& GetPoolManager() noexcept;
@@ -312,6 +313,7 @@ private:
     bool m_UpdatePhaseHasHoles{ false };
     bool m_LateUpdatePhaseHasHoles{ false };
     uint64_t m_FrameTick{ 0 };
+    uint64_t m_InstanceId{ 0 };
 };
 
 } // namespace Engine

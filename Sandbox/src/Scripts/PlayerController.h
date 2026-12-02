@@ -87,17 +87,7 @@ public:
 
         glm::vec3 forwardXZ = { 0.0f, 0.0f, -1.0f };
         glm::vec3 rightXZ   = { 1.0f, 0.0f,  0.0f };
-        if (auto activeScene = Engine::SceneManager::GetActiveScene()) {
-            const auto& cam = activeScene->GetActiveCamera();
-            forwardXZ = cam.GetForwardXZ();
-            rightXZ   = cam.GetRightXZ();
-        } else if (auto* go = GetGameObject()) {
-            if (auto* scene = go->GetScene()) {
-                const auto& cam = scene->GetActiveCamera();
-                forwardXZ = cam.GetForwardXZ();
-                rightXZ   = cam.GetRightXZ();
-            }
-        }
+        ResolveCameraBasis(rightXZ, forwardXZ);
 
         const glm::vec3 movement = forwardXZ * moveInput.y + rightXZ * moveInput.x;
         const glm::vec2 moveXZ = Sandbox::CombatMath::SafeNormalizeXZ({ movement.x, movement.z }, { 0.0f, 0.0f });
@@ -274,27 +264,33 @@ public:
             }
         }
 
+        auto* camComp = go->GetComponent<Engine::CameraComponent>();
         // 360-degree Aim Resolution, Sprite FlipX & Child Socket Orientation
-        UpdateAimAndSockets(transform);
+        UpdateAimAndSockets(transform, camComp);
 
-        // CameraComponent look-ahead & pack-density dynamic zoom
-        if (auto* camComp = go->GetComponent<Engine::CameraComponent>()) {
+        // CameraComponent look-ahead & pack-density dynamic zoom (throttled to ~8 Hz)
+        if (camComp) {
             camComp->SetAimDirectionXZ(m_AimDirectionXZ);
-            if (auto* scene = go->GetScene()) {
-                m_NearbyEnemiesScratch.clear();
-                const glm::vec3 wp = transform->GetWorldPosition();
-                Engine::PhysicsQueries::OverlapCircleXZ(
-                    *scene,
-                    { wp.x, wp.z },
-                    packZoomRadius,
-                    Engine::PhysicsLayer::Enemy,
-                    m_NearbyEnemiesScratch
-                );
-                const float zoom01 = std::clamp(
-                    static_cast<float>(m_NearbyEnemiesScratch.size()) / std::max(1.0f, packZoomMaxEnemies),
-                    0.0f, 1.0f);
-                camComp->SetDynamicZoomFactor(zoom01);
+            m_PackZoomTimer += deltaTime;
+            if (!m_PackZoomInitialized || m_PackZoomTimer >= 0.125f) {
+                m_PackZoomInitialized = true;
+                m_PackZoomTimer = 0.0f;
+                if (auto* scene = go->GetScene()) {
+                    m_NearbyEnemiesScratch.clear();
+                    const glm::vec3 wp = transform->GetWorldPosition();
+                    Engine::PhysicsQueries::OverlapCircleXZ(
+                        *scene,
+                        { wp.x, wp.z },
+                        packZoomRadius,
+                        Engine::PhysicsLayer::Enemy,
+                        m_NearbyEnemiesScratch
+                    );
+                    m_CachedPackZoom01 = std::clamp(
+                        static_cast<float>(m_NearbyEnemiesScratch.size()) / std::max(1.0f, packZoomMaxEnemies),
+                        0.0f, 1.0f);
+                }
             }
+            camComp->SetDynamicZoomFactor(m_CachedPackZoom01);
         }
 
         const bool hasDynamicBody = (rb && rb->Type == Engine::Rigidbody2D::BodyType::Dynamic && rb->RuntimeBody.IsValid());
@@ -327,6 +323,27 @@ public:
     }
 
 private:
+    void ResolveCameraBasis(glm::vec3& outRightXZ, glm::vec3& outForwardXZ) const {
+        if (const auto* go = GetGameObject()) {
+            if (const auto* selfCam = go->GetComponent<Engine::CameraComponent>(); selfCam && selfCam->IsEnabled()) {
+                outRightXZ = selfCam->Camera.GetRightXZ();
+                outForwardXZ = selfCam->Camera.GetForwardXZ();
+                return;
+            }
+            if (const auto* scene = go->GetScene()) {
+                const auto& cam = scene->GetActiveCamera();
+                outRightXZ = cam.GetRightXZ();
+                outForwardXZ = cam.GetForwardXZ();
+                return;
+            }
+        }
+        if (auto activeScene = Engine::SceneManager::GetActiveScene()) {
+            const auto& cam = activeScene->GetActiveCamera();
+            outRightXZ = cam.GetRightXZ();
+            outForwardXZ = cam.GetForwardXZ();
+        }
+    }
+
     Engine::Transform* FindChildByName(Engine::Transform* parent, std::string_view name) const noexcept {
         if (!parent) return nullptr;
         for (Engine::Transform* child : parent->GetChildren()) {
@@ -337,12 +354,15 @@ private:
         return nullptr;
     }
 
-    void UpdateAimAndSockets(Engine::Transform* transform) {
+    void UpdateAimAndSockets(Engine::Transform* transform, const Engine::CameraComponent* selfCam) {
         auto* go = GetGameObject();
         const glm::vec3 worldPos = transform->GetWorldPosition();
         const glm::vec2 posXZ{ worldPos.x, worldPos.z };
 
-        if (auto* scene = go ? go->GetScene() : nullptr) {
+        if (selfCam && selfCam->IsEnabled()) {
+            m_AimDirectionXZ = Engine::Input::ResolveAimDirectionXZ(
+                selfCam->Camera, posXZ, m_LastFacingXZ);
+        } else if (auto* scene = go ? go->GetScene() : nullptr) {
             m_AimDirectionXZ = Engine::Input::ResolveAimDirectionXZ(
                 scene->GetActiveCamera(), posXZ, m_LastFacingXZ);
         } else if (auto activeScene = Engine::SceneManager::GetActiveScene()) {
@@ -362,24 +382,32 @@ private:
             }
         }
 
+        const size_t childCount = transform->GetChildren().size();
+        if (!m_SocketsResolved || childCount != m_CachedChildCount) {
+            m_TorchSocket = FindChildByName(transform, "TorchSocket");
+            m_WeaponSocket = FindChildByName(transform, "WeaponSocket");
+            m_CachedChildCount = childCount;
+            m_SocketsResolved = true;
+        }
+
         const float aimYawDeg = glm::degrees(std::atan2(m_AimDirectionXZ.x, m_AimDirectionXZ.y));
-        if (auto* torchSocket = FindChildByName(transform, "TorchSocket")) {
-            torchSocket->position = {
+        if (m_TorchSocket) {
+            m_TorchSocket->position = {
                 m_AimDirectionXZ.x * torchSocketDistance,
                 torchSocketHeight,
                 m_AimDirectionXZ.y * torchSocketDistance
             };
-            torchSocket->rotation.y = aimYawDeg;
-            torchSocket->SetDirty();
+            m_TorchSocket->rotation.y = aimYawDeg;
+            m_TorchSocket->SetDirty();
         }
-        if (auto* weaponSocket = FindChildByName(transform, "WeaponSocket")) {
-            weaponSocket->position = {
+        if (m_WeaponSocket) {
+            m_WeaponSocket->position = {
                 m_AimDirectionXZ.x * weaponSocketDistance,
                 weaponSocketHeight,
                 m_AimDirectionXZ.y * weaponSocketDistance
             };
-            weaponSocket->rotation.y = aimYawDeg;
-            weaponSocket->SetDirty();
+            m_WeaponSocket->rotation.y = aimYawDeg;
+            m_WeaponSocket->SetDirty();
         }
     }
 
@@ -389,6 +417,13 @@ private:
     float m_DodgeCooldownTimer = 0.0f;
     float m_InvulnTimer = 0.0f;
     float m_EffectiveMoveSpeed = 4.2f;
+    float m_PackZoomTimer = 0.0f;
+    float m_CachedPackZoom01 = 0.0f;
+    bool m_PackZoomInitialized = false;
+    Engine::Transform* m_TorchSocket = nullptr;
+    Engine::Transform* m_WeaponSocket = nullptr;
+    size_t m_CachedChildCount = 0;
+    bool m_SocketsResolved = false;
     glm::vec2 m_LastFacingXZ{ 0.0f, 1.0f };
     glm::vec2 m_AimDirectionXZ{ 0.0f, 1.0f };
     glm::vec2 m_DodgeDirXZ{ 0.0f, 1.0f };

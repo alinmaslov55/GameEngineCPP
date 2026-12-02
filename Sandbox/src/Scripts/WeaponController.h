@@ -18,6 +18,10 @@ class GameObject;
 
 namespace Sandbox {
 
+class IWeaponBehavior;
+
+class IWeaponArchetype;
+
 class WeaponController final : public Engine::Component {
 public:
     enum class SwingPhase : uint8_t {
@@ -58,6 +62,7 @@ private:
     void ExecuteActiveCleave();
 
     Engine::WeaponDefinition m_Weapon;
+    const IWeaponBehavior* m_Behavior = nullptr;
     SwingPhase m_Phase = SwingPhase::Idle;
     float m_PhaseTimer = 0.0f;
     float m_WindupDuration = 0.15f;

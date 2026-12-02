@@ -831,6 +831,9 @@ void TerrainChunkManager::SpawnChunkEntities(TerrainChunk& chunk, uint32_t maxEn
         if (auto* sprite = spawned->GetComponent<SpriteRenderer>()) {
             sprite->SetWindPhaseOffset(windPhase);
         }
+        if (m_OnPropSpawnedCallback) {
+            m_OnPropSpawnedCallback(*spawned);
+        }
         chunk.SpawnedEntityUUIDs.push_back(spawned->GetUUID());
     };
 

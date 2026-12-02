@@ -3,6 +3,7 @@
 
 #include "Scripts/AudioCueHelper.h"
 #include "Scripts/CombatDamageHelper.h"
+#include "Scripts/SceneContext.h"
 #include "Scripts/SplinterProjectileComponent.h"
 
 #include <Engine/Audio/AudioSource.h>
@@ -21,9 +22,10 @@
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
-#include <unordered_map>
+#include <utility>
 
 namespace Sandbox {
 
@@ -49,7 +51,8 @@ public:
         }
         if (auto* go = GetGameObject()) {
             if (auto* rb = go->GetComponent<Engine::Rigidbody2D>()) {
-                return glm::length(rb->GetVelocityXZ()) > LaunchSpeedThreshold;
+                const glm::vec2 v = rb->GetVelocityXZ();
+                return glm::dot(v, v) > LaunchSpeedThreshold * LaunchSpeedThreshold;
             }
         }
         return false;
@@ -62,12 +65,12 @@ public:
         if (m_LaunchedTimer > 0.0f) {
             m_LaunchedTimer = std::max(0.0f, m_LaunchedTimer - deltaTime);
         }
-        for (auto it = m_HitCooldowns.begin(); it != m_HitCooldowns.end(); ) {
-            it->second -= deltaTime;
-            if (it->second <= 0.0f) {
-                it = m_HitCooldowns.erase(it);
+        for (size_t i = 0; i < m_HitCooldownCount; ) {
+            m_HitCooldowns[i].second -= deltaTime;
+            if (m_HitCooldowns[i].second <= 0.0f) {
+                m_HitCooldowns[i] = m_HitCooldowns[--m_HitCooldownCount];
             } else {
-                ++it;
+                ++i;
             }
         }
     }
@@ -83,10 +86,22 @@ public:
         }
 
         const uint64_t otherUUID = other->GetUUID();
-        if (m_HitCooldowns.contains(otherUUID)) {
-            return;
+        for (size_t i = 0; i < m_HitCooldownCount; ++i) {
+            if (m_HitCooldowns[i].first == otherUUID) {
+                return;
+            }
         }
-        m_HitCooldowns[otherUUID] = 0.15f;
+        if (m_HitCooldownCount < m_HitCooldowns.size()) {
+            m_HitCooldowns[m_HitCooldownCount++] = { otherUUID, 0.15f };
+        } else {
+            size_t oldestIdx = 0;
+            for (size_t i = 1; i < m_HitCooldowns.size(); ++i) {
+                if (m_HitCooldowns[i].second < m_HitCooldowns[oldestIdx].second) {
+                    oldestIdx = i;
+                }
+            }
+            m_HitCooldowns[oldestIdx] = { otherUUID, 0.15f };
+        }
 
         auto* selfRb = self->GetComponent<Engine::Rigidbody2D>();
         const float selfMass = selfRb ? std::max(1.0f, selfRb->GetMass()) : 25.0f;
@@ -108,7 +123,7 @@ public:
 private:
     void TriggerPlayerMicroFeedback(Engine::Scene* scene, float trauma01, const glm::vec2& kickXZ) {
         if (!scene) return;
-        if (auto* player = scene->FindFirstGameObjectWithTag(Engine::EntityTag::Player)) {
+        if (auto* player = Sandbox::SceneContext::GetPlayer(*scene)) {
             if (auto* cam = player->GetComponent<Engine::CameraComponent>()) {
                 cam->AddTrauma(trauma01, kickXZ);
             }
@@ -200,7 +215,8 @@ private:
     }
 
     float m_LaunchedTimer = 0.0f;
-    std::unordered_map<uint64_t, float> m_HitCooldowns;
+    std::array<std::pair<uint64_t, float>, 6> m_HitCooldowns{};
+    size_t m_HitCooldownCount = 0;
 };
 
 } // namespace Sandbox

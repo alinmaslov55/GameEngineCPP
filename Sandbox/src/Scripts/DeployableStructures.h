@@ -237,7 +237,7 @@ public:
         const glm::vec3 center = go.GetTransform()->GetWorldPosition();
         const float rSq = BlastRadius * BlastRadius;
 
-        for (Engine::GameObject* enemy : scene->FindGameObjectsWithTag(Engine::EntityTag::Enemy)) {
+        for (Engine::GameObject* enemy : scene->GetActiveEntitiesWithTag(Engine::EntityTag::Enemy)) {
             if (!enemy || enemy->IsPendingDestroy()) {
                 continue;
             }
@@ -286,13 +286,17 @@ public:
 
     void OnStart(Engine::GameObject& go) override {
         PaintTarPool(go);
+        m_TarPainted = true;
     }
 
     void OnUpdate(Engine::GameObject& go, float dt) override {
         CycleTimer += dt;
         if (CycleTimer >= CycleInterval) {
             CycleTimer -= CycleInterval;
-            PaintTarPool(go);
+            if (!m_TarPainted) {
+                PaintTarPool(go);
+                m_TarPainted = true;
+            }
             if (auto* scene = go.GetScene()) {
                 const glm::vec3 pos = go.GetTransform()->GetWorldPosition();
                 PickupComponent::SpawnPickup(*scene, PickupKind::AshEmber, pos, { 1.2f, 0.6f }, 5.0f);
@@ -301,6 +305,7 @@ public:
     }
 
 private:
+    bool m_TarPainted = false;
     void PaintTarPool(Engine::GameObject& go) const {
         if (auto* scene = go.GetScene()) {
             const glm::vec3 pos = go.GetTransform()->GetWorldPosition();

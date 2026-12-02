@@ -13,6 +13,7 @@
 #include <atomic>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <glm/glm.hpp>
 #include <memory>
 #include <mutex>
@@ -133,6 +134,10 @@ public:
     [[nodiscard]] size_t GetTotalChunkCount() const noexcept { return m_Chunks.size(); }
     [[nodiscard]] size_t GetPendingUploadCount() const noexcept { return m_GpuUploadRing.size(); }
     [[nodiscard]] uint32_t GetLastFrameUploadCount() const noexcept { return m_LastFrameUploadCount; }
+
+    void SetOnPropSpawnedCallback(std::function<void(GameObject&)> callback) {
+        m_OnPropSpawnedCallback = std::move(callback);
+    }
     [[nodiscard]] uint64_t GetFrameCounter() const noexcept { return m_FrameCounter; }
     [[nodiscard]] ChunkCoord GetLastViewerChunk() const noexcept { return m_LastViewerChunk; }
 
@@ -190,6 +195,7 @@ private:
     uint32_t m_LastFrameUploadCount = 0;
     ChunkCoord m_LastViewerChunk{ 0, 0 };
     bool m_StreamingInitialized = false;
+    std::function<void(GameObject&)> m_OnPropSpawnedCallback;
 };
 
 } // namespace Engine

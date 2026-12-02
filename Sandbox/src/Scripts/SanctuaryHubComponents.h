@@ -3,6 +3,7 @@
 
 #include "Scripts/InteractableBehavior.h"
 #include "Scripts/RunSessionManager.h"
+#include "Scripts/SceneContext.h"
 #include "Scripts/UIOverlaySystem.h"
 
 #include <Engine/Core/Input.h>
@@ -61,9 +62,27 @@ public:
             .PadTriggerAxis = SDL_GAMEPAD_AXIS_INVALID
         });
         EnsureBehavior();
+        if (auto* go = GetGameObject(); go && go->GetScene()) {
+            SceneContext::RegisterStation(*go->GetScene(), this);
+        }
+    }
+
+    void OnEnable() override {
+        if (auto* go = GetGameObject(); go && go->GetScene()) {
+            SceneContext::RegisterStation(*go->GetScene(), this);
+        }
+    }
+
+    void OnDisable() override {
+        if (auto* go = GetGameObject(); go && go->GetScene()) {
+            SceneContext::UnregisterStation(*go->GetScene(), this);
+        }
     }
 
     void Start() override {
+        if (auto* go = GetGameObject(); go && go->GetScene()) {
+            SceneContext::RegisterStation(*go->GetScene(), this);
+        }
         if (Kind == SanctuaryStationKind::TitleOverlay) {
             EnsureTitleOpened();
         } else {
@@ -103,7 +122,7 @@ public:
     bool Interact() {
         auto* go = GetGameObject();
         auto* scene = go ? go->GetScene() : nullptr;
-        auto* player = scene ? scene->FindFirstGameObjectWithTag(Engine::EntityTag::Player) : nullptr;
+        auto* player = scene ? SceneContext::GetPlayer(*scene) : nullptr;
         if (!scene || !player || Kind == SanctuaryStationKind::TitleOverlay) {
             return false;
         }
@@ -119,7 +138,7 @@ public:
 
         auto* go = GetGameObject();
         auto* scene = go ? go->GetScene() : nullptr;
-        auto* player = scene ? scene->FindFirstGameObjectWithTag(Engine::EntityTag::Player) : nullptr;
+        auto* player = scene ? SceneContext::GetPlayer(*scene) : nullptr;
         if (!go || !scene || !player) {
             m_PlayerInRange = false;
             return;
@@ -127,7 +146,7 @@ public:
 
         const glm::vec3 playerPos3 = player->GetTransform()->GetWorldPosition();
         const auto nearest = Sandbox::PlayerInteractionSensor::FindNearest(
-            *scene, glm::vec2(playerPos3.x, playerPos3.y), player);
+            *scene, glm::vec2(playerPos3.x, playerPos3.z), player);
         m_PlayerInRange = (nearest.Station == this);
 
         if (m_PlayerInRange && Engine::Input::IsActionJustPressed("Interact")) {
@@ -138,6 +157,9 @@ public:
     void OnDestroy() override {
         auto* go = GetGameObject();
         auto* scene = go ? go->GetScene() : nullptr;
+        if (scene) {
+            SceneContext::UnregisterStation(*scene, this);
+        }
         m_TitleOverlay.Close(scene);
         m_TitleBuilt = false;
     }
@@ -194,23 +216,28 @@ inline NearestInteractableResult PlayerInteractionSensor::FindNearest(Engine::Sc
                                                                       const glm::vec2& playerPos,
                                                                       Engine::GameObject* player) {
     NearestInteractableResult best;
-    if (!player) {
-        player = scene.FindFirstGameObjectWithTag(Engine::EntityTag::Player);
+    const auto& stations = SceneContext::GetStations(scene);
+    if (stations.empty()) {
+        return best;
     }
 
-    for (const auto& obj : scene.GetGameObjects()) {
-        if (!obj || !obj->IsActive()) {
+    if (!player) {
+        player = SceneContext::GetPlayer(scene);
+    }
+
+    for (SanctuaryStationComponent* station : stations) {
+        if (!station || !station->IsEnabled() || station->Kind == SanctuaryStationKind::TitleOverlay) {
             continue;
         }
-        auto* station = obj->GetComponent<SanctuaryStationComponent>();
-        if (!station || !station->IsEnabled() || station->Kind == SanctuaryStationKind::TitleOverlay) {
+        auto* obj = station->GetGameObject();
+        if (!obj || obj->IsPendingDestroy() || !obj->IsActiveInHierarchy()) {
             continue;
         }
         if (player && !station->CanInteract(scene, *player)) {
             continue;
         }
         const glm::vec3 pos3 = obj->GetTransform()->GetWorldPosition();
-        const glm::vec2 diff(pos3.x - playerPos.x, pos3.y - playerPos.y);
+        const glm::vec2 diff(pos3.x - playerPos.x, pos3.z - playerPos.y);
         const float distSq = glm::dot(diff, diff);
         const float radiusSq = station->InteractRadius * station->InteractRadius;
         if (distSq <= radiusSq && distSq < best.DistanceSq) {

@@ -15,6 +15,7 @@
 #include <Engine/Physics/PhysicsComponents.h>
 #include <Engine/Renderer/SpriteRenderer.h>
 #include <Engine/Scene/Components/FoliageWindComponents.h>
+#include <Engine/Scene/EntityPoolManager.h>
 #include <Engine/Scene/EntityTag.h>
 #include <Engine/Scene/GameObject.h>
 #include <Engine/Scene/Scene.h>
@@ -55,6 +56,10 @@ void EnemyAIController::OnPoolRelease() {
 }
 
 void EnemyAIController::OnDestroy() {
+    if (auto* go = GetGameObject(); go && go->IsDestroyed()) {
+        m_LandingIndicator = nullptr;
+        return;
+    }
     CleanupLandingIndicator();
 }
 
@@ -443,10 +448,30 @@ void EnemyAIController::ApplyAttackHit(Engine::GameObject* target, bool siphonFu
 
 void EnemyAIController::SpawnLandingIndicator(Engine::Scene& scene, const glm::vec2& spotXZ) {
     CleanupLandingIndicator();
-    m_LandingIndicator = scene.CreateGameObject("JiangshiLandingRing");
+    constexpr const char* kRingPool = "pool_jiangshi_ring";
+    static Engine::Prefab s_RingPrefab([]() {
+        nlohmann::json entityJson = {
+            { "Name", "JiangshiLandingRing" },
+            { "Components", {
+                { "SpriteRenderer", nlohmann::json::object() }
+            } }
+        };
+        return Engine::Prefab(std::move(entityJson));
+    }());
+    auto& poolMgr = scene.GetPoolManager();
+    if (poolMgr.GetPoolTotalCount(kRingPool) == 0u) {
+        poolMgr.PrewarmPool(kRingPool, s_RingPrefab, 8u);
+    }
+    m_LandingIndicator = poolMgr.AcquirePooled(kRingPool, s_RingPrefab, { spotXZ.x, 0.02f, spotXZ.y });
+    if (!m_LandingIndicator) {
+        m_LandingIndicator = scene.CreateGameObject("JiangshiLandingRing");
+    }
     m_LandingIndicator->GetTransform()->position = { spotXZ.x, 0.02f, spotXZ.y };
     m_LandingIndicator->GetTransform()->scale = { 3.6f, 3.6f, 1.0f };
-    auto* sr = m_LandingIndicator->AddComponent<Engine::SpriteRenderer>();
+    auto* sr = m_LandingIndicator->GetComponent<Engine::SpriteRenderer>();
+    if (!sr) {
+        sr = m_LandingIndicator->AddComponent<Engine::SpriteRenderer>();
+    }
     sr->SetBillboardMode(Engine::SpriteRenderer::BillboardMode::FlatGround);
     sr->SetColor({ 0.95f, 0.20f, 0.18f, 0.55f });
     sr->SetEmissive(0.75f);
@@ -454,8 +479,10 @@ void EnemyAIController::SpawnLandingIndicator(Engine::Scene& scene, const glm::v
 
 void EnemyAIController::CleanupLandingIndicator() {
     if (m_LandingIndicator) {
-        if (auto* scene = m_LandingIndicator->GetScene()) {
-            scene->DestroyGameObject(m_LandingIndicator);
+        if (!m_LandingIndicator->IsDestroyed() && !m_LandingIndicator->IsPendingDestroy()) {
+            if (auto* scene = m_LandingIndicator->GetScene()) {
+                scene->ReleaseToPool(m_LandingIndicator);
+            }
         }
         m_LandingIndicator = nullptr;
     }

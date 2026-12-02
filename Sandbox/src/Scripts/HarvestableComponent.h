@@ -39,6 +39,30 @@ public:
         BindCombatTarget();
     }
 
+    void OnPoolAcquire() override {
+        m_Felled = false;
+        m_DissolveTimer = 0.0f;
+        m_Bound = false;
+        if (auto* go = GetGameObject()) {
+            if (auto* col = go->GetComponent<Engine::Collider2D>()) {
+                col->SetEnabled(true);
+            }
+            if (auto* health = go->GetComponent<HealthComponent>()) {
+                const float hp = (go->GetTag() == Engine::EntityTag::HarvestableTree)
+                    ? DefaultTreeHealth
+                    : DefaultPropHealth;
+                health->ResetHealth(hp);
+            }
+        }
+        BindCombatTarget();
+    }
+
+    void OnPoolRelease() override {
+        m_Felled = false;
+        m_DissolveTimer = 0.0f;
+        SetEnabled(false);
+    }
+
     void Update(float deltaTime) override {
         if (!m_Felled || !std::isfinite(deltaTime) || deltaTime <= 0.0f) {
             return;
@@ -52,7 +76,11 @@ public:
             }
             if (t >= 1.0f) {
                 if (auto* scene = go->GetScene()) {
-                    scene->DestroyGameObject(go);
+                    if (go->IsPooled()) {
+                        scene->GetPoolManager().ReleaseToPool(go);
+                    } else {
+                        scene->DestroyGameObject(go);
+                    }
                 }
             }
         }
@@ -87,6 +115,9 @@ private:
             HandleFelled();
         };
         m_Bound = true;
+        if (!m_Felled) {
+            SetEnabled(false);
+        }
     }
 
     void HandleDamagedFeedback() {
@@ -131,6 +162,7 @@ private:
         }
         m_Felled = true;
         m_DissolveTimer = 0.0f;
+        SetEnabled(true);
 
         auto* go = GetGameObject();
         auto* scene = go ? go->GetScene() : nullptr;

@@ -155,7 +155,13 @@ public:
 
         auto& poolMgr = scene.GetPoolManager();
         if (poolMgr.GetPoolTotalCount(spec.PoolName) == 0u) {
-            poolMgr.PrewarmPool(spec.PoolName, *s_Prefabs[specIdx], 4u);
+            uint32_t prewarmCount = 4u;
+            if (kind == PickupKind::AshEmber) {
+                prewarmCount = 24u;
+            } else if (kind == PickupKind::WoodLog) {
+                prewarmCount = 16u;
+            }
+            poolMgr.PrewarmPool(spec.PoolName, *s_Prefabs[specIdx], prewarmCount);
         }
 
         const glm::vec3 spawnPos{ originPos.x, std::max(0.15f, originPos.y), originPos.z };
@@ -172,12 +178,16 @@ public:
         go->SetLayer(Engine::EntityLayer::Pickup);
         go->GetTransform()->scale = spec.Scale;
 
+        static std::array<std::shared_ptr<Engine::Texture>, 3> s_CachedTextures;
+        if (!s_CachedTextures[specIdx]) {
+            s_CachedTextures[specIdx] = Engine::ResourceManager::Load<Engine::Texture>(spec.TexturePath);
+        }
         if (auto* sr = go->GetComponent<Engine::SpriteRenderer>()) {
             sr->SetBillboardMode(Engine::SpriteRenderer::BillboardMode::ViewPlane);
             sr->SetColor(spec.Tint);
             sr->SetEmissive(spec.Emissive);
-            if (auto tex = Engine::ResourceManager::Load<Engine::Texture>(spec.TexturePath)) {
-                sr->SetTexture(tex);
+            if (s_CachedTextures[specIdx]) {
+                sr->SetTexture(s_CachedTextures[specIdx]);
                 sr->SetAlphaCutoff(0.18f);
             }
         }
@@ -239,6 +249,10 @@ public:
             return;
         }
 
+        glm::vec2 playerXZ{};
+        if (!Sandbox::SceneContext::TryGetPlayerPosXZ(*scene, playerXZ)) {
+            return;
+        }
         auto* player = Sandbox::SceneContext::GetPlayer(*scene);
         if (!player || player->IsPendingDestroy()) {
             return;
@@ -250,8 +264,7 @@ public:
         }
 
         const glm::vec3 selfPos = go->GetTransform()->GetWorldPosition();
-        const glm::vec3 playerPos = player->GetTransform()->GetWorldPosition();
-        const glm::vec2 toPlayer{ playerPos.x - selfPos.x, playerPos.z - selfPos.z };
+        const glm::vec2 toPlayer{ playerXZ.x - selfPos.x, playerXZ.y - selfPos.z };
         const float distSq = glm::dot(toPlayer, toPlayer);
         if (distSq <= 1e-6f || distSq > attractionRange * attractionRange) {
             return;

@@ -170,14 +170,7 @@ void AlphaHUDController::Update(float deltaTime) {
             m_MinimapUpdateTimer = 0.0f;
 
             if (!m_CachedChunkManager) {
-                for (const auto& obj : scene->GetGameObjects()) {
-                    if (obj && !obj->IsPendingDestroy()) {
-                        if (auto* tcm = obj->GetComponent<Engine::TerrainChunkManager>()) {
-                            m_CachedChunkManager = tcm;
-                            break;
-                        }
-                    }
-                }
+                m_CachedChunkManager = SceneContext::GetTerrainChunkManager<Engine::TerrainChunkManager>(*scene);
             }
             const Engine::WorldBiomeGenerator* biomeGen = m_CachedChunkManager ? m_CachedChunkManager->GetBiomeGenerator() : nullptr;
 

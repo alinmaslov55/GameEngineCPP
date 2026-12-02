@@ -38,11 +38,11 @@ public:
 
         auto* go = GetGameObject();
         auto* scene = go ? go->GetScene() : nullptr;
-        if (!scene) {
+        if (!scene || !scene->HasActiveFire()) {
             return;
         }
 
-        for (Engine::GameObject* enemy : scene->FindGameObjectsWithTag(Engine::EntityTag::Enemy)) {
+        for (Engine::GameObject* enemy : scene->GetActiveEntitiesWithTag(Engine::EntityTag::Enemy)) {
             if (!enemy || enemy->IsPendingDestroy()) {
                 continue;
             }

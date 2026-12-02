@@ -10,6 +10,7 @@
 #include <Engine/Data/GameplayDefinitions.h>
 #include <Engine/Renderer/SpriteRenderer.h>
 #include <Engine/Scene/Components/LightComponents.h>
+#include <Engine/Scene/EntityPoolManager.h>
 #include <Engine/Scene/EntityTag.h>
 #include <Engine/Scene/GameObject.h>
 #include <Engine/Scene/Scene.h>
@@ -43,7 +44,7 @@ public:
         const float rSq = r * r;
         ctx.Scene.IgniteAtXZ({ ctx.Origin.x, ctx.Origin.z }, r);
 
-        for (Engine::GameObject* enemy : ctx.Scene.FindGameObjectsWithTag(Engine::EntityTag::Enemy)) {
+        for (Engine::GameObject* enemy : ctx.Scene.GetActiveEntitiesWithTag(Engine::EntityTag::Enemy)) {
             if (!enemy || enemy->IsPendingDestroy()) {
                 continue;
             }
@@ -71,7 +72,7 @@ public:
     void Cast(const RuneCastContext& ctx) const override {
         const float r = ctx.Rune.Radius;
         const float rSq = r * r;
-        for (Engine::GameObject* enemy : ctx.Scene.FindGameObjectsWithTag(Engine::EntityTag::Enemy)) {
+        for (Engine::GameObject* enemy : ctx.Scene.GetActiveEntitiesWithTag(Engine::EntityTag::Enemy)) {
             if (!enemy || enemy->IsPendingDestroy()) {
                 continue;
             }
@@ -105,7 +106,7 @@ public:
         const float rSq = r * r;
         constexpr float kShockwaveImpulse = 28.0f;
 
-        for (Engine::GameObject* enemy : ctx.Scene.FindGameObjectsWithTag(Engine::EntityTag::Enemy)) {
+        for (Engine::GameObject* enemy : ctx.Scene.GetActiveEntitiesWithTag(Engine::EntityTag::Enemy)) {
             if (!enemy || enemy->IsPendingDestroy()) {
                 continue;
             }
@@ -128,13 +129,36 @@ public:
             }
         }
 
-        auto* ringGo = ctx.Scene.CreateGameObject("ShockwaveRing");
-        ringGo->GetTransform()->position = { ctx.Origin.x, 0.02f, ctx.Origin.z };
-        auto* sr = ringGo->AddComponent<Engine::SpriteRenderer>();
+        constexpr const char* kRingPool = "pool_shockwave_ring";
+        static Engine::Prefab s_RingPrefab([]() {
+            nlohmann::json entityJson = {
+                { "Name", "ShockwaveRing" },
+                { "Components", {
+                    { "SpriteRenderer", nlohmann::json::object() }
+                } }
+            };
+            return Engine::Prefab(std::move(entityJson));
+        }());
+        auto& poolMgr = ctx.Scene.GetPoolManager();
+        if (poolMgr.GetPoolTotalCount(kRingPool) == 0u) {
+            poolMgr.PrewarmPool(kRingPool, s_RingPrefab, 4u);
+        }
+        auto* ringGo = poolMgr.AcquirePooled(kRingPool, s_RingPrefab, { ctx.Origin.x, 0.02f, ctx.Origin.z });
+        if (!ringGo) {
+            ringGo = ctx.Scene.CreateGameObject("ShockwaveRing");
+            ringGo->GetTransform()->position = { ctx.Origin.x, 0.02f, ctx.Origin.z };
+        }
+        auto* sr = ringGo->GetComponent<Engine::SpriteRenderer>();
+        if (!sr) {
+            sr = ringGo->AddComponent<Engine::SpriteRenderer>();
+        }
         sr->SetBillboardMode(Engine::SpriteRenderer::BillboardMode::FlatGround);
         sr->SetColor({ 1.0f, 0.72f, 0.32f, 0.85f });
         sr->SetEmissive(1.2f);
-        auto* ring = ringGo->AddComponent<ShockwaveRingComponent>();
+        auto* ring = ringGo->GetComponent<ShockwaveRingComponent>();
+        if (!ring) {
+            ring = ringGo->AddComponent<ShockwaveRingComponent>();
+        }
         ring->MaxRadius = r;
         ring->DurationSec = ctx.Rune.DurationSec;
 
@@ -147,25 +171,48 @@ public:
 class ConsecrationRuneStrategy final : public IRuneStrategy {
 public:
     void Cast(const RuneCastContext& ctx) const override {
-        auto* zoneGo = ctx.Scene.CreateGameObject("ConsecrationZone");
+        constexpr const char* kZonePool = "pool_consecration_zone";
+        static Engine::Prefab s_ZonePrefab([]() {
+            nlohmann::json entityJson = {
+                { "Name", "ConsecrationZone" },
+                { "Components", {
+                    { "SpriteRenderer", nlohmann::json::object() }
+                } }
+            };
+            return Engine::Prefab(std::move(entityJson));
+        }());
+        auto& poolMgr = ctx.Scene.GetPoolManager();
+        if (poolMgr.GetPoolTotalCount(kZonePool) == 0u) {
+            poolMgr.PrewarmPool(kZonePool, s_ZonePrefab, 2u);
+        }
+        auto* zoneGo = poolMgr.AcquirePooled(kZonePool, s_ZonePrefab, { ctx.Origin.x, 0.02f, ctx.Origin.z });
+        if (!zoneGo) {
+            zoneGo = ctx.Scene.CreateGameObject("ConsecrationZone");
+            zoneGo->GetTransform()->position = { ctx.Origin.x, 0.02f, ctx.Origin.z };
+        }
         zoneGo->SetTag(Engine::EntityTag::SafeZoneBrazier);
-        zoneGo->GetTransform()->position = { ctx.Origin.x, 0.02f, ctx.Origin.z };
         zoneGo->GetTransform()->scale = { ctx.Rune.Radius * 2.0f, ctx.Rune.Radius * 2.0f, 1.0f };
-
-        auto* sr = zoneGo->AddComponent<Engine::SpriteRenderer>();
+        auto* sr = zoneGo->GetComponent<Engine::SpriteRenderer>();
+        if (!sr) {
+            sr = zoneGo->AddComponent<Engine::SpriteRenderer>();
+        }
         sr->SetBillboardMode(Engine::SpriteRenderer::BillboardMode::FlatGround);
         sr->SetColor({ 1.0f, 0.86f, 0.38f, 0.32f });
         sr->SetEmissive(0.75f);
-
-        auto* light = zoneGo->AddComponent<Engine::PointLightComponent>();
+        auto* light = zoneGo->GetComponent<Engine::PointLightComponent>();
+        if (!light) {
+            light = zoneGo->AddComponent<Engine::PointLightComponent>();
+        }
         light->Color = { 1.0f, 0.84f, 0.36f };
         light->Intensity = 2.1f;
         light->Radius = ctx.Rune.Radius;
         light->Falloff = 1.6f;
         light->Priority = Engine::LightPriority::High_Tactical;
         light->Semantic = Engine::LightSemantic::SafeLifeline;
-
-        auto* zone = zoneGo->AddComponent<ConsecrationZoneComponent>();
+        auto* zone = zoneGo->GetComponent<ConsecrationZoneComponent>();
+        if (!zone) {
+            zone = zoneGo->AddComponent<ConsecrationZoneComponent>();
+        }
         zone->Radius = ctx.Rune.Radius;
         zone->DurationSec = ctx.Rune.DurationSec;
     }

@@ -3,6 +3,7 @@
 #include "Scene/AlphaRunScene.h"
 #include "Scene/DemoScene.h"
 #include "Scene/SceneBootstrapper.h"
+#include "Scripts/SceneContext.h"
 
 #include <Engine/Core/Application.h>
 #include <Engine/Core/Input.h>
@@ -65,6 +66,9 @@ void RuntimeLayer::OnDetach() {
     ENGINE_INFO("Detaching RuntimeLayer...");
     if (m_ActiveScene && m_ActiveScene->IsRuntimeRunning()) {
         m_ActiveScene->OnRuntimeStop();
+    }
+    if (m_ActiveScene) {
+        Sandbox::SceneContext::Invalidate(*m_ActiveScene);
     }
     m_ActiveScene.reset();
     Engine::GameplayData::Shutdown();

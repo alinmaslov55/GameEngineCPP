@@ -112,8 +112,10 @@ Engine::GameObject* WaveDirectorComponent::SpawnPooledEnemy(const std::string& e
     auto* ai = spawned->GetComponent<EnemyAIController>();
     if (!ai) {
         ai = spawned->AddComponent<EnemyAIController>();
+        ai->ConfigureArchetype(enemyId);
+    } else if (ai->EnemyId != enemyId) {
+        ai->ConfigureArchetype(enemyId);
     }
-    ai->ConfigureArchetype(enemyId);
 
     if (auto* health = spawned->GetComponent<HealthComponent>()) {
         health->PoolKey = poolKey;
@@ -133,6 +135,23 @@ Engine::GameObject* WaveDirectorComponent::SpawnPooledEnemy(const std::string& e
 void WaveDirectorComponent::Update(float deltaTime) {
     if (!std::isfinite(deltaTime) || deltaTime <= 0.0f || m_Victory) {
         return;
+    }
+
+    if (!m_ActiveBossUUIDs.empty()) {
+        if (auto* go = GetGameObject()) {
+            if (auto* scene = go->GetScene()) {
+                std::erase_if(m_ActiveBossUUIDs, [scene](uint64_t uuid) {
+                    auto* boss = scene->FindGameObjectByUUID(uuid);
+                    if (!boss || boss->IsPendingDestroy() || !boss->IsActive()) {
+                        return true;
+                    }
+                    if (auto* health = boss->GetComponent<HealthComponent>()) {
+                        return !health->IsAlive();
+                    }
+                    return false;
+                });
+            }
+        }
     }
 
     m_ElapsedSec += deltaTime;

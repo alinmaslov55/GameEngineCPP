@@ -46,10 +46,12 @@
 #include "Scripts/PlayerStatsComponent.h"
 #include "Scripts/RuneCasterComponent.h"
 #include "Scripts/RuneEffectsComponents.h"
+#include "Scripts/RuneStrategies.h"
 #include "Scripts/RunProgressionComponent.h"
 #include "Scripts/RunSessionManager.h"
 #include "Scripts/RunSummaryController.h"
 #include "Scripts/SanctuaryHubComponents.h"
+#include "Scripts/SceneContext.h"
 #include "Scripts/CameraController.h"
 #include "Scripts/SplinterProjectileComponent.h"
 #include "Scripts/StatusEffectsComponent.h"
@@ -978,7 +980,7 @@ TEST(SandboxUnitTest, RuneCasterConsecrationHealsPlayerAndBurnsEnemies) {
     }
     bool foundZone = false;
     for (const auto& go : scene.GetGameObjects()) {
-        if (go && go->GetComponent<ConsecrationZoneComponent>() != nullptr) {
+        if (go && go->IsActive() && go->GetComponent<ConsecrationZoneComponent>() != nullptr) {
             foundZone = true;
             break;
         }
@@ -2667,6 +2669,121 @@ TEST(SandboxUnitTest, AlphaHUDControllerUpdatesLabelsWhenValuesChange) {
     stats->RunAshes = 25;
     scene.Update(0.016f);
     EXPECT_EQ(hud->GetResourcesLabel()->text, "Wood: 12   Ashes: 25");
+}
+
+TEST(SandboxUnitTest, SceneContextNegativeCachesMissingLookupsAndInvalidates) {
+    Engine::Scene scene("SceneContextTest");
+    Sandbox::SceneContext::Invalidate(scene);
+
+    EXPECT_EQ(Sandbox::SceneContext::GetWaveDirector<Sandbox::WaveDirectorComponent>(scene), nullptr);
+    EXPECT_EQ(Sandbox::SceneContext::GetPlayer(scene), nullptr);
+    glm::vec2 posXZ{ -1.0f, -1.0f };
+    EXPECT_FALSE(Sandbox::SceneContext::TryGetPlayerPosXZ(scene, posXZ));
+
+    auto* playerGo = scene.CreateGameObject("Player");
+    playerGo->SetTag(Engine::EntityTag::Player);
+    playerGo->GetTransform()->position = { 4.5f, 0.0f, -7.25f };
+
+    EXPECT_EQ(Sandbox::SceneContext::GetPlayer(scene), playerGo);
+    EXPECT_TRUE(Sandbox::SceneContext::TryGetPlayerPosXZ(scene, posXZ));
+    EXPECT_FLOAT_EQ(posXZ.x, 4.5f);
+    EXPECT_FLOAT_EQ(posXZ.y, -7.25f);
+
+    auto* wdGo = scene.CreateGameObject("WaveDirector");
+    auto* wd = wdGo->AddComponent<Sandbox::WaveDirectorComponent>();
+    EXPECT_EQ(Sandbox::SceneContext::GetWaveDirector<Sandbox::WaveDirectorComponent>(scene), wd);
+
+    Sandbox::SceneContext::Invalidate(scene);
+    EXPECT_EQ(Sandbox::SceneContext::GetPlayer(scene), playerGo);
+    Sandbox::SceneContext::ClearAll();
+}
+
+TEST(SandboxUnitTest, PlayerInteractionSensorUsesXZDistanceAndStationRegistry) {
+    Engine::Scene scene("StationXZTest");
+    Sandbox::SceneContext::Invalidate(scene);
+
+    auto* player = scene.CreateGameObject("Player");
+    player->SetTag(Engine::EntityTag::Player);
+    player->GetTransform()->position = { 0.0f, 0.0f, 0.0f };
+
+    auto* stationA = scene.CreateGameObject("StationA");
+    stationA->GetTransform()->position = { 1.0f, 10.0f, 0.0f };
+    auto* compA = stationA->AddComponent<Sandbox::SanctuaryStationComponent>();
+    compA->InteractRadius = 4.0f;
+
+    auto* stationB = scene.CreateGameObject("StationB");
+    stationB->GetTransform()->position = { 0.0f, 0.0f, 2.5f };
+    auto* compB = stationB->AddComponent<Sandbox::SanctuaryStationComponent>();
+    compB->InteractRadius = 4.0f;
+
+    EXPECT_EQ(Sandbox::SceneContext::GetStations(scene).size(), 2u);
+    auto nearest1 = Sandbox::PlayerInteractionSensor::FindNearest(scene, { 0.0f, 0.0f });
+    EXPECT_EQ(nearest1.Station, compA);
+
+    stationA->SetActive(false);
+    auto nearest2 = Sandbox::PlayerInteractionSensor::FindNearest(scene, { 0.0f, 0.0f });
+    EXPECT_EQ(nearest2.Station, compB);
+
+    Sandbox::SceneContext::Invalidate(scene);
+}
+
+TEST(SandboxUnitTest, PooledSplintersAndRingsReusePoolSlots) {
+    Engine::Scene scene("PooledVfxTest");
+    Sandbox::SceneContext::Invalidate(scene);
+
+    Sandbox::SplinterProjectileComponent::SpawnBurst(scene, { 0.0f, 0.5f, 0.0f }, { 1.0f, 0.0f }, 5);
+    auto& poolMgr = scene.GetPoolManager();
+    EXPECT_EQ(poolMgr.GetPoolTotalCount("pool_barricade_splinter"), 16u);
+    EXPECT_EQ(poolMgr.GetPoolFreeCount("pool_barricade_splinter"), 11u);
+
+    for (int i = 0; i < 45; ++i) {
+        scene.Update(1.0f / 60.0f);
+    }
+    EXPECT_EQ(poolMgr.GetPoolFreeCount("pool_barricade_splinter"), 16u);
+
+    auto* caster = scene.CreateGameObject("Caster");
+    Engine::RuneDefinition runeDef;
+    runeDef.Id = "rune_shockwave";
+    runeDef.Radius = 5.0f;
+    runeDef.DurationSec = 0.2f;
+    const auto* strategy = Sandbox::RuneRegistry::FindStrategy("rune_shockwave");
+    ASSERT_NE(strategy, nullptr);
+    strategy->Cast(Sandbox::RuneCastContext{ scene, *caster, runeDef, { 0.0f, 0.0f, 0.0f } });
+
+    EXPECT_EQ(poolMgr.GetPoolTotalCount("pool_shockwave_ring"), 4u);
+    EXPECT_EQ(poolMgr.GetPoolFreeCount("pool_shockwave_ring"), 3u);
+
+    for (int i = 0; i < 20; ++i) {
+        scene.Update(1.0f / 60.0f);
+    }
+    EXPECT_EQ(poolMgr.GetPoolFreeCount("pool_shockwave_ring"), 4u);
+
+    Sandbox::SceneContext::Invalidate(scene);
+}
+
+TEST(SandboxUnitTest, WaveDirectorPrunesDeadBossUUIDs) {
+    Engine::Scene scene("BossPruneTest");
+    Sandbox::SceneContext::Invalidate(scene);
+
+    auto* player = scene.CreateGameObject("Player");
+    player->SetTag(Engine::EntityTag::Player);
+
+    auto* wdGo = scene.CreateGameObject("WaveDirector");
+    auto* wd = wdGo->AddComponent<Sandbox::WaveDirectorComponent>();
+    scene.OnRuntimeStart();
+
+    Engine::GameObject* boss = wd->SpawnPooledEnemy("enemy_wendigo");
+    ASSERT_NE(boss, nullptr);
+    EXPECT_EQ(wd->GetActiveBossCount(), 1u);
+    EXPECT_EQ(wd->GetActiveBoss(), boss);
+
+    boss->SetActive(false);
+    scene.Update(0.016f);
+    EXPECT_EQ(wd->GetActiveBossCount(), 0u);
+    EXPECT_EQ(wd->GetActiveBoss(), nullptr);
+
+    scene.OnRuntimeStop();
+    Sandbox::SceneContext::Invalidate(scene);
 }
 
 } // namespace

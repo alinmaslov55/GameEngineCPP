@@ -6,12 +6,14 @@
 #include "Scripts/HealthComponent.h"
 #include "Scripts/KineticBowlingComponent.h"
 #include "Scripts/PlayerStatsComponent.h"
+#include "Scripts/SceneContext.h"
 #include "Scripts/StatusEffectsComponent.h"
 
 #include <Engine/Physics/PhysicsComponents.h>
 #include <Engine/Renderer/SpriteRenderer.h>
 #include <Engine/Scene/Component.h>
 #include <Engine/Scene/Components/LightComponents.h>
+#include <Engine/Scene/EntityPoolManager.h>
 #include <Engine/Scene/EntityTag.h>
 #include <Engine/Scene/GameObject.h>
 #include <Engine/Scene/Scene.h>
@@ -28,6 +30,14 @@ class ShockwaveRingComponent final : public Engine::Component {
 public:
     float MaxRadius = 6.0f;
     float DurationSec = 0.5f;
+
+    void OnPoolAcquire() override {
+        m_Elapsed = 0.0f;
+    }
+
+    void OnPoolRelease() override {
+        m_Elapsed = 0.0f;
+    }
 
     void Update(float deltaTime) override {
         if (!std::isfinite(deltaTime) || deltaTime <= 0.0f) {
@@ -48,7 +58,7 @@ public:
         }
         if (t >= 1.0f) {
             if (auto* scene = go->GetScene()) {
-                scene->DestroyGameObject(go);
+                scene->ReleaseToPool(go);
             }
         }
     }
@@ -67,6 +77,14 @@ public:
     float RepelImpulse = 8.0f;
     float TickInterval = 0.25f;
 
+    void OnPoolAcquire() override {
+        m_Elapsed = 0.0f;
+    }
+
+    void OnPoolRelease() override {
+        m_Elapsed = 0.0f;
+    }
+
     void Update(float deltaTime) override {
         if (!std::isfinite(deltaTime) || deltaTime <= 0.0f) {
             return;
@@ -79,7 +97,7 @@ public:
         }
 
         if (m_Elapsed >= DurationSec) {
-            scene->DestroyGameObject(go);
+            scene->ReleaseToPool(go);
             return;
         }
 
@@ -87,7 +105,7 @@ public:
         const float rSq = Radius * Radius;
 
         // Gentle continuous heal for Player inside the hallowed circle
-        if (auto* player = scene->FindFirstGameObjectWithTag(Engine::EntityTag::Player)) {
+        if (auto* player = Sandbox::SceneContext::GetPlayer(*scene)) {
             const glm::vec3 pPos = player->GetTransform()->GetWorldPosition();
             const float dx = pPos.x - center.x;
             const float dz = pPos.z - center.z;
@@ -102,7 +120,7 @@ public:
             const float tickDt = m_TickTimer;
             m_TickTimer = 0.0f;
 
-            for (Engine::GameObject* enemy : scene->FindGameObjectsWithTag(Engine::EntityTag::Enemy)) {
+            for (Engine::GameObject* enemy : scene->GetActiveEntitiesWithTag(Engine::EntityTag::Enemy)) {
                 if (!enemy || enemy->IsPendingDestroy()) {
                     continue;
                 }

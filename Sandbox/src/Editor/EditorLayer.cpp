@@ -1,4 +1,5 @@
 #include "Editor/EditorLayer.h"
+#include "Scripts/SceneContext.h"
 
 #include "Scene/AlphaRunScene.h"
 #include "Scene/DemoScene.h"
@@ -60,6 +61,7 @@ void EditorLayer::OnDetach() {
     if (m_SceneState == SceneState::Play) {
         OnSceneStop();
     }
+    Sandbox::SceneContext::ClearAll();
     Engine::GameplayData::Shutdown();
 
     m_SelectedEntityUUID = 0;
