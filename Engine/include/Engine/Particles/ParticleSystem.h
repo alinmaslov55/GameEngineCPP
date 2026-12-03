@@ -1,8 +1,8 @@
 #ifndef PARTICLES_PARTICLESYSTEM_H
 #define PARTICLES_PARTICLESYSTEM_H
 
-#include "Engine/Scene/Component.h"
-#include "Engine/Renderer/Texture.h"
+#include "Engine/Scene/ECS/Component.h"
+#include "Engine/Renderer/Textures/Texture.h"
 #include <glm/glm.hpp>
 #include <cstdint>
 #include <memory>

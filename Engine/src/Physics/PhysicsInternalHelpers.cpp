@@ -1,8 +1,8 @@
 #include "PhysicsInternalHelpers.h"
 
-#include "Engine/Physics/Collider2D.h"
-#include "Engine/Physics/Rigidbody2D.h"
-#include "Engine/Scene/GameObject.h"
+#include "Engine/Physics/Components/Collider2D.h"
+#include "Engine/Physics/Components/Rigidbody2D.h"
+#include "Engine/Scene/ECS/GameObject.h"
 #include "Engine/Scene/Scene.h"
 
 #include <cmath>

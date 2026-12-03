@@ -1,7 +1,7 @@
 #ifndef SCENE_PREFAB_H
 #define SCENE_PREFAB_H
 
-#include "Engine/Scene/EntityTag.h"
+#include "Engine/Scene/ECS/EntityTag.h"
 
 #include <nlohmann/json.hpp>
 #include <cstdint>

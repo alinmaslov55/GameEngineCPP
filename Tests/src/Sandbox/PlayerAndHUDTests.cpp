@@ -1,0 +1,438 @@
+#include <gtest/gtest.h>
+#include "Engine/Scene/Scene.h"
+#include "Engine/Scene/ECS/GameObject.h"
+#include "Engine/Scene/ECS/Transform.h"
+#include "Engine/Audio/AudioClip.h"
+#include "Engine/Audio/AudioManager.h"
+#include "Engine/Audio/MusicDirector.h"
+#include "Engine/Core/Assets/ResourceManager.h"
+#include "Engine/Core/Time.h"
+#include "Engine/Data/GameplayData.h"
+#include "Engine/Data/SaveManager.h"
+#include "Engine/Utils/CutoutProcessor.h"
+#include "Engine/Particles/DecalManager.h"
+#include "Engine/Particles/ParticleSystem.h"
+#include "Engine/Physics/Components/PhysicsComponents.h"
+#include "Engine/Physics/PhysicsLayer.h"
+#include "Engine/Renderer/Cameras/PerspectiveCamera.h"
+#include "Engine/Renderer/SpriteRenderer.h"
+#include "Engine/Scene/Components/CameraComponent.h"
+#include "Engine/Scene/Components/FoliageWindComponents.h"
+#include "Engine/Scene/Components/PostProcessComponent.h"
+#include "Engine/Scene/Components/SquashStretchComponent.h"
+#include "Engine/Scene/EntityPoolManager.h"
+#include "Engine/Scene/ECS/EntityTag.h"
+#include "Engine/Scene/Prefab.h"
+#include "Engine/Scene/SceneManager.h"
+#include "Engine/Scene/Serialization/SceneSerializer.h"
+#include "Engine/Terrain/Streaming/TerrainChunkManager.h"
+#include "Engine/Terrain/TerrainComponent.h"
+#include "Engine/Scene/Components/LightComponents.h"
+#include "Engine/UI/Widgets/UIButtonComponent.h"
+#include "Engine/UI/Widgets/UILabel.h"
+#include "Engine/UI/Widgets/UIMinimapComponent.h"
+#include "Engine/UI/Widgets/UIPanel.h"
+#include "Engine/UI/Widgets/UIRadialWheelComponent.h"
+#include "Scene/AlphaRunScene.h"
+#include "Scene/Bootstrappers/ISceneBootstrapper.h"
+#include "Scene/Bootstrappers/SceneBootstrapRegistry.h"
+#include "Scene/ScenePrefabs.h"
+#include "Scripts/UI/AlphaHUDController.h"
+#include "Scripts/World/ArenaStreamingDriver.h"
+#include "Scripts/Utils/AudioCueHelper.h"
+#include "Scripts/Deployables/BarricadeBehavior.h"
+#include "Scripts/UI/Overlays/BranchDraftOverlay.h"
+#include "Scripts/Runes/ChronosRuneStrategy.h"
+#include "Scripts/Combat/CombatDamageHelper.h"
+#include "Scripts/Enemies/CombatFrameCache.h"
+#include "Scripts/Combat/CombatMath.h"
+#include "Scripts/Combat/CombatTypes.h"
+#include "Scripts/Runes/ConsecrationRuneStrategy.h"
+#include "Scripts/Runes/ConsecrationZoneComponent.h"
+#include "Scripts/Deployables/DeployableRegistry.h"
+#include "Scripts/Deployables/DeployableStructureComponent.h"
+#include "Scripts/Enemies/EnemyAIController.h"
+#include "Scripts/Enemies/EnemyArchetypeRegistry.h"
+#include "Scripts/Deployables/FlarePegBehavior.h"
+#include "Scripts/Weapons/HalberdWeaponBehavior.h"
+#include "Scripts/World/HarvestableComponent.h"
+#include "Scripts/Combat/HealthComponent.h"
+#include "Scripts/Deployables/IDeployableBehavior.h"
+#include "Scripts/Enemies/IEnemyArchetype.h"
+#include "Scripts/Sanctuary/IInteractableBehavior.h"
+#include "Scripts/Runes/IRuneStrategy.h"
+#include "Scripts/UI/Overlays/IUIOverlay.h"
+#include "Scripts/Weapons/IWeaponBehavior.h"
+#include "Scripts/Runes/IgnitionRuneStrategy.h"
+#include "Scripts/Combat/KineticBowlingComponent.h"
+#include "Scripts/Weapons/MaulWeaponBehavior.h"
+#include "Scripts/World/PickupComponent.h"
+#include "Scripts/Player/PlayerController.h"
+#include "Scripts/Sanctuary/PlayerInteractionSensor.h"
+#include "Scripts/Player/PlayerStatsComponent.h"
+#include "Scripts/Sanctuary/RootAltarBehavior.h"
+#include "Scripts/Runes/RuneCasterComponent.h"
+#include "Scripts/Sanctuary/RunePedestalBehavior.h"
+#include "Scripts/Runes/RuneRegistry.h"
+#include "Scripts/Progression/RunProgressionComponent.h"
+#include "Scripts/Progression/RunSessionManager.h"
+#include "Scripts/UI/RunSummaryController.h"
+#include "Scripts/UI/Overlays/RunSummaryOverlay.h"
+#include "Scripts/Progression/RunTransitionService.h"
+#include "Scripts/Sanctuary/SanctuaryStationComponent.h"
+#include "Scripts/Utils/SceneContext.h"
+#include "Scripts/Player/CameraController.h"
+#include "Scripts/Runes/ShockwaveRingComponent.h"
+#include "Scripts/Runes/ShockwaveRuneStrategy.h"
+#include "Scripts/Weapons/SickleWeaponBehavior.h"
+#include "Scripts/UI/Overlays/SimulationPauseStack.h"
+#include "Scripts/Combat/SplinterProjectileComponent.h"
+#include "Scripts/Utils/SplitMixRng.h"
+#include "Scripts/Player/StatModifierRegistry.h"
+#include "Scripts/Combat/StatusEffectsComponent.h"
+#include "Scripts/Deployables/StructurePlacerComponent.h"
+#include "Scripts/Deployables/TarSiphonBehavior.h"
+#include "Scripts/Deployables/ThumperBehavior.h"
+#include "Scripts/World/TorchComponent.h"
+#include "Scripts/Sanctuary/UmbralGateBehavior.h"
+#include "Scripts/Enemies/WaveDirectorComponent.h"
+#include "Scripts/Weapons/WeaponArchetypeRegistry.h"
+#include "Scripts/Weapons/WeaponController.h"
+#include "Scripts/Sanctuary/WeaponRackBehavior.h"
+#include "Utils/FilenameUtils.h"
+
+namespace {
+
+using namespace Sandbox;
+
+TEST(SandboxUnitTest, PlayerControllerAwakeAndIdleFixedUpdate) {
+    Engine::Scene scene("PlayerControllerTestScene");
+    auto* player = scene.CreateGameObject("Player");
+    auto* rb = player->AddComponent<Engine::Rigidbody2D>();
+    rb->Type = Engine::Rigidbody2D::BodyType::Dynamic;
+    player->AddComponent<Engine::CircleCollider2D>();
+    auto* controller = player->AddComponent<PlayerController>();
+
+    scene.OnRuntimeStart();
+    EXPECT_EQ(controller->GetMovementInput(), glm::vec3(0.0f));
+    EXPECT_FLOAT_EQ(controller->m_DustProps.lifeTime, 0.45f);
+
+    rb->SetVelocityXZ(4.0f, 0.0f);
+    scene.UpdateRuntime(1.0f / 60.0f);
+    // Idle braking reduces velocity toward 0
+    EXPECT_LT(glm::length(rb->GetVelocityXZ()), 4.0f);
+    scene.OnRuntimeStop();
+    Engine::Time::Reset();
+}
+
+TEST(SandboxUnitTest, CameraControllerDeadzoneAndSmoothFollow) {
+    Engine::Scene scene("CameraControllerTestScene");
+    auto* player = scene.CreateGameObject("Player");
+    player->GetTransform()->position = { 5.0f, 0.0f, -3.0f };
+
+    Engine::PerspectiveCamera cam(32.0f, 16.0f / 9.0f, 0.1f, 250.0f);
+    cam.SetFocalPoint({ 0.0f, 0.0f, 0.0f });
+
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4996)
+#endif
+    auto* camCtrl = player->AddComponent<CameraController>();
+    camCtrl->camera = &cam;
+    camCtrl->deadzone = { 1.4f, 1.0f };
+    camCtrl->smoothSpeed = 10.0f;
+
+    camCtrl->Update(0.1f);
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
+    const glm::vec3 focalAfter = cam.GetFocalPoint();
+    EXPECT_GT(focalAfter.x, 0.0f);
+    EXPECT_LT(focalAfter.z, 0.0f);
+    EXPECT_FLOAT_EQ(focalAfter.y, 0.0f);
+}
+
+TEST(SandboxUnitTest, PlayerControllerDodgeRollCooldownInvulnAndVaulting) {
+    Engine::Scene scene("PlayerDodgeTestScene");
+    auto* player = scene.CreateGameObject("Player");
+    auto* rb = player->AddComponent<Engine::Rigidbody2D>();
+    rb->Type = Engine::Rigidbody2D::BodyType::Dynamic;
+    rb->UseGravityY = true;
+    player->AddComponent<Engine::CircleCollider2D>()->Radius = 0.4f;
+    auto* ps = player->AddComponent<Engine::ParticleSystem>(64);
+    auto* controller = player->AddComponent<PlayerController>();
+
+    scene.OnRuntimeStart();
+    EXPECT_FALSE(controller->IsDodging());
+    EXPECT_FALSE(controller->IsInvulnerable());
+
+    EXPECT_TRUE(controller->TriggerDodgeRoll({ 1.0f, 0.0f }));
+    EXPECT_TRUE(controller->IsDodging());
+    EXPECT_TRUE(controller->IsInvulnerable());
+    EXPECT_GT(controller->GetDodgeCooldownRemaining(), 0.5f);
+    EXPECT_GT(rb->GetVelocityXZ().x, 10.0f);
+    EXPECT_TRUE(rb->IsAirborne());
+    EXPECT_EQ(ps->GetActiveParticleCount(), 6u);
+
+    // Immediate re-dodge blocked by 0.65s cooldown
+    EXPECT_FALSE(controller->TriggerDodgeRoll({ -1.0f, 0.0f }));
+
+    // Advance past 0.22s dodge duration (still inside 0.65s cooldown)
+    for (int i = 0; i < 16; ++i) {
+        scene.UpdateRuntime(1.0f / 60.0f);
+    }
+    EXPECT_FALSE(controller->IsDodging());
+    EXPECT_FALSE(controller->IsInvulnerable());
+    EXPECT_GT(controller->GetDodgeCooldownRemaining(), 0.0f);
+    EXPECT_FALSE(controller->TriggerDodgeRoll({ 0.0f, 1.0f }));
+
+    // Advance past remaining 0.65s cooldown
+    for (int i = 0; i < 30; ++i) {
+        scene.UpdateRuntime(1.0f / 60.0f);
+    }
+    EXPECT_FLOAT_EQ(controller->GetDodgeCooldownRemaining(), 0.0f);
+    EXPECT_TRUE(controller->TriggerDodgeRoll({ 0.0f, 1.0f }));
+
+    scene.OnRuntimeStop();
+    Engine::Time::Reset();
+}
+
+TEST(SandboxUnitTest, PlayerControllerSurfaceFootworkModulatesSpeedAndDamping) {
+    Engine::Scene scene("PlayerSurfaceTestScene");
+    auto* terrainGo = scene.CreateGameObject("ArenaTerrain");
+    auto* terrain = terrainGo->AddComponent<Engine::TerrainComponent>(16.0f, 16.0f, 32u, 32u);
+    // Layer 2 = Tar (slows movement & increases damping), Layer 4 = Cobble (fast)
+    terrain->FillLayer(2u);
+
+    auto* player = scene.CreateGameObject("Player");
+    player->GetTransform()->position = { 8.0f, 0.0f, 8.0f };
+    auto* rb = player->AddComponent<Engine::Rigidbody2D>();
+    rb->Type = Engine::Rigidbody2D::BodyType::Dynamic;
+    player->AddComponent<Engine::CircleCollider2D>()->Radius = 0.4f;
+    auto* controller = player->AddComponent<PlayerController>();
+
+    scene.OnRuntimeStart();
+    scene.UpdateRuntime(1.0f / 60.0f);
+    const float tarSpeed = controller->GetEffectiveMoveSpeed();
+    const float tarDamping = rb->GetLinearDamping();
+
+    terrain->FillLayer(4u);
+    scene.UpdateRuntime(1.0f / 60.0f);
+    const float cobbleSpeed = controller->GetEffectiveMoveSpeed();
+    const float cobbleDamping = rb->GetLinearDamping();
+
+    EXPECT_GT(cobbleSpeed, tarSpeed);
+    EXPECT_GT(tarDamping, cobbleDamping);
+
+    scene.OnRuntimeStop();
+    Engine::Time::Reset();
+}
+
+TEST(SandboxUnitTest, PlayerControllerAimSocketsAndCameraIntegration) {
+    Engine::Scene scene("PlayerSocketsCameraTestScene");
+    auto* player = scene.CreateGameObject("Player");
+    auto* sr = player->AddComponent<Engine::SpriteRenderer>();
+    auto* camComp = player->AddComponent<Engine::CameraComponent>();
+    auto* controller = player->AddComponent<PlayerController>();
+
+    auto* torchSocket = scene.CreateGameObject("TorchSocket");
+    torchSocket->GetTransform()->SetParent(player->GetTransform(), false);
+    auto* weaponSocket = scene.CreateGameObject("WeaponSocket");
+    weaponSocket->GetTransform()->SetParent(player->GetTransform(), false);
+
+    // Facing left via dodge roll updates m_LastFacingXZ -> FlipX = true and negative X socket offset
+    scene.OnRuntimeStart();
+    EXPECT_TRUE(controller->TriggerDodgeRoll({ -1.0f, 0.0f }));
+    scene.UpdateRuntime(1.0f / 60.0f);
+
+    EXPECT_TRUE(sr->GetFlipX());
+    EXPECT_LT(torchSocket->GetTransform()->position.x, -0.4f);
+    EXPECT_LT(weaponSocket->GetTransform()->position.x, -0.5f);
+    EXPECT_LT(camComp->GetTargetAimDirection().x, -0.5f);
+
+    controller->TriggerImpactFeedback(0.45f, { 0.5f, -0.25f });
+    EXPECT_GT(camComp->GetTrauma(), 0.4f);
+
+    scene.OnRuntimeStop();
+    Engine::Time::Reset();
+}
+
+TEST(SandboxUnitTest, AlphaHUDUpdatesBarsClockMinimapAndBossBar) {
+    Engine::Time::Reset();
+    auto scene = Sandbox::AlphaRunScene::Create(777ULL);
+    ASSERT_NE(scene, nullptr);
+    Sandbox::AlphaRunScene::BindRuntimeGameplayScripts(scene);
+
+    AlphaHUDController* hud = nullptr;
+    WaveDirectorComponent* director = nullptr;
+    Engine::GameObject* player = nullptr;
+    TorchComponent* torch = nullptr;
+
+    for (const auto& go : scene->GetGameObjects()) {
+        if (!go) continue;
+        if (auto* h = go->GetComponent<AlphaHUDController>()) hud = h;
+        if (auto* d = go->GetComponent<WaveDirectorComponent>()) director = d;
+        if (go->GetName() == "Player") player = go.get();
+        if (auto* t = go->GetComponent<TorchComponent>()) torch = t;
+    }
+    ASSERT_NE(hud, nullptr);
+    ASSERT_NE(director, nullptr);
+    ASSERT_NE(player, nullptr);
+    ASSERT_NE(torch, nullptr);
+
+    auto* stats = player->GetComponent<PlayerStatsComponent>();
+    ASSERT_NE(stats, nullptr);
+    stats->HP = 50.0f;
+    stats->Wood = 12;
+    stats->RunAshes = 40;
+    torch->Fuel = 15.0f; // Ash Frenzy
+    torch->BaseBurnRate = 0.0f;
+
+    scene->OnRuntimeStart();
+    scene->UpdateRuntime(1.0f / 60.0f);
+
+    ASSERT_NE(hud->GetHealthBar(), nullptr);
+    ASSERT_NE(hud->GetTorchBar(), nullptr);
+    ASSERT_NE(hud->GetRuneCooldownPanel(), nullptr);
+    ASSERT_NE(hud->GetMinimap(), nullptr);
+    ASSERT_NE(hud->GetRadialWheel(), nullptr);
+
+    EXPECT_FLOAT_EQ(hud->GetHealthBar()->fillAmount, 0.50f);
+    EXPECT_FLOAT_EQ(hud->GetTorchBar()->fillAmount, 0.15f);
+    EXPECT_GT(hud->GetTorchBar()->color.r, 0.8f);
+    EXPECT_LT(hud->GetTorchBar()->color.g, 0.4f); // Crimson Ash Frenzy tint
+    EXPECT_EQ(hud->GetPhaseLabel()->text, "Dusk");
+    EXPECT_NE(hud->GetResourcesLabel()->text.find("Wood: 12"), std::string::npos);
+
+    // MinimapFogSystem explored origin and registered Sanctuary Brazier pin
+    ASSERT_NE(hud->GetMinimap()->fogSystem, nullptr);
+    EXPECT_TRUE(hud->GetMinimap()->fogSystem->IsDiscovered({ 0.0f, 2.5f }));
+    EXPECT_GE(hud->GetMinimap()->fogSystem->GetActivePins().size(), 1u);
+
+    // Advance WaveDirector to Umbral Surge -> Apex Wendigo Boss Bar appears
+    director->AdvanceClockForTest(166.0f);
+    scene->UpdateRuntime(1.0f / 60.0f);
+    EXPECT_EQ(hud->GetPhaseLabel()->text, "Umbral Surge");
+    EXPECT_FLOAT_EQ(hud->GetBossBar()->fillAmount, 1.0f);
+
+    scene->OnRuntimeStop();
+    Engine::Time::Reset();
+}
+
+TEST(SandboxUnitTest, AllRootsAndBranchesModifiersAreSupportedAndApply) {
+    if (!Engine::GameplayData::IsInitialized()) {
+        Engine::GameplayData::Init("Sandbox/assets/data");
+    }
+
+    for (const auto& root : Engine::GameplayData::Roots().GetAll()) {
+        EXPECT_TRUE(Sandbox::StatModifierRegistry::IsSupported(root.StatModifier))
+            << "Unsupported root StatModifier: " << root.StatModifier << " (" << root.Id << ")";
+    }
+    for (const auto& branch : Engine::GameplayData::Branches().GetAll()) {
+        EXPECT_TRUE(Sandbox::StatModifierRegistry::IsSupported(branch.StatModifier))
+            << "Unsupported branch StatModifier: " << branch.StatModifier << " (" << branch.Id << ")";
+    }
+
+    Engine::Scene scene("AllModifiersTestScene");
+    auto* player = scene.CreateGameObject("Player");
+    auto* stats = player->AddComponent<PlayerStatsComponent>();
+    auto* health = player->AddComponent<HealthComponent>();
+    health->ResetHealth(100.0f);
+    player->AddComponent<WeaponController>();
+    auto* torchGo = scene.CreateGameObject("TorchSocket");
+    torchGo->GetTransform()->SetParent(player->GetTransform(), false);
+    auto* torch = torchGo->AddComponent<TorchComponent>();
+
+    EXPECT_TRUE(Sandbox::StatModifierRegistry::Apply(*player, "MaxTorchFuel", 25.0f));
+    EXPECT_FLOAT_EQ(torch->MaxFuel, 125.0f);
+    EXPECT_TRUE(Sandbox::StatModifierRegistry::Apply(*player, "FuelDepletionRate", -0.06f));
+    EXPECT_NEAR(torch->BurnRateMultiplier, 0.94f, 1e-4f);
+    EXPECT_TRUE(Sandbox::StatModifierRegistry::Apply(*player, "BaseDamage", 5.0f));
+    EXPECT_FLOAT_EQ(stats->BonusDamage, 5.0f);
+    EXPECT_TRUE(Sandbox::StatModifierRegistry::Apply(*player, "RuneCooldownReduction", 0.08f));
+    EXPECT_NEAR(stats->RuneCooldownMultiplier, 0.92f, 1e-4f);
+    EXPECT_TRUE(Sandbox::StatModifierRegistry::Apply(*player, "SecondChanceRevive", 1.0f));
+    EXPECT_EQ(stats->ReviveCharges, 1);
+    EXPECT_TRUE(Sandbox::StatModifierRegistry::Apply(*player, "AshFrenzyBoost", 0.4f));
+    EXPECT_NEAR(torch->AshFrenzySpeedBonus, 0.60f, 1e-4f);
+}
+
+TEST(SandboxUnitTest, StatAccumulatorStacksPermanentRunAndTransientLayersCleanly) {
+    Engine::Scene scene("StatAccumulatorTestScene");
+    auto* player = scene.CreateGameObject("Player");
+    auto* stats = player->AddComponent<PlayerStatsComponent>();
+
+    EXPECT_TRUE(Sandbox::StatModifierRegistry::Apply(
+        *player, Sandbox::StatModifierKey::MoveSpeed, 1.0f, StatLayer::Permanent));
+    EXPECT_TRUE(Sandbox::StatModifierRegistry::Apply(
+        *player, Sandbox::StatModifierKey::MoveSpeed, 2.0f, StatLayer::Run));
+    stats->MoveSpeed.SetTransientMultiplier(1.20f);
+
+    // (1.0 base + 0.10 permanent + 0.20 run) * 1.20 transient = 1.56
+    EXPECT_NEAR(stats->GetEffectiveMoveSpeedMultiplier(), 1.56f, 1e-4f);
+    stats->MoveSpeed.SetTransientMultiplier(1.0f);
+    EXPECT_NEAR(stats->GetEffectiveMoveSpeedMultiplier(), 1.30f, 1e-4f);
+}
+
+TEST(SandboxUnitTest, SimulationPauseStackRefCountsOverlappingOverlays) {
+    Engine::Time::Reset();
+    Sandbox::UI::SimulationPauseStack::Reset();
+
+    Engine::Scene scene("OverlayPauseTestScene");
+    Sandbox::UI::BranchDraftOverlay draft;
+    Engine::BranchDefinition card;
+    card.Id = "branch_test";
+    card.Name = "Test Branch";
+    card.Rarity = "Common";
+    draft.Cards = { card };
+
+    Sandbox::UI::RunSummaryOverlay summary;
+    summary.SurvivalSec = 12.0f;
+
+    draft.Open(scene);
+    EXPECT_TRUE(draft.IsOpen());
+    EXPECT_EQ(Sandbox::UI::SimulationPauseStack::GetDepth(), 1u);
+    EXPECT_FLOAT_EQ(Engine::Time::GetTimeScale(), 0.0f);
+
+    summary.Open(scene);
+    EXPECT_TRUE(summary.IsOpen());
+    EXPECT_EQ(Sandbox::UI::SimulationPauseStack::GetDepth(), 2u);
+    EXPECT_FLOAT_EQ(Engine::Time::GetTimeScale(), 0.0f);
+
+    draft.Close(&scene);
+    EXPECT_FALSE(draft.IsOpen());
+    EXPECT_EQ(Sandbox::UI::SimulationPauseStack::GetDepth(), 1u);
+    EXPECT_FLOAT_EQ(Engine::Time::GetTimeScale(), 0.0f);
+
+    summary.Close(&scene);
+    EXPECT_FALSE(summary.IsOpen());
+    EXPECT_EQ(Sandbox::UI::SimulationPauseStack::GetDepth(), 0u);
+    EXPECT_FLOAT_EQ(Engine::Time::GetTimeScale(), 1.0f);
+
+    Engine::Time::Reset();
+}
+
+TEST(SandboxUnitTest, AlphaHUDControllerUpdatesLabelsWhenValuesChange) {
+    Engine::Scene scene("HUDLabelCacheTestScene");
+    auto* player = scene.CreateGameObject("Player");
+    player->SetTag(Engine::EntityTag::Player);
+    auto* stats = player->AddComponent<Sandbox::PlayerStatsComponent>();
+    stats->HP = 100.0f;
+    stats->MaxHP = 100.0f;
+    stats->Wood = 5;
+    stats->RunAshes = 10;
+
+    auto* hudGo = scene.CreateGameObject("HUD");
+    auto* hud = hudGo->AddComponent<Sandbox::AlphaHUDController>();
+    scene.Update(0.016f);
+
+    ASSERT_NE(hud->GetResourcesLabel(), nullptr);
+    EXPECT_EQ(hud->GetResourcesLabel()->text, "Wood: 5   Ashes: 10");
+
+    stats->Wood = 12;
+    stats->RunAshes = 25;
+    scene.Update(0.016f);
+    EXPECT_EQ(hud->GetResourcesLabel()->text, "Wood: 12   Ashes: 25");
+}
+
+} // namespace

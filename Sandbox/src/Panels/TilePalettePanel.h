@@ -1,7 +1,7 @@
 #ifndef SANDBOX_TILEPALETTEPANEL_H
 #define SANDBOX_TILEPALETTEPANEL_H
 
-#include <Engine/Scene/GameObject.h>
+#include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Terrain/TerrainComponent.h>
 

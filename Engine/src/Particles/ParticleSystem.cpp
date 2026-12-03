@@ -1,6 +1,6 @@
 #include "Engine/Particles/ParticleSystem.h"
-#include "Engine/Scene/GameObject.h"
-#include "Engine/Scene/Transform.h"
+#include "Engine/Scene/ECS/GameObject.h"
+#include "Engine/Scene/ECS/Transform.h"
 #include "Engine/Utils/Logger.h"
 #include <algorithm>
 #include <atomic>

@@ -1,8 +1,8 @@
 #ifndef SCENE_TERRAINCOMPONENT_H
 #define SCENE_TERRAINCOMPONENT_H
 
-#include "Engine/Scene/Component.h"
-#include "Engine/Renderer/Texture.h"
+#include "Engine/Scene/ECS/Component.h"
+#include "Engine/Renderer/Textures/Texture.h"
 #include "Engine/Terrain/SurfaceSample.h"
 
 #include <array>

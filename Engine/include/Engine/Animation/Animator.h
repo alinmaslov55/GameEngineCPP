@@ -1,7 +1,7 @@
 #ifndef ANIMATION_ANIMATOR_H
 #define ANIMATION_ANIMATOR_H
 
-#include "Engine/Scene/Component.h"
+#include "Engine/Scene/ECS/Component.h"
 #include "Engine/Animation/AnimationClip.h"
 #include <array>
 #include <cstddef>

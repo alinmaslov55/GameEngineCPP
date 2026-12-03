@@ -1,10 +1,10 @@
 #include <gtest/gtest.h>
 #include <glm/glm.hpp>
 #include "Engine/Utils/CutoutProcessor.h"
-#include "Engine/Core/JobSystem.h"
-#include "Engine/Core/ResourceManager.h"
-#include "Engine/Renderer/Texture.h"
-#include "Engine/Renderer/SpriteAtlas.h"
+#include "Engine/Core/Jobs/JobSystem.h"
+#include "Engine/Core/Assets/ResourceManager.h"
+#include "Engine/Renderer/Textures/Texture.h"
+#include "Engine/Renderer/Textures/SpriteAtlas.h"
 #include <stb_image.h>
 #include <stb_image_write.h>
 #include <filesystem>

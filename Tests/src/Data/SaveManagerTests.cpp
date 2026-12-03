@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "Engine/Audio/AudioManager.h"
-#include "Engine/Core/Input.h"
+#include "Engine/Core/Input/Input.h"
 #include "Engine/Data/SaveManager.h"
 #include "Engine/Scene/Scene.h"
 #include "Engine/Scene/SceneManager.h"

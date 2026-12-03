@@ -1,9 +1,9 @@
 #include <gtest/gtest.h>
 #include "Engine/Renderer/SpriteRenderer.h"
-#include "Engine/Renderer/SubTexture2D.h"
-#include "Engine/Renderer/SpriteAtlas.h"
-#include "Engine/Renderer/Texture.h"
-#include "Engine/Scene/GameObject.h"
+#include "Engine/Renderer/Textures/SubTexture2D.h"
+#include "Engine/Renderer/Textures/SpriteAtlas.h"
+#include "Engine/Renderer/Textures/Texture.h"
+#include "Engine/Scene/ECS/GameObject.h"
 
 namespace {
 

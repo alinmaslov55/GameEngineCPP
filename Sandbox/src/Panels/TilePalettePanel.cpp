@@ -1,7 +1,7 @@
 #include "Panels/TilePalettePanel.h"
 
-#include <Engine/Terrain/Tilemap.h>
-#include <Engine/Terrain/TerrainChunkManager.h>
+#include <Engine/Terrain/Tilemap/Tilemap.h>
+#include <Engine/Terrain/Streaming/TerrainChunkManager.h>
 #include <Engine/Utils/Logger.h>
 
 #include <imgui.h>

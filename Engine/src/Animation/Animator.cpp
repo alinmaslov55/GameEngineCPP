@@ -1,6 +1,6 @@
 #include "Engine/Animation/Animator.h"
 #include "Engine/Renderer/SpriteRenderer.h"
-#include "Engine/Scene/GameObject.h"
+#include "Engine/Scene/ECS/GameObject.h"
 #include "Engine/Scene/Scene.h"
 #include "Engine/Scene/SceneManager.h"
 #include "Engine/Utils/Logger.h"

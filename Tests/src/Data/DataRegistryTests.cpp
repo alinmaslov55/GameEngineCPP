@@ -3,9 +3,9 @@
 #include "Engine/Data/DataRegistry.h"
 #include "Engine/Data/GameplayData.h"
 #include "Engine/Data/GameplayDefinitions.h"
-#include "Engine/Physics/PhysicsComponents.h"
+#include "Engine/Physics/Components/PhysicsComponents.h"
 #include "Engine/Scene/Components/PointLightComponent.h"
-#include "Engine/Scene/GameObject.h"
+#include "Engine/Scene/ECS/GameObject.h"
 #include "Engine/Scene/Prefab.h"
 #include "Engine/Scene/Scene.h"
 

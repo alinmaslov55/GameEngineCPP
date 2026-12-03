@@ -1,13 +1,13 @@
 #include <gtest/gtest.h>
 #include "Engine/Scene/Scene.h"
-#include "Engine/Scene/GameObject.h"
+#include "Engine/Scene/ECS/GameObject.h"
 #include "Engine/Scene/Prefab.h"
 #include "Engine/Scene/Components/PointLightComponent.h"
 #include "Engine/Terrain/TerrainComponent.h"
-#include "Engine/Physics/PhysicsComponents.h"
+#include "Engine/Physics/Components/PhysicsComponents.h"
 #include "Engine/Core/Time.h"
-#include "CallbackLifecycleComponent.h"
-#include "LifecycleTrackerComponent.h"
+#include "Helpers/CallbackLifecycleComponent.h"
+#include "Helpers/LifecycleTrackerComponent.h"
 
 #include <memory>
 #include <string>

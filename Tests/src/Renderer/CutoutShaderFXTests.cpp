@@ -3,8 +3,8 @@
 #include "Engine/Renderer/SpriteRenderer.h"
 #include "Engine/Renderer/StandeeCommand.h"
 #include "Engine/Scene/Scene.h"
-#include "Engine/Scene/GameObject.h"
-#include "Engine/Scene/SceneSerializer.h"
+#include "Engine/Scene/ECS/GameObject.h"
+#include "Engine/Scene/Serialization/SceneSerializer.h"
 
 #include <cstddef>
 #include <glm/vec3.hpp>

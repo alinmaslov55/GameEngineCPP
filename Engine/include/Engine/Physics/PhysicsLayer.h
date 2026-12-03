@@ -1,7 +1,7 @@
 #ifndef PHYSICS_PHYSICSLAYER_H
 #define PHYSICS_PHYSICSLAYER_H
 
-#include "Engine/Scene/EntityTag.h"
+#include "Engine/Scene/ECS/EntityTag.h"
 #include <cstdint>
 
 namespace Engine {

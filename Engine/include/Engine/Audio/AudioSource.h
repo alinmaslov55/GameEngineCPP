@@ -3,7 +3,7 @@
 
 #include "Engine/Audio/AudioClip.h"
 #include "Engine/Audio/AudioManager.h"
-#include "Engine/Scene/Component.h"
+#include "Engine/Scene/ECS/Component.h"
 
 #include <memory>
 

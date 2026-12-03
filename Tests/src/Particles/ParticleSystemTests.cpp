@@ -2,9 +2,9 @@
 #include "Engine/Particles/ParticleSystem.h"
 #include "Engine/Renderer/Renderer2D.h"
 #include "Engine/Renderer/SceneRenderer.h"
-#include "Engine/Scene/GameObject.h"
+#include "Engine/Scene/ECS/GameObject.h"
 #include "Engine/Scene/Scene.h"
-#include "Engine/Scene/SceneSerializer.h"
+#include "Engine/Scene/Serialization/SceneSerializer.h"
 #include "Engine/Scene/Components/CameraComponent.h"
 
 #include <cmath>

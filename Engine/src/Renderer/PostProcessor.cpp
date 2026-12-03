@@ -2,7 +2,7 @@
 #include "Engine/Renderer/RHI/GLUtils.h"
 #include "Engine/Renderer/RHI/Renderer.h"
 #include "Engine/Renderer/RHI/Shader.h"
-#include "Engine/Core/ResourceManager.h"
+#include "Engine/Core/Assets/ResourceManager.h"
 #include "Engine/Utils/Logger.h"
 
 #include <glad/glad.h>

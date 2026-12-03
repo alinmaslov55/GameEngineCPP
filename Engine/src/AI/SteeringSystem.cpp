@@ -1,12 +1,12 @@
 #include "Engine/AI/SteeringSystem.h"
 #include "Engine/Physics/PhysicsQueries.h"
-#include "Engine/Physics/PhysicsComponents.h"
+#include "Engine/Physics/Components/PhysicsComponents.h"
 #include "Engine/Physics/PhysicsLayer.h"
-#include "Engine/Scene/GameObject.h"
+#include "Engine/Scene/ECS/GameObject.h"
 #include "Engine/Scene/Scene.h"
-#include "Engine/Scene/Transform.h"
+#include "Engine/Scene/ECS/Transform.h"
 #include "Engine/Terrain/TerrainFireGrid.h"
-#include "Engine/Terrain/Tilemap.h"
+#include "Engine/Terrain/Tilemap/Tilemap.h"
 
 #include <box2d/box2d.h>
 #include <algorithm>

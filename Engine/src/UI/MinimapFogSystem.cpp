@@ -1,8 +1,8 @@
 #include "Engine/UI/MinimapFogSystem.h"
 #include "Engine/Scene/Scene.h"
 #include "Engine/Scene/Components/LightComponents.h"
-#include "Engine/Scene/GameObject.h"
-#include "Engine/Terrain/TerrainChunkManager.h"
+#include "Engine/Scene/ECS/GameObject.h"
+#include "Engine/Terrain/Streaming/TerrainChunkManager.h"
 #include <algorithm>
 #include <cmath>
 

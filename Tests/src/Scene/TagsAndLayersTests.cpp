@@ -1,12 +1,12 @@
 #include <gtest/gtest.h>
-#include "Engine/Scene/ComponentMask128.h"
-#include "Engine/Scene/EntityTag.h"
-#include "Engine/Scene/GameObject.h"
+#include "Engine/Scene/ECS/ComponentMask128.h"
+#include "Engine/Scene/ECS/EntityTag.h"
+#include "Engine/Scene/ECS/GameObject.h"
 #include "Engine/Scene/Components/CameraComponent.h"
 #include "Engine/Scene/EntityPoolManager.h"
 #include "Engine/Scene/Prefab.h"
 #include "Engine/Scene/Scene.h"
-#include "Engine/Scene/SceneSerializer.h"
+#include "Engine/Scene/Serialization/SceneSerializer.h"
 
 #include <atomic>
 #include <vector>

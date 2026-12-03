@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
-#include "Engine/Terrain/Tilemap.h"
-#include "Engine/Terrain/TileSet.h"
+#include "Engine/Terrain/Tilemap/Tilemap.h"
+#include "Engine/Terrain/Tilemap/TileSet.h"
 
 namespace {
 

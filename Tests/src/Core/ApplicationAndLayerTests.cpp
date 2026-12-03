@@ -2,12 +2,12 @@
 #include "Engine/Core/Application.h"
 #include "Engine/Core/Window.h"
 #include "Engine/Core/Layer.h"
-#include "Engine/Core/ResourceManager.h"
+#include "Engine/Core/Assets/ResourceManager.h"
 #include "Engine/Scene/Scene.h"
-#include "Engine/Scene/SceneSerializer.h"
-#include "Engine/Scene/GameObject.h"
-#include "Engine/Terrain/Tilemap.h"
-#include "Engine/Physics/PhysicsComponents.h"
+#include "Engine/Scene/Serialization/SceneSerializer.h"
+#include "Engine/Scene/ECS/GameObject.h"
+#include "Engine/Terrain/Tilemap/Tilemap.h"
+#include "Engine/Physics/Components/PhysicsComponents.h"
 #include <filesystem>
 #include <memory>
 

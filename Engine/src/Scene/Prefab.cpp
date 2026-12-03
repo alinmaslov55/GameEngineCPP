@@ -1,8 +1,8 @@
 #include "Engine/Scene/Prefab.h"
-#include "Engine/Scene/GameObject.h"
-#include "Engine/Scene/Transform.h"
-#include "Engine/Scene/SceneSerializer.h"
-#include "Engine/Core/ResourceManager.h"
+#include "Engine/Scene/ECS/GameObject.h"
+#include "Engine/Scene/ECS/Transform.h"
+#include "Engine/Scene/Serialization/SceneSerializer.h"
+#include "Engine/Core/Assets/ResourceManager.h"
 #include "Engine/Utils/Logger.h"
 
 #include <filesystem>

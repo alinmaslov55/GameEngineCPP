@@ -10,9 +10,9 @@
 #include "Panels/TilePalettePanel.h"
 
 #include <Engine/Core/Layer.h>
-#include <Engine/Renderer/EditorCamera.h>
+#include <Engine/Renderer/Cameras/EditorCamera.h>
 #include <Engine/Renderer/RHI/Framebuffer.h>
-#include <Engine/Scene/GameObject.h>
+#include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Scene.h>
 
 #include <cstdint>

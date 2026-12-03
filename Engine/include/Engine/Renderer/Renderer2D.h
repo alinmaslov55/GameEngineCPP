@@ -1,11 +1,11 @@
 #ifndef RENDERER_RENDERER2D_H
 #define RENDERER_RENDERER2D_H
 
-#include "Engine/Renderer/OrthographicCamera.h"
-#include "Engine/Renderer/PerspectiveCamera.h"
+#include "Engine/Renderer/Cameras/OrthographicCamera.h"
+#include "Engine/Renderer/Cameras/PerspectiveCamera.h"
 #include "Engine/Renderer/SceneLighting.h"
-#include "Engine/Renderer/Texture.h"
-#include "Engine/Renderer/SubTexture2D.h"
+#include "Engine/Renderer/Textures/Texture.h"
+#include "Engine/Renderer/Textures/SubTexture2D.h"
 #include "Engine/Renderer/StandeeCommand.h"
 #include "Engine/Particles/ParticleSystem.h"
 #include "Engine/Math/BillboardMath.h"

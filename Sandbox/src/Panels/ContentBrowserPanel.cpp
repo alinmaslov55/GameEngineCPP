@@ -1,9 +1,9 @@
 #include "Panels/ContentBrowserPanel.h"
 #include "Utils/FilenameUtils.h"
 
-#include <Engine/Core/ResourceManager.h>
-#include <Engine/Renderer/Texture.h>
-#include <Engine/Scene/GameObject.h>
+#include <Engine/Core/Assets/ResourceManager.h>
+#include <Engine/Renderer/Textures/Texture.h>
+#include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Prefab.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Utils/CutoutProcessor.h>

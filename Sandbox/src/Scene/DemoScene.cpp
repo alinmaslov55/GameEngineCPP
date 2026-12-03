@@ -1,32 +1,32 @@
 #include "Scene/DemoScene.h"
-#include "Scene/SceneBootstrapRegistry.h"
+#include "Scene/Bootstrappers/SceneBootstrapRegistry.h"
 #include "Scene/ScenePrefabs.h"
 
-#include "Scripts/PlayerController.h"
-#include "Scripts/WeaponController.h"
+#include "Scripts/Player/PlayerController.h"
+#include "Scripts/Weapons/WeaponController.h"
 
 #include <Engine/Audio/AudioClip.h>
 #include <Engine/Audio/AudioSource.h>
-#include <Engine/Core/ResourceManager.h>
+#include <Engine/Core/Assets/ResourceManager.h>
 #include <Engine/Data/GameplayData.h>
 #include <Engine/Particles/ParticleSystem.h>
-#include <Engine/Physics/PhysicsComponents.h>
+#include <Engine/Physics/Components/PhysicsComponents.h>
 #include <Engine/Renderer/SpriteRenderer.h>
-#include <Engine/Renderer/SubTexture2D.h>
-#include <Engine/Renderer/Texture.h>
+#include <Engine/Renderer/Textures/SubTexture2D.h>
+#include <Engine/Renderer/Textures/Texture.h>
 #include <Engine/Scene/Components/CameraComponent.h>
 #include <Engine/Scene/Components/FoliageWindComponents.h>
 #include <Engine/Scene/Components/LightComponents.h>
 #include <Engine/Scene/Components/PostProcessComponent.h>
-#include <Engine/Scene/EntityTag.h>
-#include <Engine/Scene/SceneSerializer.h>
+#include <Engine/Scene/ECS/EntityTag.h>
+#include <Engine/Scene/Serialization/SceneSerializer.h>
 #include <Engine/Terrain/TerrainComponent.h>
-#include <Engine/Terrain/Tilemap.h>
-#include <Engine/Terrain/TileSet.h>
+#include <Engine/Terrain/Tilemap/Tilemap.h>
+#include <Engine/Terrain/Tilemap/TileSet.h>
 #include <Engine/UI/Font.h>
-#include <Engine/UI/UICanvas.h>
-#include <Engine/UI/UILabel.h>
-#include <Engine/UI/UIPanel.h>
+#include <Engine/UI/Widgets/UICanvas.h>
+#include <Engine/UI/Widgets/UILabel.h>
+#include <Engine/UI/Widgets/UIPanel.h>
 #include <Engine/Utils/Logger.h>
 
 #include <filesystem>

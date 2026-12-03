@@ -1,6 +1,6 @@
 #include "Engine/Scene/Components/CameraComponent.h"
 #include "Engine/Core/Time.h"
-#include "Engine/Scene/GameObject.h"
+#include "Engine/Scene/ECS/GameObject.h"
 #include "Engine/Scene/Scene.h"
 #include "Engine/Utils/Logger.h"
 

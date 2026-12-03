@@ -4,10 +4,10 @@
 #include "Panels/ContentBrowserPanel.h"
 #include "Panels/TilePalettePanel.h"
 
-#include <Engine/Renderer/EditorCamera.h>
+#include <Engine/Renderer/Cameras/EditorCamera.h>
 #include <Engine/Renderer/RHI/Framebuffer.h>
-#include <Engine/Renderer/ViewportAspectSimulator.h>
-#include <Engine/Scene/GameObject.h>
+#include <Engine/Renderer/Cameras/ViewportAspectSimulator.h>
+#include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Scene.h>
 
 #include <cstdint>

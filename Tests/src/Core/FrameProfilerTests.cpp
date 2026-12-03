@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "Engine/Core/FrameProfiler.h"
+#include "Engine/Core/Profiling/FrameProfiler.h"
 
 #include <array>
 #include <filesystem>

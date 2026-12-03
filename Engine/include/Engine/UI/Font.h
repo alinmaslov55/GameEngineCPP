@@ -1,8 +1,8 @@
 #ifndef UI_FONT_H
 #define UI_FONT_H
 
-#include "Engine/Renderer/Texture.h"
-#include "Engine/Renderer/SubTexture2D.h"
+#include "Engine/Renderer/Textures/Texture.h"
+#include "Engine/Renderer/Textures/SubTexture2D.h"
 #include "Engine/Utils/Logger.h"
 #include <glm/glm.hpp>
 #include <unordered_map>

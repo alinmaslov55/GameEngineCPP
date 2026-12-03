@@ -4,8 +4,8 @@
 #include "Engine/Audio/AudioSource.h"
 #include "Engine/Audio/AudioStreamTrack.h"
 #include "Engine/Audio/MusicDirector.h"
-#include "Engine/Core/ResourceManager.h"
-#include "Engine/Scene/GameObject.h"
+#include "Engine/Core/Assets/ResourceManager.h"
+#include "Engine/Scene/ECS/GameObject.h"
 #include "EmbeddedTestOgg.h"
 
 #include <cmath>

@@ -1,5 +1,5 @@
 #include "Engine/Scene/Components/PointLightComponent.h"
-#include "Engine/Scene/GameObject.h"
+#include "Engine/Scene/ECS/GameObject.h"
 
 #include <algorithm>
 #include <cmath>

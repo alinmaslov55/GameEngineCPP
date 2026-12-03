@@ -1,11 +1,11 @@
 #include <gtest/gtest.h>
 #include "Engine/Scene/Scene.h"
-#include "Engine/Scene/GameObject.h"
-#include "Engine/Scene/Transform.h"
-#include "Engine/Physics/PhysicsComponents.h"
+#include "Engine/Scene/ECS/GameObject.h"
+#include "Engine/Scene/ECS/Transform.h"
+#include "Engine/Physics/Components/PhysicsComponents.h"
 #include "Engine/Physics/PhysicsWorld2D.h"
 #include "Engine/Physics/Collision2DInfo.h"
-#include "Engine/Scene/SceneSerializer.h"
+#include "Engine/Scene/Serialization/SceneSerializer.h"
 #include <box2d/box2d.h>
 
 namespace {

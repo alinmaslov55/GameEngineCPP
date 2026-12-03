@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
-#include "Engine/Core/JobSystem.h"
+#include "Engine/Core/Jobs/JobSystem.h"
 #include "Engine/Particles/ParticleSystem.h"
 #include "Engine/Scene/Components/SquashStretchComponent.h"
-#include "Engine/Scene/GameObject.h"
+#include "Engine/Scene/ECS/GameObject.h"
 #include "Engine/Scene/Scene.h"
 
 #include <atomic>

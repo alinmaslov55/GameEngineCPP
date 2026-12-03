@@ -1,8 +1,8 @@
 #ifndef UI_MINIMAPFOGSYSTEM_H
 #define UI_MINIMAPFOGSYSTEM_H
 
-#include "Engine/Renderer/Texture.h"
-#include "Engine/Terrain/WorldBiomeGenerator.h"
+#include "Engine/Renderer/Textures/Texture.h"
+#include "Engine/Terrain/Streaming/WorldBiomeGenerator.h"
 #include <glm/glm.hpp>
 #include <cstdint>
 #include <memory>

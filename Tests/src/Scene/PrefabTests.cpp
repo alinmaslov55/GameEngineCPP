@@ -1,13 +1,13 @@
 #include <gtest/gtest.h>
 #include "Engine/Scene/Prefab.h"
-#include "Engine/Scene/GameObject.h"
+#include "Engine/Scene/ECS/GameObject.h"
 #include "Engine/Scene/Scene.h"
 #include "Engine/Scene/EntityPoolManager.h"
-#include "Engine/Scene/Transform.h"
+#include "Engine/Scene/ECS/Transform.h"
 #include "Engine/Renderer/SpriteRenderer.h"
 #include "Engine/Scene/Components/LightComponents.h"
 #include "Engine/Particles/ParticleSystem.h"
-#include "Engine/Physics/PhysicsComponents.h"
+#include "Engine/Physics/Components/PhysicsComponents.h"
 #include "Engine/Animation/Animator.h"
 #include "Engine/Scene/Components/FoliageWindComponents.h"
 

@@ -1,6 +1,6 @@
 #include "Panels/ProfilerPanel.h"
 
-#include <Engine/Core/FrameProfiler.h>
+#include <Engine/Core/Profiling/FrameProfiler.h>
 #include <Engine/Renderer/Renderer2D.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Terrain/TerrainFireGrid.h>

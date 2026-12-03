@@ -1,7 +1,7 @@
 #ifndef SCENE_ENTITYPOOLMANAGER_H
 #define SCENE_ENTITYPOOLMANAGER_H
 
-#include "Engine/Scene/GameObject.h"
+#include "Engine/Scene/ECS/GameObject.h"
 #include <cstdint>
 #include <functional>
 #include <memory>

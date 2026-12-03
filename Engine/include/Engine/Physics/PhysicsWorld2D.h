@@ -2,7 +2,7 @@
 #define PHYSICS_PHYSICSWORLD2D_H
 
 #include "Engine/Physics/Box2DTask.h"
-#include "Engine/Physics/BodyHandle.h"
+#include "Engine/Physics/Handles/BodyHandle.h"
 #include <box2d/types.h>
 #include <array>
 #include <atomic>

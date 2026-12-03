@@ -1,7 +1,7 @@
 #ifndef SANDBOX_SCENEHIERARCHYPANEL_H
 #define SANDBOX_SCENEHIERARCHYPANEL_H
 
-#include <Engine/Scene/GameObject.h>
+#include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Scene.h>
 #include <memory>
 

@@ -1,10 +1,10 @@
 #include <gtest/gtest.h>
 #include "Engine/Scene/Scene.h"
-#include "Engine/Scene/GameObject.h"
-#include "Engine/Scene/Component.h"
+#include "Engine/Scene/ECS/GameObject.h"
+#include "Engine/Scene/ECS/Component.h"
 #include "Engine/Scene/Components/LightComponents.h"
-#include "CallbackLifecycleComponent.h"
-#include "LifecycleTrackerComponent.h"
+#include "Helpers/CallbackLifecycleComponent.h"
+#include "Helpers/LifecycleTrackerComponent.h"
 
 #include <string>
 #include <vector>

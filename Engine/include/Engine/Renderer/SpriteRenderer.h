@@ -1,9 +1,9 @@
 #ifndef RENDERER_SPRITERENDERER_H
 #define RENDERER_SPRITERENDERER_H
 
-#include "Engine/Scene/Component.h"
-#include "Engine/Renderer/Texture.h"
-#include "Engine/Renderer/SubTexture2D.h"
+#include "Engine/Scene/ECS/Component.h"
+#include "Engine/Renderer/Textures/Texture.h"
+#include "Engine/Renderer/Textures/SubTexture2D.h"
 
 #include <cstdint>
 #include <glm/vec3.hpp>

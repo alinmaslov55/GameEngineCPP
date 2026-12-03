@@ -3,10 +3,10 @@
 #include "Engine/Renderer/RHI/Shader.h"
 #include "Engine/Renderer/RHI/Renderer.h"
 #include "Engine/Renderer/SpriteRenderer.h"
-#include "Engine/Renderer/TorchShadowMap.h"
-#include "Engine/Scene/Transform.h"
-#include "Engine/Core/JobSystem.h"
-#include "Engine/Core/ResourceManager.h"
+#include "Engine/Renderer/Shadows/TorchShadowMap.h"
+#include "Engine/Scene/ECS/Transform.h"
+#include "Engine/Core/Jobs/JobSystem.h"
+#include "Engine/Core/Assets/ResourceManager.h"
 #include "Engine/Utils/Logger.h"
 
 #include <glad/glad.h>

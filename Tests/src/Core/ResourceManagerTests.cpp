@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
-#include "Engine/Core/JobSystem.h"
-#include "Engine/Core/ResourceManager.h"
-#include "Engine/Renderer/Texture.h"
+#include "Engine/Core/Jobs/JobSystem.h"
+#include "Engine/Core/Assets/ResourceManager.h"
+#include "Engine/Renderer/Textures/Texture.h"
 #include <filesystem>
 #include <string>
 #include <thread>

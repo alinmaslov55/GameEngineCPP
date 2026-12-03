@@ -1,9 +1,9 @@
 #include "Engine/Physics/PhysicsQueries.h"
 #include "Engine/Scene/Scene.h"
-#include "Engine/Scene/GameObject.h"
-#include "Engine/Scene/Transform.h"
-#include "Engine/Terrain/Tilemap.h"
-#include "Engine/Physics/PhysicsComponents.h"
+#include "Engine/Scene/ECS/GameObject.h"
+#include "Engine/Scene/ECS/Transform.h"
+#include "Engine/Terrain/Tilemap/Tilemap.h"
+#include "Engine/Physics/Components/PhysicsComponents.h"
 #include "Engine/Utils/Logger.h"
 
 #include <box2d/box2d.h>

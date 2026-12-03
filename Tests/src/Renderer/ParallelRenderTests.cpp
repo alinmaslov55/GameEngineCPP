@@ -1,14 +1,14 @@
 #include <gtest/gtest.h>
 #include "Engine/Renderer/Renderer2D.h"
-#include "Engine/Renderer/PerspectiveCamera.h"
+#include "Engine/Renderer/Cameras/PerspectiveCamera.h"
 #include "Engine/Renderer/StandeeCommand.h"
 #include "Engine/Particles/ParticleSystem.h"
-#include "Engine/Scene/Transform.h"
-#include "Engine/Core/JobSystem.h"
+#include "Engine/Scene/ECS/Transform.h"
+#include "Engine/Core/Jobs/JobSystem.h"
 
 #include <vector>
 #include <unordered_set>
-#include "Engine/Scene/GameObject.h"
+#include "Engine/Scene/ECS/GameObject.h"
 
 namespace {
 

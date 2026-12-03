@@ -1,10 +1,10 @@
 #include <gtest/gtest.h>
 #include "Engine/Core/Time.h"
 #include "Engine/Scene/Scene.h"
-#include "Engine/Scene/GameObject.h"
-#include "Engine/Scene/Component.h"
-#include "Engine/Scene/Transform.h"
-#include "Engine/Physics/PhysicsComponents.h"
+#include "Engine/Scene/ECS/GameObject.h"
+#include "Engine/Scene/ECS/Component.h"
+#include "Engine/Scene/ECS/Transform.h"
+#include "Engine/Physics/Components/PhysicsComponents.h"
 
 #include <cmath>
 #include <vector>

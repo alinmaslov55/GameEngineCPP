@@ -2,7 +2,7 @@
 
 #include "Engine/Audio/AudioManager.h"
 #include "Engine/Core/Application.h"
-#include "Engine/Core/Input.h"
+#include "Engine/Core/Input/Input.h"
 #include "Engine/Data/Checksum.h"
 #include "Engine/Data/GameplayDefinitions.h"
 #include "Engine/Utils/Logger.h"

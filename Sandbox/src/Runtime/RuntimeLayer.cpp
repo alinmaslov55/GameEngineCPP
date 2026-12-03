@@ -2,16 +2,16 @@
 
 #include "Scene/AlphaRunScene.h"
 #include "Scene/DemoScene.h"
-#include "Scene/SceneBootstrapRegistry.h"
-#include "Scripts/SceneContext.h"
+#include "Scene/Bootstrappers/SceneBootstrapRegistry.h"
+#include "Scripts/Utils/SceneContext.h"
 
 #include <Engine/Core/Application.h>
-#include <Engine/Core/Input.h>
-#include <Engine/Core/ResourceManager.h>
+#include <Engine/Core/Input/Input.h>
+#include <Engine/Core/Assets/ResourceManager.h>
 #include <Engine/Data/GameplayData.h>
 #include <Engine/Renderer/Renderer2D.h>
 #include <Engine/Scene/SceneManager.h>
-#include <Engine/Scene/SceneSerializer.h>
+#include <Engine/Scene/Serialization/SceneSerializer.h>
 #include <Engine/Utils/Logger.h>
 
 #include <filesystem>

@@ -1,5 +1,5 @@
 #include "Engine/Terrain/TerrainHelpers.h"
-#include "Engine/Core/ResourceManager.h"
+#include "Engine/Core/Assets/ResourceManager.h"
 
 #include <algorithm>
 #include <cmath>

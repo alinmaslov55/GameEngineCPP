@@ -1,9 +1,9 @@
 #ifndef SCENE_CAMERACOMPONENT_H
 #define SCENE_CAMERACOMPONENT_H
 
-#include "Engine/Scene/Component.h"
-#include "Engine/Scene/Transform.h"
-#include "Engine/Renderer/PerspectiveCamera.h"
+#include "Engine/Scene/ECS/Component.h"
+#include "Engine/Scene/ECS/Transform.h"
+#include "Engine/Renderer/Cameras/PerspectiveCamera.h"
 #include "Engine/Utils/Logger.h"
 
 #include <algorithm>

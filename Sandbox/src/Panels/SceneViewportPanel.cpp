@@ -1,18 +1,18 @@
 #include "Panels/SceneViewportPanel.h"
 
-#include <Engine/Core/Input.h>
-#include <Engine/Core/ResourceManager.h>
-#include <Engine/Physics/PhysicsComponents.h>
+#include <Engine/Core/Input/Input.h>
+#include <Engine/Core/Assets/ResourceManager.h>
+#include <Engine/Physics/Components/PhysicsComponents.h>
 #include <Engine/Renderer/SpriteRenderer.h>
-#include <Engine/Renderer/TerrainRenderer.h>
+#include <Engine/Renderer/Terrain/TerrainRenderer.h>
 #include <Engine/Renderer/SceneRenderer.h>
-#include <Engine/Renderer/Texture.h>
+#include <Engine/Renderer/Textures/Texture.h>
 #include <Engine/Scene/Components/FoliageWindComponents.h>
 #include <Engine/Scene/Prefab.h>
 #include <Engine/Terrain/TerrainComponent.h>
-#include <Engine/Terrain/TerrainChunkManager.h>
-#include <Engine/Terrain/Tilemap.h>
-#include <Engine/Scene/Transform.h>
+#include <Engine/Terrain/Streaming/TerrainChunkManager.h>
+#include <Engine/Terrain/Tilemap/Tilemap.h>
+#include <Engine/Scene/ECS/Transform.h>
 #include <Engine/Utils/Logger.h>
 
 #include <imgui.h>

@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
-#include "Engine/Renderer/SpriteAtlas.h"
-#include "Engine/Renderer/Texture.h"
-#include "Engine/Core/ResourceManager.h"
+#include "Engine/Renderer/Textures/SpriteAtlas.h"
+#include "Engine/Renderer/Textures/Texture.h"
+#include "Engine/Core/Assets/ResourceManager.h"
 
 #include <filesystem>
 #include <fstream>

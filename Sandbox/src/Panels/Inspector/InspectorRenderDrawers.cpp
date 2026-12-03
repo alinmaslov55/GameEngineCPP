@@ -2,16 +2,16 @@
 
 #include <Engine/Animation/AnimationClip.h>
 #include <Engine/Animation/Animator.h>
-#include <Engine/Core/ResourceManager.h>
+#include <Engine/Core/Assets/ResourceManager.h>
 #include <Engine/Particles/ParticleSystem.h>
 #include <Engine/Renderer/SpriteRenderer.h>
-#include <Engine/Renderer/Texture.h>
+#include <Engine/Renderer/Textures/Texture.h>
 #include <Engine/Scene/Components/CameraComponent.h>
 #include <Engine/Scene/Components/FoliageWindComponents.h>
-#include <Engine/Scene/GameObject.h>
+#include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Components/LightComponents.h>
 #include <Engine/Scene/Components/PostProcessComponent.h>
-#include <Engine/Scene/Transform.h>
+#include <Engine/Scene/ECS/Transform.h>
 #include <Engine/Utils/Logger.h>
 
 #include <imgui.h>

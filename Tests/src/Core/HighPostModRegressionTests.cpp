@@ -3,12 +3,12 @@
 #include "Engine/AI/SteeringSystem.h"
 #include "Engine/Animation/Animator.h"
 #include "Engine/Animation/AnimationClip.h"
-#include "Engine/Physics/PhysicsComponents.h"
-#include "Engine/Scene/GameObject.h"
+#include "Engine/Physics/Components/PhysicsComponents.h"
+#include "Engine/Scene/ECS/GameObject.h"
 #include "Engine/Scene/Prefab.h"
 #include "Engine/Scene/Scene.h"
-#include "Engine/Scene/Transform.h"
-#include "Engine/Terrain/TerrainChunkManager.h"
+#include "Engine/Scene/ECS/Transform.h"
+#include "Engine/Terrain/Streaming/TerrainChunkManager.h"
 #include "Engine/Utils/CutoutProcessor.h"
 
 #include <cmath>

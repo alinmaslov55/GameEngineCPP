@@ -1,11 +1,11 @@
 #include "JsonHelpers.h"
 #include "Engine/Animation/Animator.h"
-#include "Engine/Core/ResourceManager.h"
+#include "Engine/Core/Assets/ResourceManager.h"
 #include "Engine/Particles/ParticleSystem.h"
 #include "Engine/Renderer/SpriteRenderer.h"
-#include "Engine/Renderer/SubTexture2D.h"
-#include "Engine/Renderer/Texture.h"
-#include "Engine/Scene/GameObject.h"
+#include "Engine/Renderer/Textures/SubTexture2D.h"
+#include "Engine/Renderer/Textures/Texture.h"
+#include "Engine/Scene/ECS/GameObject.h"
 #include "Engine/Utils/Logger.h"
 
 #include <algorithm>

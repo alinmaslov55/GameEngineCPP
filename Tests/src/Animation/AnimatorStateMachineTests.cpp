@@ -1,10 +1,10 @@
 #include <gtest/gtest.h>
 #include "Engine/Animation/AnimationClip.h"
 #include "Engine/Animation/Animator.h"
-#include "Engine/Scene/GameObject.h"
+#include "Engine/Scene/ECS/GameObject.h"
 #include "Engine/Renderer/SpriteRenderer.h"
 #include "Engine/Scene/Scene.h"
-#include "Engine/Scene/SceneSerializer.h"
+#include "Engine/Scene/Serialization/SceneSerializer.h"
 #include <glm/glm.hpp>
 #include <cmath>
 

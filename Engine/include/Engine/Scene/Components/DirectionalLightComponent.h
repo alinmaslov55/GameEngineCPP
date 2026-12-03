@@ -1,7 +1,7 @@
 #ifndef SCENE_DIRECTIONALLIGHTCOMPONENT_H
 #define SCENE_DIRECTIONALLIGHTCOMPONENT_H
 
-#include "Engine/Scene/Component.h"
+#include "Engine/Scene/ECS/Component.h"
 
 #include <cstdint>
 #include <glm/glm.hpp>

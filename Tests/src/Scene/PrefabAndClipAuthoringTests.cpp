@@ -1,13 +1,13 @@
 #include <gtest/gtest.h>
 #include "Engine/Animation/AnimationClip.h"
 #include "Engine/Animation/Animator.h"
-#include "Engine/Renderer/PerspectiveCamera.h"
+#include "Engine/Renderer/Cameras/PerspectiveCamera.h"
 #include "Engine/Renderer/SpriteRenderer.h"
 #include "Engine/Scene/Components/LightComponents.h"
-#include "Engine/Scene/GameObject.h"
+#include "Engine/Scene/ECS/GameObject.h"
 #include "Engine/Scene/Prefab.h"
 #include "Engine/Scene/Scene.h"
-#include "Engine/Scene/Transform.h"
+#include "Engine/Scene/ECS/Transform.h"
 
 #include <filesystem>
 #include <memory>

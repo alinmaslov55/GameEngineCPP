@@ -1,11 +1,11 @@
 #include "Panels/Inspector/InspectorPanel.h"
 
-#include <Engine/Core/ResourceManager.h>
-#include <Engine/Renderer/Texture.h>
-#include <Engine/Scene/GameObject.h>
-#include <Engine/Terrain/TerrainChunkManager.h>
+#include <Engine/Core/Assets/ResourceManager.h>
+#include <Engine/Renderer/Textures/Texture.h>
+#include <Engine/Scene/ECS/GameObject.h>
+#include <Engine/Terrain/Streaming/TerrainChunkManager.h>
 #include <Engine/Terrain/TerrainComponent.h>
-#include <Engine/Terrain/Tilemap.h>
+#include <Engine/Terrain/Tilemap/Tilemap.h>
 #include <Engine/Utils/Logger.h>
 
 #include <imgui.h>

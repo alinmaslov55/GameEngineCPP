@@ -1,9 +1,9 @@
 #include <gtest/gtest.h>
 #include "Engine/Scene/Components/FoliageWindComponents.h"
 #include "Engine/Scene/Scene.h"
-#include "Engine/Scene/GameObject.h"
-#include "Engine/Scene/Transform.h"
-#include "Engine/Physics/PhysicsComponents.h"
+#include "Engine/Scene/ECS/GameObject.h"
+#include "Engine/Scene/ECS/Transform.h"
+#include "Engine/Physics/Components/PhysicsComponents.h"
 #include <cmath>
 
 namespace {

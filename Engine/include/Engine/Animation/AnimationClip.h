@@ -1,7 +1,7 @@
 #ifndef ANIMATION_ANIMATIONCLIP_H
 #define ANIMATION_ANIMATIONCLIP_H
 
-#include "Engine/Renderer/SubTexture2D.h"
+#include "Engine/Renderer/Textures/SubTexture2D.h"
 #include <glm/vec2.hpp>
 #include <cstddef>
 #include <cstdint>

@@ -1,8 +1,8 @@
 #include "Panels/Inspector/InspectorPanel.h"
 
-#include <Engine/Physics/PhysicsComponents.h>
+#include <Engine/Physics/Components/PhysicsComponents.h>
 #include <Engine/Physics/PhysicsLayer.h>
-#include <Engine/Scene/GameObject.h>
+#include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Utils/Logger.h>
 

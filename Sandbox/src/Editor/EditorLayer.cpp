@@ -1,16 +1,16 @@
 #include "Editor/EditorLayer.h"
-#include "Scripts/SceneContext.h"
+#include "Scripts/Utils/SceneContext.h"
 
 #include "Scene/AlphaRunScene.h"
 #include "Scene/DemoScene.h"
-#include "Scene/SceneBootstrapRegistry.h"
+#include "Scene/Bootstrappers/SceneBootstrapRegistry.h"
 
 #include <Engine/Animation/Animator.h>
 #include <Engine/Audio/AudioManager.h>
 #include <Engine/Audio/MusicDirector.h>
 #include <Engine/Core/Application.h>
-#include <Engine/Core/Input.h>
-#include <Engine/Core/ResourceManager.h>
+#include <Engine/Core/Input/Input.h>
+#include <Engine/Core/Assets/ResourceManager.h>
 #include <Engine/Core/Time.h>
 #include <Engine/Data/GameplayData.h>
 #include <Engine/ImGui/ImGuiLayer.h>
@@ -18,10 +18,10 @@
 #include <Engine/Renderer/RHI/Renderer.h>
 #include <Engine/Renderer/Renderer2D.h>
 #include <Engine/Renderer/SceneRenderer.h>
-#include <Engine/Renderer/TerrainRenderer.h>
+#include <Engine/Renderer/Terrain/TerrainRenderer.h>
 #include <Engine/Scene/Components/FoliageWindComponents.h>
 #include <Engine/Scene/SceneManager.h>
-#include <Engine/Scene/SceneSerializer.h>
+#include <Engine/Scene/Serialization/SceneSerializer.h>
 #include <Engine/Utils/Logger.h>
 
 #include <imgui.h>

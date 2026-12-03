@@ -3,10 +3,10 @@
 #include "Engine/Physics/PhysicsWorld2D.h"
 #include "Engine/Scene/EntityPoolManager.h"
 #include "Engine/Renderer/SceneRenderer.h"
-#include "Engine/Scene/GameObject.h"
-#include "Engine/Scene/Transform.h"
+#include "Engine/Scene/ECS/GameObject.h"
+#include "Engine/Scene/ECS/Transform.h"
 #include "Engine/Scene/Prefab.h"
-#include "Engine/Physics/PhysicsComponents.h"
+#include "Engine/Physics/Components/PhysicsComponents.h"
 #include "Engine/Renderer/SpriteRenderer.h"
 
 namespace {

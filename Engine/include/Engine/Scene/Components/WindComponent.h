@@ -1,7 +1,7 @@
 #ifndef SCENE_WINDCOMPONENT_H
 #define SCENE_WINDCOMPONENT_H
 
-#include "Engine/Scene/Component.h"
+#include "Engine/Scene/ECS/Component.h"
 
 #include <glm/glm.hpp>
 

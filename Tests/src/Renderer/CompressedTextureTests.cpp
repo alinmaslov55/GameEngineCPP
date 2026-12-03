@@ -1,9 +1,9 @@
 #include <gtest/gtest.h>
-#include "Engine/Core/ResourceManager.h"
-#include "Engine/Core/JobSystem.h"
-#include "Engine/Renderer/TerrainTexturePacker.h"
-#include "Engine/Renderer/Texture.h"
-#include "Engine/Renderer/Texture2DArray.h"
+#include "Engine/Core/Assets/ResourceManager.h"
+#include "Engine/Core/Jobs/JobSystem.h"
+#include "Engine/Renderer/Terrain/TerrainTexturePacker.h"
+#include "Engine/Renderer/Textures/Texture.h"
+#include "Engine/Renderer/Textures/Texture2DArray.h"
 #include <stb_image_write.h>
 
 #include <algorithm>

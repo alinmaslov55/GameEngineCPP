@@ -2,12 +2,12 @@
 #include "Engine/Renderer/Renderer2D.h"
 #include "Engine/Renderer/SceneRenderer.h"
 #include "Engine/Scene/Scene.h"
-#include "Engine/Scene/GameObject.h"
-#include "Engine/Physics/BoxCollider2D.h"
-#include "Engine/Physics/CircleCollider2D.h"
-#include "Engine/Physics/Rigidbody2D.h"
+#include "Engine/Scene/ECS/GameObject.h"
+#include "Engine/Physics/Components/BoxCollider2D.h"
+#include "Engine/Physics/Components/CircleCollider2D.h"
+#include "Engine/Physics/Components/Rigidbody2D.h"
 #include "Engine/Scene/Components/PointLightComponent.h"
-#include "Engine/Terrain/TerrainChunkManager.h"
+#include "Engine/Terrain/Streaming/TerrainChunkManager.h"
 #include "Engine/Core/Time.h"
 
 #include <glad/glad.h>

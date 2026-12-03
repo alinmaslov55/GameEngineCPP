@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 #include "Engine/Core/Time.h"
-#include "Engine/Core/Input.h"
-#include "Engine/Renderer/PerspectiveCamera.h"
+#include "Engine/Core/Input/Input.h"
+#include "Engine/Renderer/Cameras/PerspectiveCamera.h"
 
 #include <cmath>
 #include <filesystem>

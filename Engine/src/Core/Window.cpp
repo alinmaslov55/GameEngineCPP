@@ -1,5 +1,5 @@
 #include "Engine/Core/Window.h"
-#include "Engine/Core/Input.h"
+#include "Engine/Core/Input/Input.h"
 #include "Engine/Utils/Logger.h"
 #include <glad/glad.h>
 #include <algorithm>

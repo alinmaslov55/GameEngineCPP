@@ -1,13 +1,13 @@
 #include <gtest/gtest.h>
 #include "Engine/Core/Time.h"
-#include "Engine/Core/JobSystem.h"
-#include "Engine/Physics/PhysicsComponents.h"
+#include "Engine/Core/Jobs/JobSystem.h"
+#include "Engine/Physics/Components/PhysicsComponents.h"
 #include "Engine/Physics/PhysicsQueries.h"
 #include "Engine/Physics/PhysicsWorld2D.h"
-#include "Engine/Scene/GameObject.h"
+#include "Engine/Scene/ECS/GameObject.h"
 #include "Engine/Scene/Scene.h"
-#include "Engine/Terrain/Tilemap.h"
-#include "Engine/Scene/Transform.h"
+#include "Engine/Terrain/Tilemap/Tilemap.h"
+#include "Engine/Scene/ECS/Transform.h"
 #include <box2d/box2d.h>
 
 namespace {

@@ -1,7 +1,7 @@
 #ifndef DATA_DATAREGISTRY_H
 #define DATA_DATAREGISTRY_H
 
-#include "Engine/Core/ResourceManager.h"
+#include "Engine/Core/Assets/ResourceManager.h"
 #include "Engine/Utils/Logger.h"
 
 #include <algorithm>

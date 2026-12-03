@@ -1,8 +1,8 @@
 #ifndef PHYSICS_INTERNAL_HELPERS_H
 #define PHYSICS_INTERNAL_HELPERS_H
 
-#include "Engine/Physics/BodyHandle.h"
-#include "Engine/Physics/ShapeHandle.h"
+#include "Engine/Physics/Handles/BodyHandle.h"
+#include "Engine/Physics/Handles/ShapeHandle.h"
 
 #include <box2d/box2d.h>
 #include <cstdint>

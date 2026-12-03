@@ -1,13 +1,13 @@
 #ifndef SCENE_SCENE_H
 #define SCENE_SCENE_H
 
-#include "Engine/Scene/GameObject.h"
-#include "Engine/Scene/EntityTag.h"
+#include "Engine/Scene/ECS/GameObject.h"
+#include "Engine/Scene/ECS/EntityTag.h"
 #include "Engine/Scene/LightQuerySystem.h"
 #include "Engine/Terrain/SurfaceSample.h"
 #include "Engine/Physics/Box2DTask.h"
-#include "Engine/Renderer/PerspectiveCamera.h"
-#include "Engine/Core/ThreadAffinity.h"
+#include "Engine/Renderer/Cameras/PerspectiveCamera.h"
+#include "Engine/Core/Jobs/ThreadAffinity.h"
 
 #include <array>
 #include <atomic>

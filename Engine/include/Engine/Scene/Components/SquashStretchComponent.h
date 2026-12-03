@@ -1,7 +1,7 @@
 #ifndef SCENE_SQUASHSTRETCHCOMPONENT_H
 #define SCENE_SQUASHSTRETCHCOMPONENT_H
 
-#include "Engine/Scene/Component.h"
+#include "Engine/Scene/ECS/Component.h"
 
 #include <glm/glm.hpp>
 

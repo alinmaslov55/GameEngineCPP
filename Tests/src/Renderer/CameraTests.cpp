@@ -1,15 +1,15 @@
 #include <gtest/gtest.h>
 #include "Engine/Core/Time.h"
-#include "Engine/Renderer/PerspectiveCamera.h"
-#include "Engine/Renderer/EditorCamera.h"
-#include "Engine/Renderer/OrthographicCamera.h"
+#include "Engine/Renderer/Cameras/PerspectiveCamera.h"
+#include "Engine/Renderer/Cameras/EditorCamera.h"
+#include "Engine/Renderer/Cameras/OrthographicCamera.h"
 #include "Engine/Renderer/SceneRenderer.h"
 #include "Engine/Scene/Components/CameraComponent.h"
-#include "Engine/Scene/GameObject.h"
+#include "Engine/Scene/ECS/GameObject.h"
 #include "Engine/Scene/Components/LightComponents.h"
 #include "Engine/Scene/Scene.h"
-#include "Engine/Scene/SceneSerializer.h"
-#include "Engine/Scene/Transform.h"
+#include "Engine/Scene/Serialization/SceneSerializer.h"
+#include "Engine/Scene/ECS/Transform.h"
 
 #include <algorithm>
 #include <cmath>

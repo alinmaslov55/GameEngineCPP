@@ -2,7 +2,7 @@
 #define PARTICLES_DECALMANAGER_H
 
 #include "Engine/Math/Frustum.h"
-#include "Engine/Renderer/SubTexture2D.h"
+#include "Engine/Renderer/Textures/SubTexture2D.h"
 
 #include <cstdint>
 #include <glm/vec2.hpp>

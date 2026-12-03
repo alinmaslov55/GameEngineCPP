@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 #include "Engine/Particles/DecalManager.h"
-#include "Engine/Renderer/PerspectiveCamera.h"
+#include "Engine/Renderer/Cameras/PerspectiveCamera.h"
 #include "Engine/Scene/Scene.h"
-#include "Engine/Terrain/TerrainChunkManager.h"
+#include "Engine/Terrain/Streaming/TerrainChunkManager.h"
 
 #include <cmath>
 

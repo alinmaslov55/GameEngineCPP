@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
-#include "Engine/Renderer/PerspectiveCamera.h"
-#include "Engine/Renderer/ViewportAspectSimulator.h"
-#include "Engine/UI/UICanvas.h"
+#include "Engine/Renderer/Cameras/PerspectiveCamera.h"
+#include "Engine/Renderer/Cameras/ViewportAspectSimulator.h"
+#include "Engine/UI/Widgets/UICanvas.h"
 
 using namespace Engine;
 

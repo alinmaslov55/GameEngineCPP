@@ -1,10 +1,10 @@
 #ifndef RENDERER_SCENERENDERER_H
 #define RENDERER_SCENERENDERER_H
 
-#include "Engine/Renderer/PerspectiveCamera.h"
+#include "Engine/Renderer/Cameras/PerspectiveCamera.h"
 #include "Engine/Renderer/SceneLighting.h"
 #include "Engine/Renderer/StandeeCommand.h"
-#include "Engine/UI/UIPanel.h"
+#include "Engine/UI/Widgets/UIPanel.h"
 
 #include <vector>
 #include <utility>

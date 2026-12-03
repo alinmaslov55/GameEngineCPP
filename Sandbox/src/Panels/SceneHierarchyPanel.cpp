@@ -1,6 +1,6 @@
 #include "Panels/SceneHierarchyPanel.h"
 
-#include <Engine/Scene/Transform.h>
+#include <Engine/Scene/ECS/Transform.h>
 #include <Engine/Utils/Logger.h>
 #include <imgui.h>
 #include <string>

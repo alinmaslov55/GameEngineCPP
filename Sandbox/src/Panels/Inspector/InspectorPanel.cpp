@@ -2,19 +2,19 @@
 
 #include <Engine/Animation/Animator.h>
 #include <Engine/Particles/ParticleSystem.h>
-#include <Engine/Physics/PhysicsComponents.h>
+#include <Engine/Physics/Components/PhysicsComponents.h>
 #include <Engine/Renderer/SpriteRenderer.h>
 #include <Engine/Scene/Components/CameraComponent.h>
-#include <Engine/Scene/EntityTag.h>
+#include <Engine/Scene/ECS/EntityTag.h>
 #include <Engine/Scene/Components/FoliageWindComponents.h>
 #include <Engine/Scene/Components/LightComponents.h>
 #include <Engine/Scene/Components/PostProcessComponent.h>
-#include <Engine/Terrain/TerrainChunkManager.h>
+#include <Engine/Terrain/Streaming/TerrainChunkManager.h>
 #include <Engine/Terrain/TerrainComponent.h>
-#include <Engine/Terrain/Tilemap.h>
-#include <Engine/Scene/GameObject.h>
+#include <Engine/Terrain/Tilemap/Tilemap.h>
+#include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Scene.h>
-#include <Engine/Scene/Transform.h>
+#include <Engine/Scene/ECS/Transform.h>
 #include <Engine/Utils/Logger.h>
 
 #include <imgui.h>

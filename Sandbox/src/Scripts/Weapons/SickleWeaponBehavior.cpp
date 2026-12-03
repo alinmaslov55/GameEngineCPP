@@ -1,0 +1,20 @@
+#include "Scripts/Weapons/SickleWeaponBehavior.h"
+
+#include <algorithm>
+
+namespace Sandbox {
+
+const WeaponArchetypeConfig& SickleWeaponBehavior::GetConfig() const noexcept {
+    static constexpr WeaponArchetypeConfig kConfig{
+        0.15f, 0.10f, 0.015f, 0.12f, 4.0f, true, 5, 3.0f, "assets/audio/sfx_maul_swing.wav"
+    };
+    return kConfig;
+}
+
+void SickleWeaponBehavior::OnSwingConnected(int& frenzyStacks, float& frenzyDecayTimer) const {
+    const auto& cfg = GetConfig();
+    frenzyStacks = std::min(cfg.MaxFrenzyStacks, frenzyStacks + 1);
+    frenzyDecayTimer = cfg.FrenzyDecaySec;
+}
+
+} // namespace Sandbox
