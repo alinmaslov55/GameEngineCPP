@@ -20,7 +20,6 @@ struct alignas(64) Box2DTask {
         int endIndex = 0;
         void* taskContext = nullptr;
         Box2DTask* parentTask = nullptr;
-        std::atomic<uint64_t>* workerLeaseMask = nullptr;
         uint32_t workerLimit = 0;
     };
 

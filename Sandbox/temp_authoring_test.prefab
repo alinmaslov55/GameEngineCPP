@@ -85,7 +85,7 @@
             "Name": "HeroCharacter",
             "ParentUUID": 0,
             "Tag": "Untagged",
-            "UUID": 14647039598961804494
+            "UUID": 16074777026207455079
         },
         {
             "Active": true,
@@ -130,12 +130,12 @@
             },
             "LayerMask": 1,
             "Name": "TorchLight",
-            "ParentUUID": 14647039598961804494,
+            "ParentUUID": 16074777026207455079,
             "Tag": "Untagged",
-            "UUID": 872307948836109271
+            "UUID": 94123541472975849
         }
     ],
     "Format": "EnginePrefab",
-    "RootUUID": 14647039598961804494,
+    "RootUUID": 16074777026207455079,
     "Version": 1
 }

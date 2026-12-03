@@ -763,6 +763,65 @@ void Animator::Update(float deltaTime) {
     }
 }
 
+bool Animator::UpdateTimeStepParallel(float deltaTime) {
+    if (!m_CurrentClip || !std::isfinite(deltaTime) || deltaTime <= 0.0f ||
+        !std::isfinite(m_PlaybackSpeed) || m_PlaybackSpeed <= 0.0f) {
+        return true;
+    }
+
+    const size_t frameCount = m_CurrentClip->GetFrameCount();
+    if (frameCount == 0) {
+        return true;
+    }
+
+    if ((!m_Frame0Fired && m_CurrentFrameIndex == 0) ||
+        !m_CurrentClip->Events.empty() ||
+        m_IsOneShotPlaying) {
+        return false;
+    }
+
+    constexpr float kMaxDeltaTime = 0.5f;
+    const float clampedDelta = std::min(deltaTime, kMaxDeltaTime);
+    m_CurrentTime += clampedDelta * m_PlaybackSpeed;
+
+    auto getFrameDuration = [&](uint32_t idx) -> float {
+        if (!m_CurrentClip->Frames.empty() && idx < m_CurrentClip->Frames.size()) {
+            return std::max(1e-4f, m_CurrentClip->Frames[idx].DurationSeconds);
+        }
+        return std::max(1e-4f, m_CurrentClip->frameDuration);
+    };
+
+    float currentDuration = getFrameDuration(m_CurrentFrameIndex);
+    bool changed = false;
+    uint32_t iterations = 0;
+    constexpr uint32_t kMaxIterations = 64;
+
+    while (m_CurrentTime >= currentDuration && iterations++ < kMaxIterations) {
+        m_CurrentTime -= currentDuration;
+        ++m_CurrentFrameIndex;
+        changed = true;
+        if (m_CurrentFrameIndex >= frameCount) {
+            if (m_CurrentClip->loop) {
+                m_CurrentFrameIndex = 0;
+            } else {
+                m_CurrentFrameIndex = static_cast<uint32_t>(frameCount - 1);
+                m_CurrentTime = 0.0f;
+                break;
+            }
+        }
+        currentDuration = getFrameDuration(m_CurrentFrameIndex);
+    }
+
+    if (iterations >= kMaxIterations && currentDuration > 0.0f) {
+        m_CurrentTime = std::fmod(m_CurrentTime, currentDuration);
+    }
+
+    if (changed) {
+        UpdateSpriteRenderer();
+    }
+    return true;
+}
+
 SpriteRenderer* Animator::ResolveSpriteRenderer() const noexcept {
     auto* go = GetGameObject();
     if (!go || !go->HasComponent<SpriteRenderer>()) {

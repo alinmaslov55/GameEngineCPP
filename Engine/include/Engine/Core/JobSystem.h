@@ -14,6 +14,7 @@
 #include <latch>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <thread>
 #include <type_traits>
 #include <utility>
@@ -79,6 +80,7 @@ public:
 
     // Zero-allocation raw callback submission for high-frequency engine subsystems (e.g. PhysicsWorld2D)
     static void SubmitRawJob(QueuedJob::RawCallback callback, void* userData);
+    static void SubmitRawJobsBatch(std::span<const QueuedJob> jobs);
 
     friend class PhysicsWorld2D;
 
@@ -143,26 +145,41 @@ public:
         void Push(QueuedJob job) {
             std::lock_guard lock(m_Mutex);
             m_Ring.PushBack(std::move(job));
+            m_ApproxSize.fetch_add(1, std::memory_order_release);
         }
 
         bool PopLocal(QueuedJob& outJob) {
+            if (m_ApproxSize.load(std::memory_order_acquire) == 0) {
+                return false;
+            }
             std::lock_guard lock(m_Mutex);
-            return m_Ring.PopBack(outJob);
+            if (!m_Ring.PopBack(outJob)) {
+                return false;
+            }
+            m_ApproxSize.fetch_sub(1, std::memory_order_release);
+            return true;
         }
 
         bool Steal(QueuedJob& outJob) {
+            if (m_ApproxSize.load(std::memory_order_acquire) == 0) {
+                return false;
+            }
             std::lock_guard lock(m_Mutex);
-            return m_Ring.PopFront(outJob);
+            if (!m_Ring.PopFront(outJob)) {
+                return false;
+            }
+            m_ApproxSize.fetch_sub(1, std::memory_order_release);
+            return true;
         }
 
-        bool Empty() const {
-            std::lock_guard lock(m_Mutex);
-            return m_Ring.Empty();
+        [[nodiscard]] bool Empty() const noexcept {
+            return m_ApproxSize.load(std::memory_order_acquire) == 0;
         }
 
     private:
         mutable std::mutex m_Mutex;
         JobRingBuffer m_Ring;
+        std::atomic<size_t> m_ApproxSize{ 0 };
     };
 
     class alignas(64) GlobalQueue {
@@ -219,11 +236,16 @@ private:
         }
 
         const size_t threadsToUse = std::max<size_t>(1, workers + 1);
+        constexpr size_t kInlineChunkLimit = 64;
         if (chunkSize == 0) {
             chunkSize = std::max<size_t>(1, totalItems / (threadsToUse * 4));
         }
 
-        const size_t chunkCount = (totalItems + chunkSize - 1) / chunkSize;
+        size_t chunkCount = (totalItems + chunkSize - 1) / chunkSize;
+        if (chunkCount > kInlineChunkLimit) {
+            chunkSize = (totalItems + kInlineChunkLimit - 1) / kInlineChunkLimit;
+            chunkCount = (totalItems + chunkSize - 1) / chunkSize;
+        }
         if (chunkCount <= 1) {
             if constexpr (IsBatched) {
                 func(start, end);
@@ -257,6 +279,24 @@ private:
             IndexType end{};
         };
 
+        auto executeChunk = [](ParallelChunkPacket* packet) {
+            ParallelContext* ctx = packet->context;
+            CleanFunc& fn = *(packet->func);
+            const IndexType s = packet->start;
+            const IndexType e = packet->end;
+            try {
+                if constexpr (IsBatched) {
+                    fn(s, e);
+                } else {
+                    for (IndexType i = s; i < e; ++i) {
+                        fn(i);
+                    }
+                }
+            } catch (...) {
+                ctx->CaptureException();
+            }
+        };
+
         auto runner = [](void* raw) {
             auto* packet = static_cast<ParallelChunkPacket*>(raw);
             ParallelContext* ctx = packet->context;
@@ -285,18 +325,11 @@ private:
             }
         };
 
-        ParallelContext ctx{ static_cast<ptrdiff_t>(chunkCount) };
+        const size_t remoteChunkCount = chunkCount - 1;
+        ParallelContext ctx{ static_cast<ptrdiff_t>(remoteChunkCount) };
 
-        constexpr size_t kInlineChunkLimit = 64;
-        std::array<ParallelChunkPacket, kInlineChunkLimit> inlinePackets{};
-        std::vector<ParallelChunkPacket> overflowPackets;
-        ParallelChunkPacket* packets = nullptr;
-        if (chunkCount <= kInlineChunkLimit) {
-            packets = inlinePackets.data();
-        } else {
-            overflowPackets.resize(chunkCount);
-            packets = overflowPackets.data();
-        }
+        std::array<ParallelChunkPacket, kInlineChunkLimit> packets{};
+        std::array<QueuedJob, kInlineChunkLimit> queuedJobs{};
 
         for (size_t c = 0; c < chunkCount; ++c) {
             const size_t offsetStart = c * chunkSize;
@@ -314,6 +347,10 @@ private:
             packets[c].context = &ctx;
             packets[c].start = chunkStart;
             packets[c].end = chunkEnd;
+            if (c < remoteChunkCount) {
+                queuedJobs[c].callback = +runner;
+                queuedJobs[c].userData = &packets[c];
+            }
         }
 
         // Synchronize with all workers before stack packets and ParallelContext leave scope
@@ -330,17 +367,9 @@ private:
                 }
             } waitGuard{ ctx.workDone };
 
-            size_t submitted = 0;
-            try {
-                for (; submitted < chunkCount; ++submitted) {
-                    SubmitRawJob(+runner, &packets[submitted]);
-                }
-            } catch (...) {
-                if (submitted < chunkCount) {
-                    ctx.workDone.count_down(static_cast<ptrdiff_t>(chunkCount - submitted));
-                }
-                throw;
-            }
+            SubmitRawJobsBatch(std::span<const QueuedJob>(queuedJobs.data(), remoteChunkCount));
+            // Execute the final chunk inline on the caller thread
+            executeChunk(&packets[remoteChunkCount]);
         }
 
         if (ctx.firstException) {
@@ -352,6 +381,8 @@ private:
     QueuedJob FindWork(uint32_t workerIndex);
     void SubmitJob(std::shared_ptr<JobState> job);
     void SubmitQueuedJob(QueuedJob&& job);
+    void SubmitQueuedJobsBatch(std::span<const QueuedJob> jobs);
+    static std::shared_ptr<JobState> AcquireJobState();
     static void SubmitOrExecuteJobState(std::shared_ptr<JobState> jobState);
     static void ExecuteJobState(const std::shared_ptr<JobState>& jobState);
     void DrainQueuedJobsOnShutdown() noexcept;
@@ -363,6 +394,7 @@ private:
 
 private:
     static std::unique_ptr<JobSystem> s_Instance;
+    static std::atomic<JobSystem*> s_ActiveInstance;
 
     std::atomic<bool> m_Initialized{ false };
     std::atomic<bool> m_QueuesAlive{ false };

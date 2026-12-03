@@ -1,14 +1,53 @@
 #include "Engine/Core/JobSystem.h"
 #include "Engine/Utils/Logger.h"
 #include <exception>
-#include <shared_mutex>
 
 namespace Engine {
 
 static thread_local int32_t t_WorkerIndex = -1;
+static thread_local uint32_t t_StealCursor = 0;
+
 std::unique_ptr<JobSystem> JobSystem::s_Instance = nullptr;
-static std::shared_mutex s_InstanceMutex;
+std::atomic<JobSystem*> JobSystem::s_ActiveInstance{ nullptr };
 static std::mutex s_LifecycleMutex;
+
+namespace {
+
+constexpr size_t kMaxPooledJobStates = 256;
+std::mutex s_JobStatePoolMutex;
+std::vector<JobState*> s_JobStatePool;
+
+void RecycleJobState(JobState* state) noexcept {
+    if (!state) return;
+    state->isFinished.store(false, std::memory_order_relaxed);
+    state->pendingDependencies.store(0, std::memory_order_relaxed);
+    state->jobFunction = nullptr;
+    state->continuations.clear();
+
+    std::lock_guard lock(s_JobStatePoolMutex);
+    if (s_JobStatePool.size() < kMaxPooledJobStates) {
+        s_JobStatePool.push_back(state);
+        return;
+    }
+    delete state;
+}
+
+} // namespace
+
+std::shared_ptr<JobState> JobSystem::AcquireJobState() {
+    JobState* raw = nullptr;
+    {
+        std::lock_guard lock(s_JobStatePoolMutex);
+        if (!s_JobStatePool.empty()) {
+            raw = s_JobStatePool.back();
+            s_JobStatePool.pop_back();
+        }
+    }
+    if (!raw) {
+        raw = new JobState();
+    }
+    return std::shared_ptr<JobState>(raw, &RecycleJobState);
+}
 
 void JobHandle::Wait() const {
     if (!m_State) return;
@@ -26,8 +65,8 @@ JobHandle JobHandle::Then(std::function<void()> nextJob) const {
 
 JobSystem::JobSystem(uint32_t workerCount)
     : m_WorkerCount(workerCount) {
-    m_PendingJobs.store(0, std::memory_order_seq_cst);
-    m_WaitingWorkers.store(0, std::memory_order_seq_cst);
+    m_PendingJobs.store(0, std::memory_order_relaxed);
+    m_WaitingWorkers.store(0, std::memory_order_relaxed);
     m_QueuesAlive.store(true, std::memory_order_release);
     m_WorkerQueues.reserve(workerCount);
     for (uint32_t i = 0; i < workerCount; ++i) {
@@ -42,7 +81,7 @@ JobSystem::JobSystem(uint32_t workerCount)
             });
         }
     } catch (...) {
-        m_Initialized.store(false, std::memory_order_seq_cst);
+        m_Initialized.store(false, std::memory_order_release);
         for (auto& worker : m_Workers) {
             worker.request_stop();
         }
@@ -59,7 +98,7 @@ JobSystem::JobSystem(uint32_t workerCount)
 }
 
 JobSystem::~JobSystem() {
-    m_Initialized.store(false, std::memory_order_seq_cst);
+    m_Initialized.store(false, std::memory_order_release);
     if (!m_Workers.empty()) {
         for (auto& worker : m_Workers) {
             worker.request_stop();
@@ -70,16 +109,15 @@ JobSystem::~JobSystem() {
         }
         m_Workers.clear();
     }
-    m_QueuesAlive.store(false, std::memory_order_seq_cst);
+    m_QueuesAlive.store(false, std::memory_order_release);
     DrainQueuedJobsOnShutdown();
     m_WorkerQueues.clear();
-    m_PendingJobs.store(0, std::memory_order_seq_cst);
-    m_WaitingWorkers.store(0, std::memory_order_seq_cst);
+    m_PendingJobs.store(0, std::memory_order_relaxed);
+    m_WaitingWorkers.store(0, std::memory_order_relaxed);
 }
 
 void JobSystem::Init(uint32_t workerCount) {
     std::unique_lock lifecycleLock(s_LifecycleMutex);
-    std::unique_lock lock(s_InstanceMutex);
     if (s_Instance && s_Instance->m_Initialized.load(std::memory_order_acquire)) {
         ENGINE_CORE_WARN("JobSystem::Init called while already initialized");
         return;
@@ -92,21 +130,20 @@ void JobSystem::Init(uint32_t workerCount) {
     }
 
     s_Instance = std::make_unique<JobSystem>(workerCount);
+    s_ActiveInstance.store(s_Instance.get(), std::memory_order_release);
 }
 
 void JobSystem::Shutdown() {
     std::unique_lock lifecycleLock(s_LifecycleMutex);
-    JobSystem* instance = nullptr;
-    {
-        std::unique_lock lock(s_InstanceMutex);
-        if (!s_Instance || !s_Instance->m_Initialized.load(std::memory_order_acquire)) {
+    JobSystem* instance = s_ActiveInstance.exchange(nullptr, std::memory_order_acq_rel);
+    if (!instance) {
+        if (!s_Instance) {
             return;
         }
-        // Stop accepting new queued submissions immediately so Dispatch/ParallelFor fall back inline cleanly
-        s_Instance->m_Initialized.store(false, std::memory_order_seq_cst);
         instance = s_Instance.get();
     }
 
+    instance->m_Initialized.store(false, std::memory_order_release);
     ENGINE_CORE_INFO("Shutting down JobSystem...");
 
     // 1. Signal stop to all workers; WorkerLoop will finish draining pending queued jobs before exiting
@@ -120,22 +157,18 @@ void JobSystem::Shutdown() {
         instance->m_WakeCV.notify_all();
     }
 
-    // 3. Join workers outside s_InstanceMutex so worker continuations / inline submissions cannot deadlock
+    // 3. Join workers before tearing down queues/instance
     instance->m_Workers.clear();
 
-    // 4. Detach global singleton atomically, then flush any remaining queued items defensively
-    std::unique_ptr<JobSystem> doomed;
-    {
-        std::unique_lock lock(s_InstanceMutex);
-        instance->m_QueuesAlive.store(false, std::memory_order_seq_cst);
-        doomed = std::move(s_Instance);
-    }
+    // 4. Flush any remaining queued items defensively
+    instance->m_QueuesAlive.store(false, std::memory_order_release);
+    std::unique_ptr<JobSystem> doomed = std::move(s_Instance);
 
     if (doomed) {
         doomed->DrainQueuedJobsOnShutdown();
         doomed->m_WorkerQueues.clear();
-        doomed->m_PendingJobs.store(0, std::memory_order_seq_cst);
-        doomed->m_WaitingWorkers.store(0, std::memory_order_seq_cst);
+        doomed->m_PendingJobs.store(0, std::memory_order_relaxed);
+        doomed->m_WaitingWorkers.store(0, std::memory_order_relaxed);
         doomed.reset();
     }
 
@@ -143,26 +176,26 @@ void JobSystem::Shutdown() {
 }
 
 bool JobSystem::IsInitialized() noexcept {
-    std::shared_lock lock(s_InstanceMutex);
-    return s_Instance != nullptr && s_Instance->m_Initialized.load(std::memory_order_acquire);
+    JobSystem* inst = s_ActiveInstance.load(std::memory_order_acquire);
+    return inst != nullptr && inst->m_Initialized.load(std::memory_order_acquire);
 }
 
 uint32_t JobSystem::GetWorkerCount() noexcept {
-    std::shared_lock lock(s_InstanceMutex);
-    return (s_Instance && s_Instance->m_Initialized.load(std::memory_order_acquire)) ? s_Instance->m_WorkerCount : 0;
+    JobSystem* inst = s_ActiveInstance.load(std::memory_order_acquire);
+    return (inst && inst->m_Initialized.load(std::memory_order_acquire)) ? inst->m_WorkerCount : 0;
 }
 
 size_t JobSystem::GetPendingJobCount() noexcept {
-    std::shared_lock lock(s_InstanceMutex);
-    return (s_Instance && s_Instance->m_Initialized.load(std::memory_order_acquire))
-        ? s_Instance->m_PendingJobs.load(std::memory_order_relaxed)
+    JobSystem* inst = s_ActiveInstance.load(std::memory_order_acquire);
+    return (inst && inst->m_Initialized.load(std::memory_order_acquire))
+        ? inst->m_PendingJobs.load(std::memory_order_relaxed)
         : 0;
 }
 
 uint32_t JobSystem::GetWaitingWorkerCount() noexcept {
-    std::shared_lock lock(s_InstanceMutex);
-    return (s_Instance && s_Instance->m_Initialized.load(std::memory_order_acquire))
-        ? s_Instance->m_WaitingWorkers.load(std::memory_order_relaxed)
+    JobSystem* inst = s_ActiveInstance.load(std::memory_order_acquire);
+    return (inst && inst->m_Initialized.load(std::memory_order_acquire))
+        ? inst->m_WaitingWorkers.load(std::memory_order_relaxed)
         : 0;
 }
 
@@ -176,15 +209,13 @@ JobHandle JobSystem::Dispatch(std::function<void()> job) {
         return JobHandle{};
     }
 
-    auto jobState = std::make_shared<JobState>();
+    auto jobState = AcquireJobState();
     jobState->jobFunction = std::move(job);
 
-    {
-        std::shared_lock lock(s_InstanceMutex);
-        if (s_Instance && s_Instance->m_Initialized.load(std::memory_order_acquire)) {
-            s_Instance->SubmitJob(jobState);
-            return JobHandle{ jobState };
-        }
+    JobSystem* inst = s_ActiveInstance.load(std::memory_order_acquire);
+    if (inst && inst->m_Initialized.load(std::memory_order_acquire)) {
+        inst->SubmitJob(jobState);
+        return JobHandle{ jobState };
     }
 
     ENGINE_CORE_DEBUG("JobSystem::Dispatch executing job inline (JobSystem uninitialized)");
@@ -193,10 +224,34 @@ JobHandle JobSystem::Dispatch(std::function<void()> job) {
 }
 
 JobHandle JobSystem::DispatchAfter(const JobHandle& dependency, std::function<void()> job) {
-    if (!dependency.IsValid()) {
+    if (!job) {
+        ENGINE_CORE_WARN("JobSystem::DispatchAfter ignored empty job callback");
+        return JobHandle{};
+    }
+    if (!dependency.IsValid() || dependency.IsComplete()) {
         return Dispatch(std::move(job));
     }
-    return DispatchAfter(std::vector<JobHandle>{ dependency }, std::move(job));
+
+    auto jobState = AcquireJobState();
+    jobState->jobFunction = std::move(job);
+    jobState->pendingDependencies.store(1, std::memory_order_release);
+
+    bool alreadyFinished = false;
+    {
+        std::lock_guard lock(dependency.m_State->continuationMutex);
+        if (dependency.m_State->isFinished.load(std::memory_order_acquire)) {
+            alreadyFinished = true;
+        } else {
+            dependency.m_State->continuations.push_back(jobState);
+        }
+    }
+
+    if (alreadyFinished) {
+        if (jobState->pendingDependencies.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+            SubmitOrExecuteJobState(jobState);
+        }
+    }
+    return JobHandle{ jobState };
 }
 
 JobHandle JobSystem::DispatchAfter(const std::vector<JobHandle>& dependencies, std::function<void()> job) {
@@ -205,7 +260,7 @@ JobHandle JobSystem::DispatchAfter(const std::vector<JobHandle>& dependencies, s
         return JobHandle{};
     }
 
-    auto jobState = std::make_shared<JobState>();
+    auto jobState = AcquireJobState();
     jobState->jobFunction = std::move(job);
 
     std::vector<std::shared_ptr<JobState>> pendingDeps;
@@ -266,7 +321,7 @@ void QueuedJob::Execute() {
 
 bool JobSystem::PopWorkerJob(uint32_t index, QueuedJob& outJob) {
     if (m_WorkerQueues[index]->PopLocal(outJob)) {
-        m_PendingJobs.fetch_sub(1, std::memory_order_seq_cst);
+        m_PendingJobs.fetch_sub(1, std::memory_order_acq_rel);
         return true;
     }
     return false;
@@ -274,15 +329,18 @@ bool JobSystem::PopWorkerJob(uint32_t index, QueuedJob& outJob) {
 
 bool JobSystem::StealWorkerJob(uint32_t index, QueuedJob& outJob) {
     if (m_WorkerQueues[index]->Steal(outJob)) {
-        m_PendingJobs.fetch_sub(1, std::memory_order_seq_cst);
+        m_PendingJobs.fetch_sub(1, std::memory_order_acq_rel);
         return true;
     }
     return false;
 }
 
 bool JobSystem::PopGlobalJob(QueuedJob& outJob) {
+    if (m_GlobalQueue.Empty()) {
+        return false;
+    }
     if (m_GlobalQueue.Pop(outJob)) {
-        m_PendingJobs.fetch_sub(1, std::memory_order_seq_cst);
+        m_PendingJobs.fetch_sub(1, std::memory_order_acq_rel);
         return true;
     }
     return false;
@@ -290,6 +348,7 @@ bool JobSystem::PopGlobalJob(QueuedJob& outJob) {
 
 void JobSystem::WorkerLoop(std::stop_token stopToken, uint32_t workerIndex) {
     t_WorkerIndex = static_cast<int32_t>(workerIndex);
+    t_StealCursor = workerIndex + 1;
 
     while (!stopToken.stop_requested() || HasPendingWork()) {
         QueuedJob job = FindWork(workerIndex);
@@ -302,15 +361,16 @@ void JobSystem::WorkerLoop(std::stop_token stopToken, uint32_t workerIndex) {
             std::this_thread::yield();
         } else {
             std::unique_lock lock(m_WakeMutex);
-            if (stopToken.stop_requested() || m_PendingJobs.load(std::memory_order_seq_cst) > 0) {
+            m_WaitingWorkers.fetch_add(1, std::memory_order_seq_cst);
+            if (stopToken.stop_requested() || m_PendingJobs.load(std::memory_order_acquire) > 0) {
+                m_WaitingWorkers.fetch_sub(1, std::memory_order_relaxed);
                 continue;
             }
 
-            m_WaitingWorkers.fetch_add(1, std::memory_order_seq_cst);
             m_WakeCV.wait(lock, [&]() {
-                return stopToken.stop_requested() || m_PendingJobs.load(std::memory_order_seq_cst) > 0;
+                return stopToken.stop_requested() || m_PendingJobs.load(std::memory_order_acquire) > 0;
             });
-            m_WaitingWorkers.fetch_sub(1, std::memory_order_seq_cst);
+            m_WaitingWorkers.fetch_sub(1, std::memory_order_relaxed);
         }
     }
 
@@ -325,29 +385,31 @@ QueuedJob JobSystem::FindWork(uint32_t workerIndex) {
         return job;
     }
 
-    // 2. Try global queue (FIFO)
-    if (PopGlobalJob(job)) {
-        return job;
-    }
-
-    // 3. Work stealing from neighboring workers (FIFO / front for oldest tasks)
+    // 2. Work stealing from other workers (rotated cursor + atomic m_ApproxSize fast-exit)
     const uint32_t count = static_cast<uint32_t>(m_WorkerQueues.size());
     if (count > 1) {
-        for (uint32_t i = 1; i < count; ++i) {
-            uint32_t victim = (workerIndex + i) % count;
+        const uint32_t startOffset = t_StealCursor++;
+        for (uint32_t i = 0; i < count; ++i) {
+            const uint32_t victim = (startOffset + i) % count;
+            if (victim == workerIndex) {
+                continue;
+            }
             if (StealWorkerJob(victim, job)) {
                 return job;
             }
         }
     }
 
+    // 3. Fallback global queue (fast atomic empty check)
+    if (PopGlobalJob(job)) {
+        return job;
+    }
+
     return {};
 }
 
 void JobSystem::SubmitQueuedJob(QueuedJob&& job) {
-    // Increment pending count strictly before publishing into any queue so consumers/stealers
-    // can never decrement m_PendingJobs below 0 (uint64/size_t underflow to SIZE_MAX).
-    m_PendingJobs.fetch_add(1, std::memory_order_seq_cst);
+    m_PendingJobs.fetch_add(1, std::memory_order_acq_rel);
 
     try {
         const int32_t wIdx = t_WorkerIndex;
@@ -355,19 +417,67 @@ void JobSystem::SubmitQueuedJob(QueuedJob&& job) {
             m_WorkerQueues[wIdx]->Push(std::move(job));
         } else if (!m_WorkerQueues.empty()) {
             static std::atomic<uint32_t> s_WorkerDispatchIndex{ 0 };
-            const uint32_t idx = s_WorkerDispatchIndex.fetch_add(1, std::memory_order_relaxed) % m_WorkerQueues.size();
+            const uint32_t idx = s_WorkerDispatchIndex.fetch_add(1, std::memory_order_relaxed) % static_cast<uint32_t>(m_WorkerQueues.size());
             m_WorkerQueues[idx]->Push(std::move(job));
         } else {
             m_GlobalQueue.Push(std::move(job));
         }
     } catch (...) {
-        m_PendingJobs.fetch_sub(1, std::memory_order_seq_cst);
+        m_PendingJobs.fetch_sub(1, std::memory_order_acq_rel);
         throw;
     }
 
-    if (m_WaitingWorkers.load(std::memory_order_seq_cst) > 0) {
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    if (m_WaitingWorkers.load(std::memory_order_acquire) > 0) {
         std::lock_guard lock(m_WakeMutex);
         m_WakeCV.notify_one();
+    }
+}
+
+void JobSystem::SubmitQueuedJobsBatch(std::span<const QueuedJob> jobs) {
+    if (jobs.empty()) {
+        return;
+    }
+    const size_t batchSize = jobs.size();
+    m_PendingJobs.fetch_add(batchSize, std::memory_order_acq_rel);
+
+    size_t pushed = 0;
+    try {
+        const size_t qCount = m_WorkerQueues.size();
+        const int32_t wIdx = t_WorkerIndex;
+        if (wIdx >= 0 && static_cast<size_t>(wIdx) < qCount) {
+            for (; pushed < batchSize; ++pushed) {
+                QueuedJob copy = jobs[pushed];
+                m_WorkerQueues[wIdx]->Push(std::move(copy));
+            }
+        } else if (qCount > 0) {
+            static std::atomic<uint32_t> s_BatchDispatchIndex{ 0 };
+            uint32_t baseIdx = s_BatchDispatchIndex.fetch_add(static_cast<uint32_t>(batchSize), std::memory_order_relaxed);
+            for (; pushed < batchSize; ++pushed) {
+                QueuedJob copy = jobs[pushed];
+                m_WorkerQueues[(baseIdx + pushed) % qCount]->Push(std::move(copy));
+            }
+        } else {
+            for (; pushed < batchSize; ++pushed) {
+                QueuedJob copy = jobs[pushed];
+                m_GlobalQueue.Push(std::move(copy));
+            }
+        }
+    } catch (...) {
+        if (pushed < batchSize) {
+            m_PendingJobs.fetch_sub(batchSize - pushed, std::memory_order_acq_rel);
+        }
+        throw;
+    }
+
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    if (m_WaitingWorkers.load(std::memory_order_acquire) > 0) {
+        std::lock_guard lock(m_WakeMutex);
+        if (batchSize == 1) {
+            m_WakeCV.notify_one();
+        } else {
+            m_WakeCV.notify_all();
+        }
     }
 }
 
@@ -380,30 +490,40 @@ void JobSystem::SubmitJob(std::shared_ptr<JobState> job) {
 
 void JobSystem::SubmitOrExecuteJobState(std::shared_ptr<JobState> jobState) {
     if (!jobState) return;
-    {
-        std::shared_lock lock(s_InstanceMutex);
-        if (s_Instance && s_Instance->m_Initialized.load(std::memory_order_acquire)) {
-            s_Instance->SubmitJob(std::move(jobState));
-            return;
-        }
+    JobSystem* inst = s_ActiveInstance.load(std::memory_order_acquire);
+    if (inst && inst->m_Initialized.load(std::memory_order_acquire)) {
+        inst->SubmitJob(std::move(jobState));
+        return;
     }
     ExecuteJobState(jobState);
 }
 
 void JobSystem::SubmitRawJob(QueuedJob::RawCallback callback, void* userData) {
     if (!callback) return;
-    {
-        std::shared_lock lock(s_InstanceMutex);
-        if (s_Instance && s_Instance->m_Initialized.load(std::memory_order_acquire)) {
-            QueuedJob entry;
-            entry.callback = callback;
-            entry.userData = userData;
-            s_Instance->SubmitQueuedJob(std::move(entry));
-            return;
-        }
+    JobSystem* inst = s_ActiveInstance.load(std::memory_order_acquire);
+    if (inst && inst->m_Initialized.load(std::memory_order_acquire)) {
+        QueuedJob entry;
+        entry.callback = callback;
+        entry.userData = userData;
+        inst->SubmitQueuedJob(std::move(entry));
+        return;
     }
     ENGINE_CORE_TRACE("JobSystem::SubmitRawJob executing callback inline (JobSystem uninitialized)");
     callback(userData);
+}
+
+void JobSystem::SubmitRawJobsBatch(std::span<const QueuedJob> jobs) {
+    if (jobs.empty()) return;
+    JobSystem* inst = s_ActiveInstance.load(std::memory_order_acquire);
+    if (inst && inst->m_Initialized.load(std::memory_order_acquire)) {
+        inst->SubmitQueuedJobsBatch(jobs);
+        return;
+    }
+    for (const auto& job : jobs) {
+        if (job.callback) {
+            job.callback(job.userData);
+        }
+    }
 }
 
 void JobSystem::ExecuteJobState(const std::shared_ptr<JobState>& jobState) {
@@ -463,34 +583,36 @@ void JobSystem::DrainQueuedJobsOnShutdown() noexcept {
 }
 
 bool JobSystem::HasPendingWork() const {
-    return m_PendingJobs.load(std::memory_order_seq_cst) > 0;
+    return m_PendingJobs.load(std::memory_order_acquire) > 0;
 }
 
 bool JobSystem::ExecuteOneJob() {
+    JobSystem* inst = s_ActiveInstance.load(std::memory_order_acquire);
+    if (!inst || !inst->m_QueuesAlive.load(std::memory_order_acquire)) {
+        return false;
+    }
+
+    // Fast-path early exit: if no pending jobs in any queue, don't lock anything!
+    if (inst->m_PendingJobs.load(std::memory_order_acquire) == 0) {
+        return false;
+    }
+
     QueuedJob job;
-    {
-        std::shared_lock lock(s_InstanceMutex);
-        if (!s_Instance || !s_Instance->m_QueuesAlive.load(std::memory_order_acquire)) {
-            return false;
-        }
-
-        // Fast-path early exit: if no pending jobs in any queue, don't lock anything!
-        if (s_Instance->m_PendingJobs.load(std::memory_order_acquire) == 0) {
-            return false;
-        }
-
-        const int32_t wIdx = t_WorkerIndex;
-        if (wIdx >= 0 && static_cast<size_t>(wIdx) < s_Instance->m_WorkerQueues.size()) {
-            job = s_Instance->FindWork(static_cast<uint32_t>(wIdx));
-        } else {
-            if (!s_Instance->PopGlobalJob(job)) {
-                const size_t count = s_Instance->m_WorkerQueues.size();
-                for (size_t i = 0; i < count; ++i) {
-                    if (s_Instance->StealWorkerJob(static_cast<uint32_t>(i), job)) {
-                        break;
-                    }
+    const int32_t wIdx = t_WorkerIndex;
+    if (wIdx >= 0 && static_cast<size_t>(wIdx) < inst->m_WorkerQueues.size()) {
+        job = inst->FindWork(static_cast<uint32_t>(wIdx));
+    } else {
+        const uint32_t count = static_cast<uint32_t>(inst->m_WorkerQueues.size());
+        if (count > 0) {
+            const uint32_t startOffset = t_StealCursor++;
+            for (uint32_t i = 0; i < count; ++i) {
+                if (inst->StealWorkerJob((startOffset + i) % count, job)) {
+                    break;
                 }
             }
+        }
+        if (!job.IsValid()) {
+            inst->PopGlobalJob(job);
         }
     }
 
@@ -503,4 +625,3 @@ bool JobSystem::ExecuteOneJob() {
 }
 
 } // namespace Engine
-

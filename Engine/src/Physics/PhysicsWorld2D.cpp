@@ -645,66 +645,16 @@ void Tilemap::OnDestroy() {
 
 namespace {
 
-class ScopedBox2DWorkerSlot {
-public:
-    ScopedBox2DWorkerSlot(std::atomic<uint64_t>* leaseMask, uint32_t limit) noexcept
-        : m_LeaseMask(leaseMask) {
-        if (!m_LeaseMask) {
-            m_Slot = 0;
-            return;
-        }
-        const uint32_t clampedLimit = std::clamp(limit, 1u, 64u);
-        const uint64_t validMask = (clampedLimit == 64u) ? ~0ULL : ((1ULL << clampedLimit) - 1ULL);
-        const int32_t preferred = JobSystem::GetCurrentWorkerIndex();
-        uint64_t mask = m_LeaseMask->load(std::memory_order_relaxed);
-        for (;;) {
-            if (preferred >= 0 && static_cast<uint32_t>(preferred) < clampedLimit) {
-                const uint64_t prefBit = 1ULL << static_cast<uint32_t>(preferred);
-                if ((mask & prefBit) == 0) {
-                    if (m_LeaseMask->compare_exchange_weak(mask, mask | prefBit,
-                                                           std::memory_order_acquire,
-                                                           std::memory_order_relaxed)) {
-                        m_Slot = static_cast<uint32_t>(preferred);
-                        m_Bit = prefBit;
-                        return;
-                    }
-                    continue;
-                }
-            }
-            const uint64_t freeBits = (~mask) & validMask;
-            if (freeBits != 0) {
-                const uint32_t slot = static_cast<uint32_t>(std::countr_zero(freeBits));
-                const uint64_t bit = 1ULL << slot;
-                if (m_LeaseMask->compare_exchange_weak(mask, mask | bit,
-                                                       std::memory_order_acquire,
-                                                       std::memory_order_relaxed)) {
-                    m_Slot = slot;
-                    m_Bit = bit;
-                    return;
-                }
-                continue;
-            }
-            std::this_thread::yield();
-            mask = m_LeaseMask->load(std::memory_order_relaxed);
-        }
+inline uint32_t ResolveBox2DWorkerSlot(uint32_t workerLimit) noexcept {
+    if (workerLimit <= 1u) {
+        return 0u;
     }
-
-    ~ScopedBox2DWorkerSlot() noexcept {
-        if (m_LeaseMask && m_Bit != 0) {
-            m_LeaseMask->fetch_and(~m_Bit, std::memory_order_release);
-        }
+    const int32_t workerIdx = JobSystem::GetCurrentWorkerIndex();
+    if (workerIdx >= 0) {
+        return static_cast<uint32_t>(workerIdx) % (workerLimit - 1u);
     }
-
-    ScopedBox2DWorkerSlot(const ScopedBox2DWorkerSlot&) = delete;
-    ScopedBox2DWorkerSlot& operator=(const ScopedBox2DWorkerSlot&) = delete;
-
-    [[nodiscard]] uint32_t GetSlot() const noexcept { return m_Slot; }
-
-private:
-    std::atomic<uint64_t>* m_LeaseMask = nullptr;
-    uint64_t m_Bit = 0;
-    uint32_t m_Slot = 0;
-};
+    return workerLimit - 1u;
+}
 
 } // namespace
 
@@ -715,10 +665,8 @@ void PhysicsWorld2D::ExecuteBox2DChunk(void* userData) noexcept {
     }
 
     Box2DTask* const parentTask = packet->parentTask;
-    {
-        ScopedBox2DWorkerSlot slot(packet->workerLeaseMask, packet->workerLimit);
-        packet->task(packet->startIndex, packet->endIndex, slot.GetSlot(), packet->taskContext);
-    }
+    const uint32_t slot = ResolveBox2DWorkerSlot(packet->workerLimit);
+    packet->task(packet->startIndex, packet->endIndex, slot, packet->taskContext);
 
     if (parentTask->remaining.fetch_sub(1, std::memory_order_acq_rel) == 1) {
         parentTask->notifying.store(true, std::memory_order_release);
@@ -745,9 +693,8 @@ void* PhysicsWorld2D::Box2DEnqueueTask(b2TaskCallback* task, int itemCount, int 
     const int chunkCount = std::min({ availableThreads, maxChunks, static_cast<int>(kMaxChunksPerTask) });
 
     if (chunkCount <= 1 || !JobSystem::IsInitialized() || workers == 0 || !physWorld) {
-        ScopedBox2DWorkerSlot slot(physWorld ? &physWorld->m_WorkerLeaseMask : nullptr,
-                                   physWorld ? physWorld->m_Box2DWorkerCount : 1u);
-        task(0, itemCount, slot.GetSlot(), taskContext);
+        const uint32_t slot = ResolveBox2DWorkerSlot(physWorld ? physWorld->m_Box2DWorkerCount : 1u);
+        task(0, itemCount, slot, taskContext);
         if (physWorld) {
             physWorld->m_Box2DSerialTasksExecuted.fetch_add(1, std::memory_order_relaxed);
         }
@@ -765,8 +712,8 @@ void* PhysicsWorld2D::Box2DEnqueueTask(b2TaskCallback* task, int itemCount, int 
 
     if (!taskSlot) {
         ENGINE_CORE_TRACE("PhysicsWorld2D: Box2D task slots exhausted; executing {} items inline", itemCount);
-        ScopedBox2DWorkerSlot slot(&physWorld->m_WorkerLeaseMask, physWorld->m_Box2DWorkerCount);
-        task(0, itemCount, slot.GetSlot(), taskContext);
+        const uint32_t slot = ResolveBox2DWorkerSlot(physWorld->m_Box2DWorkerCount);
+        task(0, itemCount, slot, taskContext);
         physWorld->m_Box2DSerialTasksExecuted.fetch_add(1, std::memory_order_relaxed);
         return nullptr;
     }
@@ -778,6 +725,7 @@ void* PhysicsWorld2D::Box2DEnqueueTask(b2TaskCallback* task, int itemCount, int 
 
     const int baseSize = itemCount / chunkCount;
     const int remainder = itemCount % chunkCount;
+    std::array<QueuedJob, kMaxChunksPerTask> queuedJobs{};
 
     for (int c = 0; c < chunkCount; ++c) {
         const int start = c * baseSize + std::min(c, remainder);
@@ -789,11 +737,13 @@ void* PhysicsWorld2D::Box2DEnqueueTask(b2TaskCallback* task, int itemCount, int 
         packet.endIndex = end;
         packet.taskContext = taskContext;
         packet.parentTask = taskSlot;
-        packet.workerLeaseMask = &physWorld->m_WorkerLeaseMask;
         packet.workerLimit = physWorld->m_Box2DWorkerCount;
 
-        JobSystem::SubmitRawJob(&PhysicsWorld2D::ExecuteBox2DChunk, &packet);
+        queuedJobs[c].callback = &PhysicsWorld2D::ExecuteBox2DChunk;
+        queuedJobs[c].userData = &packet;
     }
+
+    JobSystem::SubmitRawJobsBatch(std::span<const QueuedJob>(queuedJobs.data(), static_cast<size_t>(chunkCount)));
 
     return taskSlot;
 }

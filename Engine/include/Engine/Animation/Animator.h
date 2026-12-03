@@ -89,6 +89,7 @@ public:
     void OnPoolAcquire() override { ResetState(); }
     void OnPoolRelease() override { ResetState(); }
     void Update(float deltaTime) override;
+    [[nodiscard]] bool UpdateTimeStepParallel(float deltaTime);
 
     // Static direction resolution helper with angular hysteresis
     static FacingDirection ResolveDirection(

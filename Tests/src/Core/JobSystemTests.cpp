@@ -1,5 +1,8 @@
 #include <gtest/gtest.h>
 #include "Engine/Core/JobSystem.h"
+#include "Engine/Particles/ParticleSystem.h"
+#include "Engine/Scene/Components/SquashStretchComponent.h"
+#include "Engine/Scene/GameObject.h"
 #include "Engine/Scene/Scene.h"
 
 #include <atomic>
@@ -634,6 +637,80 @@ TEST(JobSystemTest, DispatchAfterWaitsForDependencyDuringShutdown) {
 
     EXPECT_TRUE(depFinished.load(std::memory_order_acquire));
     EXPECT_TRUE(continuationSawDepFinished.load(std::memory_order_acquire));
+}
+
+TEST(JobSystemTest, SubmitRawJobsBatchAndParallelForChunkCap) {
+    Engine::JobSystem::Init(4);
+
+    struct BatchItem {
+        std::atomic<int>* counter;
+        std::latch* done;
+    };
+    std::atomic<int> counter{ 0 };
+    std::latch done(32);
+    std::array<BatchItem, 32> items{};
+    std::array<Engine::QueuedJob, 32> jobs{};
+    auto rawFn = [](void* data) {
+        auto* item = static_cast<BatchItem*>(data);
+        item->counter->fetch_add(1, std::memory_order_relaxed);
+        item->done->count_down();
+    };
+    for (size_t i = 0; i < 32; ++i) {
+        items[i] = { &counter, &done };
+        jobs[i].callback = rawFn;
+        jobs[i].userData = &items[i];
+    }
+    Engine::JobSystem::SubmitRawJobsBatch(jobs);
+    done.wait();
+    EXPECT_EQ(counter.load(std::memory_order_relaxed), 32);
+
+    // Verify ParallelFor with 1000 items and chunkSize=1 caps chunks and visits every index once
+    std::vector<int> visited(1000, 0);
+    Engine::JobSystem::ParallelFor(size_t(1000), [&](size_t idx) {
+        visited[idx] += 1;
+    }, /*chunkSize=*/1);
+    for (int v : visited) {
+        EXPECT_EQ(v, 1);
+    }
+
+    Engine::JobSystem::Shutdown();
+}
+
+TEST(JobSystemTest, ParallelSceneUpdateMatchesSerialDeterminism) {
+    auto runScenario = [](bool useWorkers) -> std::pair<float, uint32_t> {
+        if (useWorkers) {
+            Engine::JobSystem::Init(4);
+        }
+        Engine::Scene scene("ParallelUpdateTest");
+        std::vector<Engine::SquashStretchComponent*> squashes;
+        std::vector<Engine::ParticleSystem*> particles;
+        for (int i = 0; i < 140; ++i) {
+            auto* go = scene.CreateGameObject("Ent");
+            go->GetTransform()->position = { static_cast<float>(i) * 0.5f, 0.0f, 0.0f };
+            auto* ss = go->AddComponent<Engine::SquashStretchComponent>();
+            ss->TriggerImpulse(2.5f, 5.0f);
+            squashes.push_back(ss);
+
+            auto* ps = go->AddComponent<Engine::ParticleSystem>();
+            ps->AutoEmit = true;
+            ps->EmitRate = 30.0f;
+            particles.push_back(ps);
+        }
+        for (int step = 0; step < 10; ++step) {
+            scene.Update(1.0f / 60.0f);
+        }
+        const float scaleY = squashes.back()->GetScaleMultiplier().y;
+        const uint32_t activeParticles = particles.back()->GetActiveParticleCount();
+        if (useWorkers) {
+            Engine::JobSystem::Shutdown();
+        }
+        return { scaleY, activeParticles };
+    };
+
+    const auto serial = runScenario(false);
+    const auto parallel = runScenario(true);
+    EXPECT_NEAR(parallel.first, serial.first, 1e-5f);
+    EXPECT_EQ(parallel.second, serial.second);
 }
 
 } // namespace

@@ -175,12 +175,11 @@ private:
     std::unordered_map<GameObject*, size_t> m_PhysicsBodyIndices;
     std::vector<ShapePairKey> m_ContactedPairsScratch;
 
-    // Box2D v3 multithreaded task management pool (zero heap allocation)
+    // Box2D v3 multithreaded task management pool (zero heap allocation, cache-line isolated)
     alignas(64) std::array<Box2DTask, kMaxBox2DTasks> m_Box2DTasks;
     std::array<std::array<Box2DTask::ChunkPacket, kMaxChunksPerTask>, kMaxBox2DTasks> m_Box2DTaskChunks{};
-    std::atomic<uint64_t> m_WorkerLeaseMask{ 0 };
-    std::atomic<uint64_t> m_Box2DParallelTasksDispatched{ 0 };
-    std::atomic<uint64_t> m_Box2DSerialTasksExecuted{ 0 };
+    alignas(64) std::atomic<uint64_t> m_Box2DParallelTasksDispatched{ 0 };
+    alignas(64) std::atomic<uint64_t> m_Box2DSerialTasksExecuted{ 0 };
 
     // Reusable event scratch buffers (copied before user callbacks to prevent UAF on OnRuntimeStop)
     std::vector<b2ContactHitEvent> m_HitEventsScratch;

@@ -321,6 +321,10 @@ private:
     uint64_t m_InstanceId{ 0 };
     std::vector<Transform*> m_TransformLevelCurr;
     std::vector<Transform*> m_TransformLevelNext;
+    std::vector<Component*> m_ParallelSquashScratch;
+    std::vector<Component*> m_ParallelParticleScratch;
+    std::vector<Component*> m_ParallelAnimatorScratch;
+    std::vector<uint8_t> m_ParallelAnimatorDeferred;
 };
 
 } // namespace Engine

@@ -2,7 +2,10 @@
 #include "Engine/Core/JobSystem.h"
 #include "Engine/Core/Time.h"
 #include "Engine/Core/FrameProfiler.h"
+#include "Engine/Animation/Animator.h"
 #include "Engine/Particles/DecalManager.h"
+#include "Engine/Particles/ParticleSystem.h"
+#include "Engine/Scene/Components/SquashStretchComponent.h"
 #include "Engine/Physics/PhysicsQueries.h"
 #include "Engine/Physics/PhysicsWorld2D.h"
 #include "Engine/Renderer/SceneRenderer.h"
@@ -736,6 +739,14 @@ void Scene::Update(float deltaTime) {
         FlushPendingComponentStarts();
 
         if (!m_UpdateComponents.empty()) {
+            m_ParallelSquashScratch.clear();
+            m_ParallelParticleScratch.clear();
+            m_ParallelAnimatorScratch.clear();
+            const uint16_t squashTypeID = Detail::GetComponentTypeID<SquashStretchComponent>();
+            const uint16_t particleTypeID = Detail::GetComponentTypeID<ParticleSystem>();
+            const uint16_t animatorTypeID = Detail::GetComponentTypeID<Animator>();
+            const bool canParallelize = (m_UpdateComponents.size() >= 128u) && JobSystem::IsInitialized();
+
             m_IteratingUpdatePhase = true;
             for (size_t i = 0; i < m_UpdateComponents.size(); ++i) {
                 Component* comp = m_UpdateComponents[i];
@@ -750,9 +761,72 @@ void Scene::Update(float deltaTime) {
                     }
                 }
                 if (go->IsActiveInHierarchy() && comp->IsEnabled() && !comp->IsPendingRemoval()) {
+                    if (canParallelize) {
+                        const uint16_t tid = comp->GetTypeID();
+                        if (tid == squashTypeID) {
+                            m_ParallelSquashScratch.push_back(comp);
+                            continue;
+                        }
+                        if (tid == particleTypeID) {
+                            m_ParallelParticleScratch.push_back(comp);
+                            continue;
+                        }
+                        if (tid == animatorTypeID) {
+                            m_ParallelAnimatorScratch.push_back(comp);
+                            continue;
+                        }
+                    }
                     comp->Update(deltaTime);
                 }
             }
+
+            if (canParallelize) {
+                if (m_ParallelSquashScratch.size() >= 128u) {
+                    JobSystem::ParallelForBatched(size_t(0), m_ParallelSquashScratch.size(), [&](size_t s, size_t e) {
+                        for (size_t i = s; i < e; ++i) {
+                            m_ParallelSquashScratch[i]->Update(deltaTime);
+                        }
+                    });
+                } else {
+                    for (Component* c : m_ParallelSquashScratch) {
+                        c->Update(deltaTime);
+                    }
+                }
+
+                if (m_ParallelParticleScratch.size() >= 128u) {
+                    JobSystem::ParallelForBatched(size_t(0), m_ParallelParticleScratch.size(), [&](size_t s, size_t e) {
+                        for (size_t i = s; i < e; ++i) {
+                            m_ParallelParticleScratch[i]->Update(deltaTime);
+                        }
+                    });
+                } else {
+                    for (Component* c : m_ParallelParticleScratch) {
+                        c->Update(deltaTime);
+                    }
+                }
+
+                if (m_ParallelAnimatorScratch.size() >= 128u) {
+                    m_ParallelAnimatorDeferred.assign(m_ParallelAnimatorScratch.size(), 0u);
+                    JobSystem::ParallelForBatched(size_t(0), m_ParallelAnimatorScratch.size(), [&](size_t s, size_t e) {
+                        for (size_t i = s; i < e; ++i) {
+                            auto* anim = static_cast<Animator*>(m_ParallelAnimatorScratch[i]);
+                            if (!anim->UpdateTimeStepParallel(deltaTime)) {
+                                m_ParallelAnimatorDeferred[i] = 1u;
+                            }
+                        }
+                    });
+                    for (size_t i = 0; i < m_ParallelAnimatorScratch.size(); ++i) {
+                        if (m_ParallelAnimatorDeferred[i]) {
+                            m_ParallelAnimatorScratch[i]->Update(deltaTime);
+                        }
+                    }
+                } else {
+                    for (Component* c : m_ParallelAnimatorScratch) {
+                        c->Update(deltaTime);
+                    }
+                }
+            }
+
             m_IteratingUpdatePhase = false;
             if (m_UpdatePhaseHasHoles) {
                 size_t write = 0;
