@@ -12,19 +12,25 @@
 
 namespace {
 
-TEST(QuadVertexLayoutTest, StrideAndOffsetsMatch80ByteLayout) {
-    EXPECT_EQ(sizeof(Engine::QuadVertex), 80u);
-    EXPECT_EQ(sizeof(Engine::QuadVertex) % 16, 0u);
+TEST(QuadVertexLayoutTest, StrideAndOffsetsMatchPacked68ByteAndSlim28ByteLayouts) {
+    EXPECT_EQ(sizeof(Engine::QuadVertex), 68u);
+    EXPECT_EQ(sizeof(Engine::QuadVertex) % 4, 0u);
 
     EXPECT_EQ(offsetof(Engine::QuadVertex, Position), 0u);
     EXPECT_EQ(offsetof(Engine::QuadVertex, Color), 12u);
-    EXPECT_EQ(offsetof(Engine::QuadVertex, TexCoord), 28u);
-    EXPECT_EQ(offsetof(Engine::QuadVertex, TexIndex), 36u);
-    EXPECT_EQ(offsetof(Engine::QuadVertex, AlphaCutoff), 40u);
-    EXPECT_EQ(offsetof(Engine::QuadVertex, Emissive), 44u);
-    EXPECT_EQ(offsetof(Engine::QuadVertex, ShadowOffset), 48u);
-    EXPECT_EQ(offsetof(Engine::QuadVertex, WindParams), 52u);
-    EXPECT_EQ(offsetof(Engine::QuadVertex, CutoutFX), 64u);
+    EXPECT_EQ(offsetof(Engine::QuadVertex, TexCoord), 16u);
+    EXPECT_EQ(offsetof(Engine::QuadVertex, TexIndex), 24u);
+    EXPECT_EQ(offsetof(Engine::QuadVertex, AlphaCutoff), 28u);
+    EXPECT_EQ(offsetof(Engine::QuadVertex, Emissive), 32u);
+    EXPECT_EQ(offsetof(Engine::QuadVertex, ShadowOffset), 36u);
+    EXPECT_EQ(offsetof(Engine::QuadVertex, WindParams), 40u);
+    EXPECT_EQ(offsetof(Engine::QuadVertex, CutoutFX), 52u);
+
+    EXPECT_EQ(sizeof(Engine::SlimQuadVertex), 28u);
+    EXPECT_EQ(offsetof(Engine::SlimQuadVertex, Position), 0u);
+    EXPECT_EQ(offsetof(Engine::SlimQuadVertex, Color), 12u);
+    EXPECT_EQ(offsetof(Engine::SlimQuadVertex, TexCoord), 16u);
+    EXPECT_EQ(offsetof(Engine::SlimQuadVertex, TexIndex), 24u);
 }
 
 TEST(SpriteRendererCombatFXTest, DefaultValues) {

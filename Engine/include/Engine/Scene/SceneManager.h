@@ -23,6 +23,7 @@ public:
     static void LoadScene(std::shared_ptr<Scene> scene);
     static void Shutdown();
     static std::shared_ptr<Scene> GetActiveScene();
+    [[nodiscard]] static Scene* GetActiveSceneRaw() noexcept { return s_ActiveScene.get(); }
 
     static void Update(float deltaTime);
     static void UpdateRuntime(float deltaTime);

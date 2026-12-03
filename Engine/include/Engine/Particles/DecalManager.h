@@ -22,6 +22,7 @@ struct GroundDecal {
     float Age = 0.0f;
     float MaxLifetime = 45.0f;
     float FadeOutDuration = 4.0f;
+    float BoundingRadius = 0.0f; // Precomputed in SpawnDecal() from 0.5f * length(SizeXZ)
 };
 
 class DecalManager {

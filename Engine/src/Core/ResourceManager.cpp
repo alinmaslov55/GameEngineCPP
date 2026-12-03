@@ -25,8 +25,8 @@ namespace Engine {
 namespace {
 std::filesystem::path s_AssetRoot{};
 uint64_t s_AssetRootEpoch = 0;
-std::unordered_map<std::string, ResourceManager::ResolvedPathInfo> s_PathResolutionCache;
-std::mutex s_PathMutex;
+std::unordered_map<std::string, ResourceManager::ResolvedPathInfo, TransparentAssetHash, std::equal_to<>> s_PathResolutionCache;
+std::shared_mutex s_PathMutex;
 
 struct StbiPixelDeleter {
     void operator()(unsigned char* ptr) const noexcept {
@@ -40,6 +40,7 @@ struct PendingTextureUpload {
     std::weak_ptr<Texture> TargetTexture;
     std::unique_ptr<unsigned char[], StbiPixelDeleter> PixelData;
     std::vector<uint8_t> CompressedPayload;
+    Texture::DDSInfo DDS{};
     int Width = 0;
     int Height = 0;
     int BPP = 0;
@@ -317,15 +318,15 @@ std::filesystem::path ResourceManager::DiscoverAssetRoot(const std::string& proj
     return GetAssetRoot();
 }
 
-std::string ResourceManager::ResolvePath(const std::string& filepath) {
+std::string ResourceManager::ResolvePath(std::string_view filepath) {
     return ResolvePathInfo(filepath).ResolvedPath;
 }
 
-std::string ResourceManager::ToRelativePath(const std::string& filepath) {
+std::string ResourceManager::ToRelativePath(std::string_view filepath) {
     return ResolvePathInfo(filepath).CacheKey;
 }
 
-ResourceManager::ResolvedPathInfo ResourceManager::ResolvePathInfo(const std::string& filepath) {
+ResourceManager::ResolvedPathInfo ResourceManager::ResolvePathInfo(std::string_view filepath) {
     if (filepath.empty()) {
         return {};
     }
@@ -333,7 +334,7 @@ ResourceManager::ResolvedPathInfo ResourceManager::ResolvePathInfo(const std::st
     uint64_t epoch = 0;
     std::filesystem::path assetRoot;
     {
-        std::lock_guard lock(s_PathMutex);
+        std::shared_lock lock(s_PathMutex);
         auto it = s_PathResolutionCache.find(filepath);
         if (it != s_PathResolutionCache.end()) {
             return it->second;
@@ -342,15 +343,16 @@ ResourceManager::ResolvedPathInfo ResourceManager::ResolvePathInfo(const std::st
         epoch = s_AssetRootEpoch;
     }
 
-    std::string resolved = ResolvePathWithRoot(filepath, assetRoot);
+    std::string filepathStr(filepath);
+    std::string resolved = ResolvePathWithRoot(filepathStr, assetRoot);
     std::string key = ToRelativePathWithRoot(resolved, assetRoot);
     ResolvedPathInfo info{ resolved, key };
 
     std::error_code ec;
     if (std::filesystem::exists(resolved, ec)) {
-        std::lock_guard lock(s_PathMutex);
+        std::unique_lock lock(s_PathMutex);
         if (s_AssetRootEpoch == epoch) {
-            s_PathResolutionCache.try_emplace(filepath, info);
+            s_PathResolutionCache.try_emplace(std::move(filepathStr), info);
         }
         ENGINE_CORE_TRACE("ResourceManager: Cached path '{}' -> '{}' (key '{}')", filepath, resolved, key);
     }
@@ -360,7 +362,7 @@ ResourceManager::ResolvedPathInfo ResourceManager::ResolvePathInfo(const std::st
 void ResourceManager::ClearPathCache() {
     size_t prevCount = 0;
     {
-        std::lock_guard lock(s_PathMutex);
+        std::unique_lock lock(s_PathMutex);
         prevCount = s_PathResolutionCache.size();
         s_PathResolutionCache.clear();
     }
@@ -376,7 +378,7 @@ bool ResourceManager::IsAsyncTextureLoadingEnabled() noexcept {
     return s_AsyncTextureLoadingEnabled.load(std::memory_order_acquire);
 }
 
-std::shared_ptr<Texture> ResourceManager::LoadTexture(const std::string& filepath) {
+std::shared_ptr<Texture> ResourceManager::LoadTexture(std::string_view filepath) {
     if (filepath.empty()) {
         ENGINE_CORE_WARN("ResourceManager::LoadTexture called with empty filepath");
         return nullptr;
@@ -385,9 +387,9 @@ std::shared_ptr<Texture> ResourceManager::LoadTexture(const std::string& filepat
     ResolvedPathInfo info = ResolvePathInfo(filepath);
 
     {
-        std::lock_guard lock(AssetCache<Texture>::mutex);
+        std::shared_lock lock(AssetCache<Texture>::mutex);
         auto& cache = AssetCache<Texture>::data;
-        auto it = cache.find(info.CacheKey);
+        auto it = cache.find(std::string_view(info.CacheKey));
         if (it != cache.end() && it->second) {
             ENGINE_CORE_TRACE("ResourceManager::LoadTexture: Cache hit for '{}'", info.CacheKey);
             return it->second;
@@ -398,7 +400,7 @@ std::shared_ptr<Texture> ResourceManager::LoadTexture(const std::string& filepat
     auto asset = std::make_shared<Texture>(actualDiskPath);
 
     {
-        std::lock_guard lock(AssetCache<Texture>::mutex);
+        std::unique_lock lock(AssetCache<Texture>::mutex);
         auto& cache = AssetCache<Texture>::data;
         auto [it, inserted] = cache.try_emplace(info.CacheKey, asset);
         if (!inserted) {
@@ -414,7 +416,7 @@ std::shared_ptr<Texture> ResourceManager::LoadTexture(const std::string& filepat
     return asset;
 }
 
-std::shared_ptr<Texture> ResourceManager::LoadTextureAsync(const std::string& filepath) {
+std::shared_ptr<Texture> ResourceManager::LoadTextureAsync(std::string_view filepath) {
     if (filepath.empty()) {
         ENGINE_CORE_WARN("ResourceManager::LoadTextureAsync called with empty filepath");
         return nullptr;
@@ -422,18 +424,16 @@ std::shared_ptr<Texture> ResourceManager::LoadTextureAsync(const std::string& fi
 
     ResolvedPathInfo info = ResolvePathInfo(filepath);
 
-    // Check cache first (before falling back if JobSystem is inactive)
+    // Check cache first (shared_lock for concurrent readers)
     {
-        std::lock_guard lock(AssetCache<Texture>::mutex);
+        std::shared_lock lock(AssetCache<Texture>::mutex);
         auto& cache = AssetCache<Texture>::data;
-        auto it = cache.find(info.CacheKey);
+        auto it = cache.find(std::string_view(info.CacheKey));
         if (it != cache.end() && it->second) {
             ENGINE_CORE_TRACE("ResourceManager::LoadTextureAsync: Returning cached asset '{}'", info.CacheKey);
             return it->second;
         }
     }
-
-    std::string actualDiskPath = ResolveTextureDiskPath(info.ResolvedPath);
 
     // If JobSystem is not initialized with active workers, fallback to synchronous decode
     if (!JobSystem::IsInitialized() || JobSystem::GetWorkerCount() == 0) {
@@ -442,19 +442,21 @@ std::shared_ptr<Texture> ResourceManager::LoadTextureAsync(const std::string& fi
         return LoadTexture(filepath);
     }
 
-    // Hold AssetCache<Texture>::mutex across check + placeholder insert to prevent TOCTOU duplicate dispatches
+    // Create OpenGL placeholder outside AssetCache<Texture>::mutex
+    std::shared_ptr<Texture> candidate = Texture::CreatePlaceholder(info.ResolvedPath);
     std::shared_ptr<Texture> placeholder;
     {
-        std::lock_guard lock(AssetCache<Texture>::mutex);
+        std::unique_lock lock(AssetCache<Texture>::mutex);
         auto& cache = AssetCache<Texture>::data;
-        auto it = cache.find(info.CacheKey);
-        if (it != cache.end() && it->second) {
-            ENGINE_CORE_TRACE("ResourceManager::LoadTextureAsync: Returning concurrently cached asset '{}'", info.CacheKey);
-            return it->second;
+        auto [it, inserted] = cache.try_emplace(info.CacheKey, candidate);
+        if (!inserted) {
+            if (it->second) {
+                ENGINE_CORE_TRACE("ResourceManager::LoadTextureAsync: Returning concurrently cached asset '{}'", info.CacheKey);
+                return it->second;
+            }
+            it->second = candidate;
         }
-
-        placeholder = Texture::CreatePlaceholder(actualDiskPath);
-        cache[info.CacheKey] = placeholder;
+        placeholder = std::move(candidate);
     }
 
     s_ActiveAsyncLoads.fetch_add(1, std::memory_order_acq_rel);
@@ -466,11 +468,12 @@ std::shared_ptr<Texture> ResourceManager::LoadTextureAsync(const std::string& fi
     const std::string originalPath = info.ResolvedPath;
     const std::string cacheKey = info.CacheKey;
 
-    JobSystem::Dispatch([placeholderWeak, actualDiskPath, originalPath, cacheKey, loadGuard]() {
+    JobSystem::Dispatch([placeholderWeak, originalPath, cacheKey, loadGuard]() {
+        const std::string actualDiskPath = ResolveTextureDiskPath(originalPath);
         auto handleFailure = [&]() {
             std::shared_ptr<Texture> doomed;
             {
-                std::lock_guard lock(AssetCache<Texture>::mutex);
+                std::unique_lock lock(AssetCache<Texture>::mutex);
                 auto& cache = AssetCache<Texture>::data;
                 auto it = cache.find(cacheKey);
                 if (it != cache.end() &&
@@ -517,8 +520,9 @@ std::shared_ptr<Texture> ResourceManager::LoadTextureAsync(const std::string& fi
                     PendingTextureUpload upload;
                     upload.TargetTexture = placeholderWeak;
                     upload.CompressedPayload = std::move(ddsBuffer);
-                    upload.Width = dds.Width;
-                    upload.Height = dds.Height;
+                    upload.DDS = std::move(dds);
+                    upload.Width = upload.DDS.Width;
+                    upload.Height = upload.DDS.Height;
                     upload.BPP = 4;
                     upload.IsCompressed = true;
                     s_PendingUploads.push_back(std::move(upload));
@@ -605,11 +609,8 @@ size_t ResourceManager::ProcessPendingUploads(uint32_t maxUploads) {
     ENGINE_CORE_DEBUG("ResourceManager: Uploading {} decoded async textures to GPU", batch.size());
     for (auto& upload : batch) {
         if (auto target = upload.TargetTexture.lock()) {
-            if (upload.IsCompressed && !upload.CompressedPayload.empty()) {
-                Texture::DDSInfo dds = Texture::ParseDDS(upload.CompressedPayload.data(), upload.CompressedPayload.size());
-                if (dds.Valid) {
-                    target->PopulateFromCompressedData(dds.Width, dds.Height, dds.GLFormat, dds.Mips);
-                }
+            if (upload.IsCompressed && upload.DDS.Valid) {
+                target->PopulateFromCompressedData(upload.DDS.Width, upload.DDS.Height, upload.DDS.GLFormat, upload.DDS.Mips);
             } else if (upload.PixelData) {
                 target->PopulateFromData(upload.Width, upload.Height, upload.BPP, upload.PixelData.get());
             }
@@ -659,7 +660,7 @@ uint32_t ResourceManager::GetActiveAsyncLoadCount() noexcept {
     return s_ActiveAsyncLoads.load(std::memory_order_acquire);
 }
 
-std::shared_ptr<AudioClip> ResourceManager::LoadAudioClip(const std::string& filepath) {
+std::shared_ptr<AudioClip> ResourceManager::LoadAudioClip(std::string_view filepath) {
     return Load<AudioClip>(filepath);
 }
 

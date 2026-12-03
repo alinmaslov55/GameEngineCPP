@@ -42,10 +42,11 @@ inline b2ShapeDef BuildDefaultColliderShapeDef(Collider2D* col, GameObject* go) 
     shapeDef.density = (std::isfinite(col->Density) && col->Density >= 0.0f) ? col->Density : 0.0f;
     shapeDef.material.friction = (std::isfinite(col->Friction) && col->Friction >= 0.0f) ? col->Friction : 0.0f;
     shapeDef.material.restitution = (std::isfinite(col->Restitution) && col->Restitution >= 0.0f) ? col->Restitution : 0.0f;
+    const bool isDynamic = (go && go->HasDynamicRigidbody());
     shapeDef.isSensor = col->IsSensor;
     shapeDef.enableSensorEvents = true;
-    shapeDef.enableHitEvents = col->EnableHitEvents;
-    shapeDef.enableContactEvents = true;
+    shapeDef.enableHitEvents = isDynamic && !col->IsSensor && col->EnableHitEvents;
+    shapeDef.enableContactEvents = isDynamic && !col->IsSensor;
     shapeDef.userData = col;
     if (col->CategoryBits == PhysicsLayer::Default && go && go->GetLayer() != EntityLayer::Default) {
         col->CategoryBits = PhysicsLayer::FromEntityLayer(go->GetLayer());

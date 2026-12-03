@@ -601,5 +601,32 @@ TEST(CameraComponentTest, PauseHoldWithSmoothFollowAndPreFirstSyncTrauma) {
     Engine::Time::Reset();
 }
 
+TEST(PerspectiveCameraTest, LazyViewCoalescingAndEqualityGuards) {
+    Engine::PerspectiveCamera cam(32.0f, 16.0f / 9.0f, 0.1f, 250.0f);
+    const glm::mat4 initialVP = cam.GetViewProjectionMatrix();
+
+    // No-op setters should leave matrices untouched
+    cam.SetFocalPoint(cam.GetFocalPoint());
+    cam.SetDistance(cam.GetDistance());
+    cam.SetPitchDegrees(cam.GetPitchDegrees());
+    cam.SetYawDegrees(cam.GetYawDegrees());
+    EXPECT_EQ(cam.GetViewProjectionMatrix(), initialVP);
+
+    // Batch multiple property changes and verify lazy flush on getter access
+    cam.SetFocalPoint({ 12.0f, 0.0f, -4.0f });
+    cam.SetDistance(22.0f);
+    cam.SetPitchDegrees(55.0f);
+    cam.SetYawDegrees(45.0f);
+
+    const glm::mat4& vp = cam.GetViewProjectionMatrix();
+    const glm::mat4 expectedVP = cam.GetProjectionMatrix() * cam.GetViewMatrix();
+    for (int c = 0; c < 4; ++c) {
+        for (int r = 0; r < 4; ++r) {
+            EXPECT_NEAR(vp[c][r], expectedVP[c][r], 1e-5f);
+        }
+    }
+    EXPECT_NE(vp, initialVP);
+}
+
 } // namespace
 

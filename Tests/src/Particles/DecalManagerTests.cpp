@@ -224,4 +224,14 @@ TEST(DecalManagerTest, SceneLifecycleAndTerrainChunkEvictionIntegration) {
     EXPECT_EQ(scene.GetDecalManager().GetActiveCount(), 0u);
 }
 
+TEST(DecalManagerTest, CachedBoundingRadiusComputedOnSpawn) {
+    Engine::DecalManager manager(8);
+    Engine::GroundDecal decal;
+    decal.SizeXZ = { 3.0f, 4.0f };
+    manager.SpawnDecal(decal);
+
+    ASSERT_EQ(manager.GetActiveCount(), 1u);
+    EXPECT_FLOAT_EQ(manager.GetActiveDecal(0).BoundingRadius, 2.5f);
+}
+
 } // namespace

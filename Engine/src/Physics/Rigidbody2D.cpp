@@ -482,23 +482,4 @@ void Rigidbody2D::OnPoolRelease() {
     m_LastAppliedLinearDamping = -1.0f;
 }
 
-void Rigidbody2D::FixedUpdate(float fixedDeltaTime) {
-    (void)fixedDeltaTime;
-    if (!UseTerrainFriction || Type != BodyType::Dynamic || !RuntimeBody.IsValid() || !IsGrounded()) {
-        return;
-    }
-    auto* go = GetGameObject();
-    if (!go) return;
-    auto* scene = go->GetScene();
-    if (!scene) return;
-    auto* transform = go->GetTransform();
-    if (!transform) return;
-
-    const glm::vec3 worldPos = transform->GetWorldPosition();
-    const SurfaceSample sample = scene->SampleSurfaceAtXZ(worldPos.x, worldPos.z);
-    if (std::abs(m_LastAppliedLinearDamping - sample.LinearDamping) > 1e-4f) {
-        SetLinearDampingRuntime(sample.LinearDamping);
-    }
-}
-
 } // namespace Engine

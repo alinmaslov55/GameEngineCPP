@@ -20,8 +20,11 @@ float Time::s_MockDeltaTime = 0.0f;
 bool Time::s_UseMockDeltaTime = false;
 uint64_t Time::s_LastFrameTime = 0;
 uint64_t Time::s_FrameCount = 0;
+double Time::s_InvPerfFreq = 0.0;
 
 void Time::Init() {
+    const uint64_t freq = SDL_GetPerformanceFrequency();
+    s_InvPerfFreq = (freq > 0) ? (1.0 / static_cast<double>(freq)) : 0.0;
     s_LastFrameTime = SDL_GetPerformanceCounter();
     s_DeltaTime = 0.0f;
     s_UnscaledDeltaTime = 0.0f;
@@ -122,7 +125,11 @@ void Time::Update() {
         rawDelta = s_MockDeltaTime;
     } else {
         uint64_t currentFrameTime = SDL_GetPerformanceCounter();
-        rawDelta = static_cast<float>(currentFrameTime - s_LastFrameTime) / static_cast<float>(SDL_GetPerformanceFrequency());
+        if (s_InvPerfFreq <= 0.0) {
+            const uint64_t freq = SDL_GetPerformanceFrequency();
+            s_InvPerfFreq = (freq > 0) ? (1.0 / static_cast<double>(freq)) : 0.0;
+        }
+        rawDelta = static_cast<float>(static_cast<double>(currentFrameTime - s_LastFrameTime) * s_InvPerfFreq);
         s_LastFrameTime = currentFrameTime;
     }
 

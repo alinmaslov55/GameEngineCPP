@@ -53,6 +53,12 @@ void ContentBrowserPanel::RefreshEntries() {
     m_LastScannedDirectory = m_CurrentDirectory;
     m_NeedsRefresh = false;
 
+    std::error_code relEc;
+    const auto relDir = std::filesystem::relative(m_CurrentDirectory, m_BaseDirectory, relEc);
+    m_CachedBreadcrumb = (!relEc && relDir != ".")
+        ? ("assets/" + relDir.generic_string())
+        : "assets";
+
     if (m_CurrentDirectory.empty()) {
         return;
     }
@@ -106,16 +112,13 @@ void ContentBrowserPanel::OnImGuiRender(const std::shared_ptr<Engine::Scene>& ac
         ImGui::SameLine();
     }
 
-    std::error_code relEc;
-    const auto relDir = std::filesystem::relative(m_CurrentDirectory, m_BaseDirectory, relEc);
-    const std::string breadcrumb = (!relEc && relDir != ".")
-        ? ("assets/" + relDir.generic_string())
-        : "assets";
-    ImGui::TextDisabled("%s", breadcrumb.c_str());
+    ImGui::TextDisabled("%s", m_CachedBreadcrumb.c_str());
 
     ImGui::SameLine(0.0f, 16.0f);
     ImGui::SetNextItemWidth(160.0f);
-    ImGui::InputTextWithHint("##AssetSearch", "Filter assets...", m_SearchFilter, sizeof(m_SearchFilter));
+    if (ImGui::InputTextWithHint("##AssetSearch", "Filter assets...", m_SearchFilter, sizeof(m_SearchFilter))) {
+        m_CachedFilterLower = ToLowerASCII(m_SearchFilter);
+    }
 
     ImGui::SameLine();
     const char* archetypeLabels[] = {
@@ -150,8 +153,6 @@ void ContentBrowserPanel::OnImGuiRender(const std::shared_ptr<Engine::Scene>& ac
     // 2. Render cached directories first, then files matching optional search filter inside a scrollable child
     ImGui::BeginChild("AssetBrowserGrid", ImVec2(0.0f, 0.0f), false);
     if (!m_CachedEntries.empty()) {
-        const std::string filterLower = ToLowerASCII(m_SearchFilter);
-
         const float cellPadding = 14.0f;
         const float cellSize = m_ThumbnailSize + cellPadding;
         const float panelWidth = ImGui::GetContentRegionAvail().x;
@@ -160,7 +161,7 @@ void ContentBrowserPanel::OnImGuiRender(const std::shared_ptr<Engine::Scene>& ac
         ImGui::Columns(columnCount, nullptr, false);
 
         for (const auto& entry : m_CachedEntries) {
-            if (!filterLower.empty() && entry.FilenameLower.find(filterLower) == std::string::npos) {
+            if (!m_CachedFilterLower.empty() && entry.FilenameLower.find(m_CachedFilterLower) == std::string::npos) {
                 continue;
             }
 

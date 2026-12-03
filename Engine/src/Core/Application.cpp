@@ -118,6 +118,13 @@ void Application::Run() {
             break;
         }
 
+        if (m_Window->GetWidth() <= 0 || m_Window->GetHeight() <= 0 ||
+            m_Window->GetFramebufferWidth() <= 0 || m_Window->GetFramebufferHeight() <= 0) {
+            SDL_Delay(16);
+            FrameProfiler::Get().EndFrame();
+            continue;
+        }
+
         // 2. Update Engine / Layers
         Time::Update();
         ResourceManager::ProcessPendingUploads(4);

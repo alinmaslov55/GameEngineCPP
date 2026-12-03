@@ -149,22 +149,22 @@ TEST(SceneFixedUpdateTest, OnlyScriptedAndPhysicsEntitiesIterated) {
     }
     EXPECT_TRUE(scene.GetFixedUpdateEntities().empty());
 
-    // 2 Rigidbody2D entities
+    // 2 Rigidbody2D entities (PERF-22: Rigidbody2D no longer overrides FixedUpdate)
     auto* rbGo1 = scene.CreateGameObject("Actor1");
     rbGo1->AddComponent<Engine::Rigidbody2D>();
-    EXPECT_TRUE(rbGo1->HasFixedUpdate());
+    EXPECT_FALSE(rbGo1->HasFixedUpdate());
 
     auto* rbGo2 = scene.CreateGameObject("Actor2");
     rbGo2->AddComponent<Engine::Rigidbody2D>();
-    EXPECT_TRUE(rbGo2->HasFixedUpdate());
+    EXPECT_FALSE(rbGo2->HasFixedUpdate());
 
     // 1 custom script overriding FixedUpdate
     auto* scriptGo = scene.CreateGameObject("ScriptedEntity");
     auto* script = scriptGo->AddComponent<FixedUpdateCountingScript>();
     EXPECT_TRUE(scriptGo->HasFixedUpdate());
 
-    // FixedUpdate entity list contains exactly the 3 entities
-    EXPECT_EQ(scene.GetFixedUpdateEntities().size(), 3u);
+    // FixedUpdate entity list contains only the 1 scripted entity
+    EXPECT_EQ(scene.GetFixedUpdateEntities().size(), 1u);
 
     // Run a step
     scene.OnRuntimeStart();
@@ -172,15 +172,15 @@ TEST(SceneFixedUpdateTest, OnlyScriptedAndPhysicsEntitiesIterated) {
     EXPECT_EQ(script->FixedUpdateCount, 1u);
     EXPECT_NEAR(script->LastDt, 1.0f / 60.0f, 0.001f);
 
-    // Remove Rigidbody2D from Actor1 -> unregisters from FixedUpdate
+    // Remove Rigidbody2D from Actor1 -> FixedUpdate list unchanged
     EXPECT_TRUE(rbGo1->RemoveComponent<Engine::Rigidbody2D>());
     EXPECT_FALSE(rbGo1->HasFixedUpdate());
-    EXPECT_EQ(scene.GetFixedUpdateEntities().size(), 2u);
+    EXPECT_EQ(scene.GetFixedUpdateEntities().size(), 1u);
 
     // Destroy ScriptedEntity and flush queues
     scene.DestroyGameObject(scriptGo);
     scene.FlushEntityLifecycleQueues();
-    EXPECT_EQ(scene.GetFixedUpdateEntities().size(), 1u);
+    EXPECT_EQ(scene.GetFixedUpdateEntities().size(), 0u);
 
     scene.OnRuntimeStop();
 }

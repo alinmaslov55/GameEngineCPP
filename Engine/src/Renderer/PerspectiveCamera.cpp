@@ -95,26 +95,41 @@ float PerspectiveCamera::GetEffectiveHorizontalFOVDegrees() const noexcept {
 }
 
 void PerspectiveCamera::SetFocalPoint(const glm::vec3& focalPoint) {
+    if (m_FocalPoint == focalPoint) {
+        return;
+    }
     m_FocalPoint = focalPoint;
-    RecalculateView();
+    m_ViewDirty = true;
 }
 
 void PerspectiveCamera::SetDistance(float distance) {
-    m_Distance = std::clamp(distance, 1.5f, 120.0f);
-    RecalculateView();
+    const float clamped = std::clamp(distance, 1.5f, 120.0f);
+    if (m_Distance == clamped) {
+        return;
+    }
+    m_Distance = clamped;
+    m_ViewDirty = true;
 }
 
 void PerspectiveCamera::SetPitchDegrees(float pitchDegrees) {
-    m_PitchDegrees = std::clamp(pitchDegrees, 10.0f, 85.0f);
-    RecalculateView();
+    const float clamped = std::clamp(pitchDegrees, 10.0f, 85.0f);
+    if (m_PitchDegrees == clamped) {
+        return;
+    }
+    m_PitchDegrees = clamped;
+    m_ViewDirty = true;
 }
 
 void PerspectiveCamera::SetYawDegrees(float yawDegrees) {
-    m_YawDegrees = std::fmod(yawDegrees, 360.0f);
-    RecalculateView();
+    const float wrapped = std::fmod(yawDegrees, 360.0f);
+    if (m_YawDegrees == wrapped) {
+        return;
+    }
+    m_YawDegrees = wrapped;
+    m_ViewDirty = true;
 }
 
-void PerspectiveCamera::UpdateDerivedMatrices() {
+void PerspectiveCamera::UpdateDerivedMatrices() const noexcept {
     m_ViewProjectionMatrix = m_ProjectionMatrix * m_ViewMatrix;
     m_InverseViewProjectionMatrix = glm::inverse(m_ViewProjectionMatrix);
     m_Frustum = Frustum::FromViewProjection(m_ViewProjectionMatrix);
@@ -124,10 +139,15 @@ void PerspectiveCamera::RecalculateProjection() {
     const float effectiveVertFovRad = ComputeEffectiveVerticalFOVRadians(
         m_FOVDegrees, m_PortraitHorizontalFOVDegrees, m_AspectRatio, m_FOVAdaptationMode);
     m_ProjectionMatrix = glm::perspective(effectiveVertFovRad, m_AspectRatio, m_NearClip, m_FarClip);
-    UpdateDerivedMatrices();
+    if (m_ViewDirty) {
+        RecalculateView();
+    } else {
+        UpdateDerivedMatrices();
+    }
 }
 
-void PerspectiveCamera::RecalculateView() {
+void PerspectiveCamera::RecalculateView() const noexcept {
+    m_ViewDirty = false;
     const float yawRad = glm::radians(m_YawDegrees);
     const float pitchRad = glm::radians(m_PitchDegrees);
 
@@ -150,6 +170,7 @@ void PerspectiveCamera::RecalculateView() {
 }
 
 bool PerspectiveCamera::RaycastGroundPlane(const glm::vec2& ndc, float planeY, glm::vec3& outHitPoint) const {
+    FlushViewIfDirty();
     if (std::abs(m_ProjectionMatrix[0][0]) < 1e-6f || std::abs(m_ProjectionMatrix[1][1]) < 1e-6f) {
         return false;
     }
@@ -178,6 +199,7 @@ bool PerspectiveCamera::RaycastGroundPlane(const glm::vec2& ndc, float planeY, g
 }
 
 bool PerspectiveCamera::GetGroundPlaneVisibleAABB(float planeY, glm::vec2& outMinXZ, glm::vec2& outMaxXZ) const {
+    FlushViewIfDirty();
     // Unproject all 8 NDC corners of the view frustum polyhedron
     static const std::array<glm::vec3, 8> kNdcCorners = {{
         { -1.0f, -1.0f, -1.0f }, // 0: Near Bottom-Left

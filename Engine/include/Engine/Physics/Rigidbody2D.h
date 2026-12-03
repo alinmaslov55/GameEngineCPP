@@ -108,7 +108,6 @@ public:
     void OnDestroy() override;
     void OnPoolAcquire() override;
     void OnPoolRelease() override;
-    void FixedUpdate(float fixedDeltaTime) override;
 
     // Backward-compatible aliases for PHY-01
     void SetLinearVelocityXZ(const glm::vec2& velocityXZ) noexcept { SetVelocityXZ(velocityXZ); }

@@ -50,6 +50,7 @@ private:
     static bool s_UseMockDeltaTime;
     static uint64_t s_LastFrameTime;
     static uint64_t s_FrameCount;
+    static double s_InvPerfFreq;
 };
 } // namespace Engine
 

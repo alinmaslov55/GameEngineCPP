@@ -48,5 +48,21 @@ TEST(TileSetTest, AddAndRetrieveTiles) {
     EXPECT_EQ(tileSet.GetTileTexture(1), nullptr);
 }
 
+TEST(TileSetTest, DirectLookupAndOverflowFallback) {
+    Engine::TileSet tileSet;
+    auto dummyOwnerA = std::make_shared<int>(1);
+    auto dummyOwnerB = std::make_shared<int>(2);
+    auto texDirect = std::shared_ptr<Engine::SubTexture2D>(dummyOwnerA, reinterpret_cast<Engine::SubTexture2D*>(dummyOwnerA.get()));
+    auto texOverflow = std::shared_ptr<Engine::SubTexture2D>(dummyOwnerB, reinterpret_cast<Engine::SubTexture2D*>(dummyOwnerB.get()));
+
+    tileSet.AddTile(42, texDirect);
+    tileSet.AddTile(5000, texOverflow);
+
+    EXPECT_EQ(tileSet.GetTileTexture(42), texDirect);
+    EXPECT_EQ(tileSet.GetTileTexture(5000), texOverflow);
+    EXPECT_EQ(tileSet.GetTileTexture(41), nullptr);
+    EXPECT_EQ(tileSet.GetTileTexture(5001), nullptr);
+}
+
 } // namespace
 

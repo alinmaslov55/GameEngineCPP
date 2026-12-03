@@ -580,39 +580,67 @@ void PhysicsWorld2D::CreateRuntimeTilemapBody(GameObject* go) {
     b2ShapeDef shapeDef = b2DefaultShapeDef();
     shapeDef.material.friction = 0.5f;
     shapeDef.material.restitution = 0.0f;
-    shapeDef.enableContactEvents = true;
-    shapeDef.enableSensorEvents = true;
+    shapeDef.enableContactEvents = false;
+    shapeDef.enableSensorEvents = false;
     shapeDef.userData = tilemap;
     shapeDef.filter.categoryBits = PhysicsLayer::Environment;
     shapeDef.filter.maskBits = PhysicsLayer::All;
 
     uint32_t shapeCount = 0;
+    std::vector<uint8_t> visited(static_cast<size_t>(width) * height, 0u);
     for (uint32_t gz = 0; gz < height; ++gz) {
         for (uint32_t gx = 0; gx < width; ++gx) {
-            if (tilemap->GetTile(gx, gz).walkable) {
+            const size_t startIdx = static_cast<size_t>(gz) * width + gx;
+            if (visited[startIdx] || tilemap->GetTile(gx, gz).walkable) {
                 continue;
             }
 
-            uint32_t startGx = gx;
-            while (gx + 1 < width && !tilemap->GetTile(gx + 1, gz).walkable) {
-                ++gx;
-            }
             uint32_t endGx = gx;
+            while (endGx + 1 < width &&
+                   !visited[static_cast<size_t>(gz) * width + (endGx + 1)] &&
+                   !tilemap->GetTile(endGx + 1, gz).walkable) {
+                ++endGx;
+            }
 
-            const float spanTiles = static_cast<float>(endGx - startGx + 1);
-            const float halfW = spanTiles * safeScaleX * 0.5f;
-            const float halfD = 1.0f * safeScaleZ * 0.5f;
+            uint32_t endGz = gz;
+            while (endGz + 1 < height) {
+                bool rowSolid = true;
+                const size_t nextRow = static_cast<size_t>(endGz + 1) * width;
+                for (uint32_t x = gx; x <= endGx; ++x) {
+                    if (visited[nextRow + x] || tilemap->GetTile(x, endGz + 1).walkable) {
+                        rowSolid = false;
+                        break;
+                    }
+                }
+                if (!rowSolid) {
+                    break;
+                }
+                ++endGz;
+            }
 
-            const float centerX = origin.x + 0.5f * static_cast<float>(startGx + endGx) * safeScaleX;
-            const float centerZ = origin.z + static_cast<float>(gz) * safeScaleZ;
+            for (uint32_t z = gz; z <= endGz; ++z) {
+                const size_t rowBase = static_cast<size_t>(z) * width;
+                for (uint32_t x = gx; x <= endGx; ++x) {
+                    visited[rowBase + x] = 1u;
+                }
+            }
+
+            const float spanTilesX = static_cast<float>(endGx - gx + 1);
+            const float spanTilesZ = static_cast<float>(endGz - gz + 1);
+            const float halfW = spanTilesX * safeScaleX * 0.5f;
+            const float halfD = spanTilesZ * safeScaleZ * 0.5f;
+
+            const float centerX = origin.x + 0.5f * static_cast<float>(gx + endGx) * safeScaleX;
+            const float centerZ = origin.z + 0.5f * static_cast<float>(gz + endGz) * safeScaleZ;
 
             b2Polygon tileBox = b2MakeOffsetBox(halfW, halfD, b2Vec2{ centerX, centerZ }, b2MakeRot(0.0f));
             b2CreatePolygonShape(bodyId, &shapeDef, &tileBox);
             ++shapeCount;
+            gx = endGx;
         }
     }
 
-    ENGINE_CORE_DEBUG("PhysicsWorld2D: Created tilemap Box2D body for '{}' ({}x{} grid, {} merged collider spans)",
+    ENGINE_CORE_DEBUG("PhysicsWorld2D: Created tilemap Box2D body for '{}' ({}x{} grid, {} greedy 2D collider rects)",
                       go->GetName(), width, height, shapeCount);
 }
 
@@ -912,6 +940,14 @@ void PhysicsWorld2D::SyncMovedBodyTransform(const b2BodyMoveEvent& ev) {
             transform->rotation.y = worldYawDeg;
         }
         transform->SetDirty();
+    }
+
+    // Update terrain friction damping strictly for moved grounded dynamic bodies
+    if (m_Scene && rb2d->UseTerrainFriction && rb2d->Type == Rigidbody2D::BodyType::Dynamic && rb2d->IsGrounded()) {
+        const SurfaceSample sample = m_Scene->SampleSurfaceAtXZ(pos.x, pos.y);
+        if (std::abs(rb2d->GetLastAppliedLinearDamping() - sample.LinearDamping) > 1e-4f) {
+            rb2d->SetLinearDampingRuntime(sample.LinearDamping);
+        }
     }
 }
 
@@ -1296,11 +1332,9 @@ void PhysicsWorld2D::ProcessPhysicsEvents() {
         if (!b2Shape_IsValid(begin.shapeIdA) || !b2Shape_IsValid(begin.shapeIdB)) continue;
 
         const ShapePairKey pair = makePair(begin.shapeIdA, begin.shapeIdB);
-        auto it = std::lower_bound(m_ContactedPairsScratch.begin(), m_ContactedPairsScratch.end(), pair);
-        if (it != m_ContactedPairsScratch.end() && *it == pair) {
+        if (std::binary_search(m_ContactedPairsScratch.begin(), m_ContactedPairsScratch.end(), pair)) {
             continue;
         }
-        m_ContactedPairsScratch.insert(it, pair);
 
         b2BodyId bodyA = b2Shape_GetBody(begin.shapeIdA);
         b2BodyId bodyB = b2Shape_GetBody(begin.shapeIdB);

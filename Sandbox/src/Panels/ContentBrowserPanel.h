@@ -48,12 +48,14 @@ private:
     std::filesystem::path m_BaseDirectory;
     std::filesystem::path m_CurrentDirectory;
     std::filesystem::path m_LastScannedDirectory;
+    std::string m_CachedBreadcrumb = "assets";
     std::vector<CachedAssetEntry> m_CachedEntries;
     bool m_NeedsRefresh = true;
 
     DioramaDropArchetype m_DropArchetype = DioramaDropArchetype::AutoDetect;
     float m_ThumbnailSize = 74.0f;
     char m_SearchFilter[128] = "";
+    std::string m_CachedFilterLower;
     std::string m_LastStatusMessage;
 };
 

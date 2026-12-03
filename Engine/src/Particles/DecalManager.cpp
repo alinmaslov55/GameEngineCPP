@@ -28,6 +28,8 @@ void DecalManager::SpawnDecal(const GroundDecal& decal) {
     if (!std::isfinite(entry.RotationYRadians)) entry.RotationYRadians = 0.0f;
     if (!std::isfinite(entry.MaxLifetime)) entry.MaxLifetime = 0.0f;
     if (!std::isfinite(entry.FadeOutDuration)) entry.FadeOutDuration = 0.0f;
+    entry.BoundingRadius = 0.5f * std::sqrt(entry.SizeXZ.x * entry.SizeXZ.x +
+                                            entry.SizeXZ.y * entry.SizeXZ.y);
     entry.Position.y += kBaseLiftY + static_cast<float>(m_SpawnSequence & 0xFFu) * kMicroOffsetStepY;
     ++m_SpawnSequence;
 
@@ -128,8 +130,7 @@ void DecalManager::Render(const Frustum& camFrustum) {
             continue;
         }
 
-        const float radius = 0.5f * std::sqrt(decal.SizeXZ.x * decal.SizeXZ.x +
-                                              decal.SizeXZ.y * decal.SizeXZ.y);
+        const float radius = decal.BoundingRadius;
         if (!camFrustum.IntersectsSphere(decal.Position, radius)) {
             ++m_LastCulledCount;
             continue;

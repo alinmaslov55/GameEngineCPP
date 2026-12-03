@@ -173,4 +173,37 @@ TEST(StateMachineTest, TransitionToSurvivesRehashInOnExit) {
     EXPECT_EQ(fsm.GetCurrentState(), 1);
 }
 
+TEST(StateMachineTest, SharedStateTableAndInlineTransitionQueue) {
+    using FSM = Engine::StateMachine<MonsterAIContext>;
+    auto sharedTable = std::make_shared<FSM::StateMap>();
+    (*sharedTable)[0] = {
+        .OnEnter = [](MonsterAIContext& c) { c.Health += 10; },
+        .OnUpdate = nullptr,
+        .OnExit = [](MonsterAIContext& c) { c.Health += 1; }
+    };
+    (*sharedTable)[1] = {
+        .OnEnter = [](MonsterAIContext& c) { c.Health += 100; },
+        .OnUpdate = [](MonsterAIContext& c, float) { c.Health += 5; },
+        .OnExit = nullptr
+    };
+
+    FSM fsmA;
+    FSM fsmB;
+    fsmA.SetSharedStateTable(sharedTable);
+    fsmB.SetSharedStateTable(sharedTable);
+
+    MonsterAIContext ctxA;
+    MonsterAIContext ctxB;
+    fsmA.SetInitialState(0, ctxA);
+    fsmB.SetInitialState(0, ctxB);
+    EXPECT_EQ(ctxA.Health, 110);
+    EXPECT_EQ(ctxB.Health, 110);
+
+    fsmA.TransitionTo(1, ctxA);
+    fsmA.Update(ctxA, 0.016f);
+    EXPECT_EQ(fsmA.GetCurrentState(), 1);
+    EXPECT_EQ(ctxA.Health, 100 + 10 + 1 + 100 + 5);
+    EXPECT_EQ(fsmB.GetCurrentState(), 0);
+}
+
 } // namespace

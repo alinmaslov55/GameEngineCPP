@@ -5,8 +5,10 @@
 #include "Engine/Renderer/Texture.h"
 #include <concepts>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -15,11 +17,17 @@ namespace Engine {
 
 class AudioClip;
 
+struct TransparentAssetHash {
+    using is_transparent = void;
+    size_t operator()(std::string_view sv) const noexcept { return std::hash<std::string_view>{}(sv); }
+    size_t operator()(const std::string& s) const noexcept { return std::hash<std::string_view>{}(s); }
+};
+
 // Internal templated cache to hold specific asset types
 template<typename T>
 struct AssetCache {
-    inline static std::mutex mutex;
-    inline static std::unordered_map<std::string, std::shared_ptr<T>> data;
+    inline static std::shared_mutex mutex;
+    inline static std::unordered_map<std::string, std::shared_ptr<T>, TransparentAssetHash, std::equal_to<>> data;
 };
 
 class ResourceManager {
@@ -37,26 +45,26 @@ public:
     static std::filesystem::path DiscoverAssetRoot(const std::string& projectSubdir = "Sandbox");
 
     // Resolves a relative or absolute asset path against the configured AssetRoot
-    [[nodiscard]] static std::string ResolvePath(const std::string& filepath);
+    [[nodiscard]] static std::string ResolvePath(std::string_view filepath);
 
     // Converts an absolute or resolved path into a portable forward-slash path relative to AssetRoot
-    [[nodiscard]] static std::string ToRelativePath(const std::string& filepath);
+    [[nodiscard]] static std::string ToRelativePath(std::string_view filepath);
 
     // Resolves both target path and cache key with in-memory caching to avoid filesystem syscalls
-    [[nodiscard]] static ResolvedPathInfo ResolvePathInfo(const std::string& filepath);
+    [[nodiscard]] static ResolvedPathInfo ResolvePathInfo(std::string_view filepath);
 
     // Clears the internal path resolution cache
     static void ClearPathCache();
 
     // Loads a texture asynchronously. Returns a 1x1 placeholder texture immediately,
     // decoding image bytes on a background worker thread and uploading to OpenGL on the main thread.
-    [[nodiscard]] static std::shared_ptr<Texture> LoadTextureAsync(const std::string& filepath);
+    [[nodiscard]] static std::shared_ptr<Texture> LoadTextureAsync(std::string_view filepath);
 
     // Loads a texture synchronously (blocking calling thread until decode & upload complete).
-    [[nodiscard]] static std::shared_ptr<Texture> LoadTexture(const std::string& filepath);
+    [[nodiscard]] static std::shared_ptr<Texture> LoadTexture(std::string_view filepath);
 
     // Loads and caches an AudioClip (.wav or .ogg Vorbis) via the shared AudioClip asset cache.
-    [[nodiscard]] static std::shared_ptr<AudioClip> LoadAudioClip(const std::string& filepath);
+    [[nodiscard]] static std::shared_ptr<AudioClip> LoadAudioClip(std::string_view filepath);
 
     // Configures whether generic Load<Texture>() defaults to asynchronous background loading.
     static void SetAsyncTextureLoading(bool enabled) noexcept;
@@ -79,7 +87,7 @@ public:
     // Loads an asset from disk, or returns the cached version if it already exists
     template<typename T>
         requires std::constructible_from<T, std::string>
-    [[nodiscard]] static std::shared_ptr<T> Load(const std::string& filepath) {
+    [[nodiscard]] static std::shared_ptr<T> Load(std::string_view filepath) {
         if (filepath.empty()) {
             return nullptr;
         }
@@ -87,9 +95,9 @@ public:
         ResolvedPathInfo info = ResolvePathInfo(filepath);
 
         {
-            std::lock_guard lock(AssetCache<T>::mutex);
+            std::shared_lock lock(AssetCache<T>::mutex);
             auto& cache = AssetCache<T>::data;
-            auto it = cache.find(info.CacheKey);
+            auto it = cache.find(std::string_view(info.CacheKey));
             if (it != cache.end() && it->second) {
                 ENGINE_CORE_TRACE("ResourceManager: Returning cached asset: '{}' (resolved: '{}')", info.CacheKey, info.ResolvedPath);
                 return it->second;
@@ -100,7 +108,7 @@ public:
         std::shared_ptr<T> asset = std::make_shared<T>(info.ResolvedPath);
 
         {
-            std::lock_guard lock(AssetCache<T>::mutex);
+            std::unique_lock lock(AssetCache<T>::mutex);
             auto& cache = AssetCache<T>::data;
             auto [it, inserted] = cache.try_emplace(info.CacheKey, asset);
             if (!inserted) {
@@ -118,15 +126,15 @@ public:
 
     // Retrieves an asset without attempting to load it (returns nullptr if missing)
     template<typename T>
-    [[nodiscard]] static std::shared_ptr<T> Get(const std::string& filepath) {
+    [[nodiscard]] static std::shared_ptr<T> Get(std::string_view filepath) {
         if (filepath.empty()) {
             return nullptr;
         }
 
         ResolvedPathInfo info = ResolvePathInfo(filepath);
-        std::lock_guard lock(AssetCache<T>::mutex);
+        std::shared_lock lock(AssetCache<T>::mutex);
         auto& cache = AssetCache<T>::data;
-        auto it = cache.find(info.CacheKey);
+        auto it = cache.find(std::string_view(info.CacheKey));
         if (it != cache.end()) {
             ENGINE_CORE_TRACE("ResourceManager::Get: Found asset '{}'", info.CacheKey);
             return it->second;
@@ -137,14 +145,14 @@ public:
 
     // Reloads an already-cached asset in-place if supported, or loads it fresh into the cache
     template<typename T>
-    static std::shared_ptr<T> Reload(const std::string& filepath) {
+    static std::shared_ptr<T> Reload(std::string_view filepath) {
         if (filepath.empty()) {
             return nullptr;
         }
         ResolvedPathInfo info = ResolvePathInfo(filepath);
         std::shared_ptr<T> existing;
         {
-            std::lock_guard lock(AssetCache<T>::mutex);
+            std::unique_lock lock(AssetCache<T>::mutex);
             auto& cache = AssetCache<T>::data;
             auto it = cache.find(info.CacheKey);
             if (it != cache.end() && it->second) {
@@ -169,7 +177,7 @@ public:
     // Clears all loaded assets of a specific type to free memory
     template<typename T>
     static void ClearType() {
-        std::lock_guard lock(AssetCache<T>::mutex);
+        std::unique_lock lock(AssetCache<T>::mutex);
         auto& cache = AssetCache<T>::data;
         ENGINE_CORE_INFO("ResourceManager: Cleared cache (freed {} entries)", cache.size());
         cache.clear();
@@ -177,7 +185,7 @@ public:
 };
 
 template<>
-[[nodiscard]] inline std::shared_ptr<Texture> ResourceManager::Load<Texture>(const std::string& filepath) {
+[[nodiscard]] inline std::shared_ptr<Texture> ResourceManager::Load<Texture>(std::string_view filepath) {
     if (IsAsyncTextureLoadingEnabled()) {
         return LoadTextureAsync(filepath);
     }
@@ -187,7 +195,7 @@ template<>
 template<>
 inline void ResourceManager::ClearType<Texture>() {
     WaitForPendingUploads();
-    std::lock_guard lock(AssetCache<Texture>::mutex);
+    std::unique_lock lock(AssetCache<Texture>::mutex);
     auto& cache = AssetCache<Texture>::data;
     ENGINE_CORE_INFO("ResourceManager: Cleared Texture cache (freed {} entries)", cache.size());
     cache.clear();

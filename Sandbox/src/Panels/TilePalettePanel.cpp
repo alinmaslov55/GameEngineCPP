@@ -23,12 +23,30 @@ Engine::GameObject* TilePalettePanel::ResolveTargetTerrainEntity(const std::shar
     if (!activeScene) {
         return nullptr;
     }
+
+    static std::weak_ptr<Engine::Scene> s_CachedScene;
+    static uint64_t s_CachedTerrainUUID = 0;
+
+    if (s_CachedScene.lock().get() == activeScene.get() && s_CachedTerrainUUID != 0) {
+        if (Engine::GameObject* cached = activeScene->FindGameObjectByUUID(s_CachedTerrainUUID)) {
+            if (cached->GetComponent<Engine::TerrainChunkManager>() ||
+                cached->GetComponent<Engine::TerrainComponent>()) {
+                return cached;
+            }
+        }
+        s_CachedTerrainUUID = 0;
+    }
+
     for (const auto& go : activeScene->GetGameObjects()) {
         if (go->GetComponent<Engine::TerrainChunkManager>() ||
             go->GetComponent<Engine::TerrainComponent>()) {
+            s_CachedScene = activeScene;
+            s_CachedTerrainUUID = go->GetUUID();
             return go.get();
         }
     }
+    s_CachedScene = activeScene;
+    s_CachedTerrainUUID = 0;
     return nullptr;
 }
 
