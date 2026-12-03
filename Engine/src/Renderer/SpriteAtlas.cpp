@@ -264,4 +264,28 @@ std::vector<const AtlasFrame*> SpriteAtlas::GetFramesByPrefix(std::string_view p
     return result;
 }
 
+size_t SpriteAtlas::TransparentStringHash::operator()(std::string_view sv) const noexcept {
+    return std::hash<std::string_view>{}(sv);
+}
+
+const std::shared_ptr<Texture>& SpriteAtlas::GetTexture() const noexcept {
+    return m_AtlasTexture;
+}
+
+const std::string& SpriteAtlas::GetFilepath() const noexcept {
+    return m_Filepath;
+}
+
+size_t SpriteAtlas::GetFrameCount() const noexcept {
+    return m_Frames.size();
+}
+
+const std::vector<std::string>& SpriteAtlas::GetFrameNames() const noexcept {
+    return m_FrameNames;
+}
+
+const SpriteAtlas::FrameMap& SpriteAtlas::GetAllFrames() const noexcept {
+    return m_Frames;
+}
+
 } // namespace Engine

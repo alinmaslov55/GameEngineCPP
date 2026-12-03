@@ -9,26 +9,21 @@ public:
     static void Init();
     static void Update();
 
-    [[nodiscard]] static float GetDeltaTime() noexcept { return s_DeltaTime; }
-    [[nodiscard]] static float GetUnscaledDeltaTime() noexcept { return s_UnscaledDeltaTime; }
-    [[nodiscard]] static float GetTotalTime() noexcept { return s_TotalTime; }
-    [[nodiscard]] static float GetUnscaledTotalTime() noexcept { return s_UnscaledTotalTime; }
-    [[nodiscard]] static uint64_t GetFrameCount() noexcept { return s_FrameCount; }
+    [[nodiscard]] static float GetDeltaTime() noexcept;
+    [[nodiscard]] static float GetUnscaledDeltaTime() noexcept;
+    [[nodiscard]] static float GetTotalTime() noexcept;
+    [[nodiscard]] static float GetUnscaledTotalTime() noexcept;
+    [[nodiscard]] static uint64_t GetFrameCount() noexcept;
 
     static void SetTimeScale(float scale) noexcept;
-    [[nodiscard]] static float GetTimeScale() noexcept {
-        if (s_TimeScale == 0.0f) {
-            return 0.0f;
-        }
-        return (s_HitStopTimer > 0.0f) ? s_HitStopTimeScale : s_TimeScale;
-    }
-    [[nodiscard]] static float GetBaseTimeScale() noexcept { return s_TimeScale; }
+    [[nodiscard]] static float GetTimeScale() noexcept;
+    [[nodiscard]] static float GetBaseTimeScale() noexcept;
 
     static void SetFixedDeltaTime(float fixedDt) noexcept;
-    [[nodiscard]] static float GetFixedDeltaTime() noexcept { return s_FixedDeltaTime; }
+    [[nodiscard]] static float GetFixedDeltaTime() noexcept;
 
     static void TriggerHitStop(float unscaledDurationSeconds, float hitScale = 0.02f) noexcept;
-    [[nodiscard]] static bool IsInHitStop() noexcept { return s_HitStopTimer > 0.0f; }
+    [[nodiscard]] static bool IsInHitStop() noexcept;
 
     // Testing helper for deterministic time simulation in test suites
     static void SetMockDeltaTime(float dt) noexcept;

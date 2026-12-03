@@ -10,15 +10,15 @@ namespace Engine {
         void SetProjection(float left, float right, float bottom, float top);
 
         // TODO: Avoid redundant view matrix recalculation if position or rotation hasn't changed (check for changes before calling RecalculateViewMatrix)
-        const glm::vec3& GetPosition() const { return m_Position; }
-        void SetPosition(const glm::vec3& position) { m_Position = position; RecalculateViewMatrix(); }
+        const glm::vec3& GetPosition() const;
+        void SetPosition(const glm::vec3& position);
 
-        float GetRotation() const { return m_Rotation; }
-        void SetRotation(float rotation) { m_Rotation = rotation; RecalculateViewMatrix(); }
+        float GetRotation() const;
+        void SetRotation(float rotation);
 
-        const glm::mat4& GetProjectionMatrix() const { return m_ProjectionMatrix; }
-        const glm::mat4& GetViewMatrix() const { return m_ViewMatrix; }
-        const glm::mat4& GetViewProjectionMatrix() const { return m_ViewProjectionMatrix; }
+        const glm::mat4& GetProjectionMatrix() const;
+        const glm::mat4& GetViewMatrix() const;
+        const glm::mat4& GetViewProjectionMatrix() const;
 
     private:
         void RecalculateViewMatrix();

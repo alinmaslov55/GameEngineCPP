@@ -1,7 +1,6 @@
 #ifndef SCENE_TERRAINFIREGRID_H
 #define SCENE_TERRAINFIREGRID_H
 
-#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <glm/vec2.hpp>
@@ -18,14 +17,7 @@ struct FireCellCoord {
 };
 
 struct FireCellCoordHash {
-    [[nodiscard]] size_t operator()(const FireCellCoord& c) const noexcept {
-        uint64_t packed = (static_cast<uint64_t>(static_cast<uint32_t>(c.x)) << 32) |
-                           static_cast<uint64_t>(static_cast<uint32_t>(c.z));
-        packed ^= packed >> 33;
-        packed *= 0xff51afd7ed558ccdULL;
-        packed ^= packed >> 33;
-        return static_cast<size_t>(packed);
-    }
+    [[nodiscard]] size_t operator()(const FireCellCoord& c) const noexcept;
 };
 
 struct ActiveFireCell {
@@ -76,39 +68,14 @@ public:
     void Update(float dt);
 
     [[nodiscard]] bool IsBurningAtXZ(float worldX, float worldZ) const noexcept;
-    [[nodiscard]] size_t GetActiveFireCount() const noexcept { return m_ActiveCells.size(); }
-    [[nodiscard]] size_t GetActiveVisualClusterCount() const noexcept { return m_SuperCellVisuals.size(); }
-    [[nodiscard]] const std::unordered_map<FireCellCoord, ActiveFireCell, FireCellCoordHash>& GetActiveCells() const noexcept {
-        return m_ActiveCells;
-    }
+    [[nodiscard]] size_t GetActiveFireCount() const noexcept;
+    [[nodiscard]] size_t GetActiveVisualClusterCount() const noexcept;
+    [[nodiscard]] const std::unordered_map<FireCellCoord, ActiveFireCell, FireCellCoordHash>& GetActiveCells() const noexcept;
 
-    [[nodiscard]] static FireCellCoord WorldToCoord(float x, float z) noexcept {
-        return {
-            static_cast<int32_t>(std::floor(x / CellSize)),
-            static_cast<int32_t>(std::floor(z / CellSize))
-        };
-    }
-
-    [[nodiscard]] static glm::vec2 CoordToWorldCenter(FireCellCoord coord) noexcept {
-        return {
-            (static_cast<float>(coord.x) + 0.5f) * CellSize,
-            (static_cast<float>(coord.z) + 0.5f) * CellSize
-        };
-    }
-
-    [[nodiscard]] static FireCellCoord SimToSuperCoord(FireCellCoord coord) noexcept {
-        auto floorDiv = [](int32_t v) noexcept -> int32_t {
-            return (v >= 0) ? (v / VisualClusterCells) : ((v - (VisualClusterCells - 1)) / VisualClusterCells);
-        };
-        return { floorDiv(coord.x), floorDiv(coord.z) };
-    }
-
-    [[nodiscard]] static glm::vec2 SuperCoordToWorldCenter(FireCellCoord superCoord) noexcept {
-        return {
-            (static_cast<float>(superCoord.x) + 0.5f) * VisualSuperCellSize,
-            (static_cast<float>(superCoord.z) + 0.5f) * VisualSuperCellSize
-        };
-    }
+    [[nodiscard]] static FireCellCoord WorldToCoord(float x, float z) noexcept;
+    [[nodiscard]] static glm::vec2 CoordToWorldCenter(FireCellCoord coord) noexcept;
+    [[nodiscard]] static FireCellCoord SimToSuperCoord(FireCellCoord coord) noexcept;
+    [[nodiscard]] static glm::vec2 SuperCoordToWorldCenter(FireCellCoord superCoord) noexcept;
 
 private:
     struct SuperCellVisual {

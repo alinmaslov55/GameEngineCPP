@@ -34,11 +34,7 @@ public:
 
     [[nodiscard]] std::vector<UIQuad> GenerateQuads(const glm::vec2& resolvedPos,
                                                     const glm::vec2& resolvedSize,
-                                                    float borderScale = 1.0f) const {
-        std::vector<UIQuad> quads;
-        GenerateQuads(resolvedPos, resolvedSize, borderScale, quads);
-        return quads;
-    }
+                                                    float borderScale = 1.0f) const;
 };
 
 } // namespace Engine

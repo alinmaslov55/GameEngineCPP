@@ -36,19 +36,17 @@ public:
     [[nodiscard]] static AudioFormat DetectFormat(std::span<const uint8_t> headerBytes,
                                                   std::string_view filepath = {}) noexcept;
 
-    [[nodiscard]] bool IsValid() const noexcept {
-        return !m_Buffer.empty() && m_Spec.freq > 0 && m_Spec.channels > 0;
-    }
+    [[nodiscard]] bool IsValid() const noexcept;
 
-    [[nodiscard]] AudioFormat GetSourceFormat() const noexcept { return m_SourceFormat; }
-    [[nodiscard]] const SDL_AudioSpec& GetSpec() const noexcept { return m_Spec; }
-    [[nodiscard]] const Uint8* GetBuffer() const noexcept { return m_Buffer.empty() ? nullptr : m_Buffer.data(); }
-    [[nodiscard]] Uint32 GetLength() const noexcept { return static_cast<Uint32>(m_Buffer.size()); }
-    [[nodiscard]] int GetSampleRate() const noexcept { return m_Spec.freq; }
-    [[nodiscard]] int GetChannels() const noexcept { return m_Spec.channels; }
-    [[nodiscard]] uint64_t GetFrameCount() const noexcept { return m_FrameCount; }
+    [[nodiscard]] AudioFormat GetSourceFormat() const noexcept;
+    [[nodiscard]] const SDL_AudioSpec& GetSpec() const noexcept;
+    [[nodiscard]] const Uint8* GetBuffer() const noexcept;
+    [[nodiscard]] Uint32 GetLength() const noexcept;
+    [[nodiscard]] int GetSampleRate() const noexcept;
+    [[nodiscard]] int GetChannels() const noexcept;
+    [[nodiscard]] uint64_t GetFrameCount() const noexcept;
     [[nodiscard]] float GetDurationSeconds() const noexcept;
-    [[nodiscard]] const std::string& GetFilepath() const noexcept { return m_Filepath; }
+    [[nodiscard]] const std::string& GetFilepath() const noexcept;
 
 private:
     AudioClip() = default;

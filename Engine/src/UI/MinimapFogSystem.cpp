@@ -311,8 +311,28 @@ glm::vec2 MinimapFogSystem::ProjectAndClampPOIPin(const glm::vec2& poiWorldXZ,
     return (delta / dist) * 1.0f; // Clamped onto the circular border rim
 }
 
+const std::vector<uint8_t>& MinimapFogSystem::GetPixelBuffer() const noexcept {
+    return m_DisplayBuffer;
+}
+
+const std::shared_ptr<Texture>& MinimapFogSystem::GetFogTexture() const noexcept {
+    return m_FogTexture;
+}
+
+bool MinimapFogSystem::IsTextureDirty() const noexcept {
+    return m_TextureDirty;
+}
+
+const std::vector<MinimapPOIPin>& MinimapFogSystem::GetActivePins() const noexcept {
+    return m_ActivePins;
+}
+
 void MinimapFogSystem::AddPin(const MinimapPOIPin& pin) {
     m_ActivePins.push_back(pin);
+}
+
+void MinimapFogSystem::ClearPins() {
+    m_ActivePins.clear();
 }
 
 void MinimapFogSystem::RebuildDisplayBuffer() {

@@ -1,12 +1,10 @@
 #ifndef SANDBOX_ENEMY_AI_CONTROLLER_H
 #define SANDBOX_ENEMY_AI_CONTROLLER_H
 
-#include "Scripts/EnemyArchetypes.h"
-
 #include <Engine/AI/StateMachine.h>
 #include <Engine/Data/GameplayDefinitions.h>
 #include <Engine/Scene/Component.h>
-#include <glm/glm.hpp>
+#include <glm/vec2.hpp>
 
 #include <string>
 #include <vector>
@@ -17,6 +15,9 @@ class Scene;
 } // namespace Engine
 
 namespace Sandbox {
+
+struct EnemyAttackContext;
+class IEnemyArchetype;
 
 enum class EnemyAIState : int {
     Chase = 0,
@@ -43,13 +44,11 @@ public:
     void OnDestroy() override;
     bool ConfigureArchetype(const std::string& enemyId);
 
-    [[nodiscard]] const Engine::EnemyDefinition& GetStats() const noexcept { return m_Stats; }
-    [[nodiscard]] const std::string& GetConfiguredId() const noexcept { return m_ConfiguredId; }
-    [[nodiscard]] EnemyAIState GetCurrentState() const noexcept {
-        return static_cast<EnemyAIState>(m_StateMachine.GetCurrentState());
-    }
-    [[nodiscard]] bool HasLandingIndicator() const noexcept { return m_LandingIndicator != nullptr; }
-    [[nodiscard]] const glm::vec2& GetLastLandingSpotXZ() const noexcept { return m_LandingSpotXZ; }
+    [[nodiscard]] const Engine::EnemyDefinition& GetStats() const noexcept;
+    [[nodiscard]] const std::string& GetConfiguredId() const noexcept;
+    [[nodiscard]] EnemyAIState GetCurrentState() const noexcept;
+    [[nodiscard]] bool HasLandingIndicator() const noexcept;
+    [[nodiscard]] const glm::vec2& GetLastLandingSpotXZ() const noexcept;
 
     void Update(float deltaTime) override;
 

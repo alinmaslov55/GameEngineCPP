@@ -17,6 +17,7 @@
 #include "Engine/Terrain/TerrainComponent.h"
 #include "Engine/Terrain/TerrainChunkManager.h"
 #include "Engine/Terrain/Tilemap.h"
+#include "Engine/Terrain/TileSet.h"
 #include "Engine/Particles/ParticleSystem.h"
 #include "Engine/Particles/DecalManager.h"
 #include "Engine/UI/UIPanel.h"
@@ -26,6 +27,7 @@
 #include "Engine/Core/ResourceManager.h"
 #include "Engine/Core/Time.h"
 #include "Engine/Core/FrameProfiler.h"
+#include "Engine/Core/ScopedProfileTimer.h"
 #include "Engine/Utils/Logger.h"
 
 #include <glad/glad.h>
@@ -80,6 +82,19 @@ static void PruneDebugHitboxes(float dt) {
             }
         }
     }
+}
+
+uint32_t ResolveStandeeTexID(const StandeeRenderCommand& cmd) noexcept {
+    const auto* sprite = cmd.sprite;
+    if (!sprite) return 0;
+    if (const auto& subTexture = sprite->GetSubTexture()) {
+        if (const auto& tex = subTexture->GetTexture()) {
+            return tex->GetRendererID();
+        }
+    } else if (const auto& tex = sprite->GetTexture()) {
+        return tex->GetRendererID();
+    }
+    return 0;
 }
 
 } // namespace
@@ -565,21 +580,6 @@ SceneRenderContext SceneRenderer::GatherRenderContext(Scene& scene, const Perspe
     ctx.useHDRPostProcess = (ctx.postProcess != nullptr && ctx.postProcess->Enabled && PostProcessor::IsValid());
     return ctx;
 }
-
-namespace {
-uint32_t ResolveStandeeTexID(const StandeeRenderCommand& cmd) noexcept {
-    const auto* sprite = cmd.sprite;
-    if (!sprite) return 0;
-    if (const auto& subTexture = sprite->GetSubTexture()) {
-        if (const auto& tex = subTexture->GetTexture()) {
-            return tex->GetRendererID();
-        }
-    } else if (const auto& tex = sprite->GetTexture()) {
-        return tex->GetRendererID();
-    }
-    return 0;
-}
-} // namespace
 
 void SceneRenderer::RenderPassShadowMap(SceneRenderContext& ctx) {
     if (!ctx.dirLight || !ctx.dirLight->CastShadows || ctx.dirLight->SunIntensity <= 0.001f || !ShadowMap::IsValid()) {
@@ -1349,6 +1349,34 @@ void SceneRenderer::Render(Scene& scene, const PerspectiveCamera* overrideCamera
     }
 
     RenderPassScreenUI();
+}
+
+PerspectiveCamera& SceneRenderer::GetCamera() noexcept {
+    return m_Camera;
+}
+
+const PerspectiveCamera& SceneRenderer::GetCamera() const noexcept {
+    return m_Camera;
+}
+
+float SceneRenderer::GetOrthographicSize() const noexcept {
+    return m_OrthographicSize;
+}
+
+void SceneRenderer::SetOrthographicSize(float size) noexcept {
+    m_OrthographicSize = size;
+}
+
+uint32_t SceneRenderer::GetViewportWidth() const noexcept {
+    return m_ViewportWidth;
+}
+
+uint32_t SceneRenderer::GetViewportHeight() const noexcept {
+    return m_ViewportHeight;
+}
+
+size_t SceneRenderer::GetFoliageScratchCapacity() const noexcept {
+    return m_FoliageScratch.capacity();
 }
 
 } // namespace Engine

@@ -1,7 +1,8 @@
-# Shared Sandbox gameplay library (Scenes + Scripts) linked by both EngineSandbox and EngineTests
+# Shared Sandbox gameplay library (Scenes + Scripts + Utils) linked by both EngineSandbox and EngineTests
 file(GLOB_RECURSE SANDBOX_GAMEPLAY_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/Scene/*.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/Scripts/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/Utils/*.cpp"
 )
 
 add_library(SandboxGameplay STATIC ${SANDBOX_GAMEPLAY_SOURCES})
@@ -15,7 +16,7 @@ target_link_libraries(SandboxGameplay PUBLIC Engine)
 file(GLOB_RECURSE SANDBOX_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
 )
-list(FILTER SANDBOX_SOURCES EXCLUDE REGEX "[\\\\/]src[\\\\/](Scene|Scripts)[\\\\/]")
+list(FILTER SANDBOX_SOURCES EXCLUDE REGEX "[\\\\/]src[\\\\/](Scene|Scripts|Utils)[\\\\/]")
 
 if(ENGINE_BUILD_EDITOR)
     list(FILTER SANDBOX_SOURCES EXCLUDE REGEX "[\\\\/]src[\\\\/]Runtime[\\\\/]")

@@ -11,6 +11,17 @@ namespace Engine {
 
 using namespace PhysicsDetail;
 
+CapsuleCollider2D::CapsuleCollider2D() {
+    Restitution = 0.15f;
+}
+
+CapsuleCollider2D::CapsuleCollider2D(float radius, const glm::vec2& c1, const glm::vec2& c2, bool isSensor,
+                                     uint64_t categoryBits, uint64_t maskBits, int32_t groupIndex)
+    : Collider2D(isSensor, categoryBits, maskBits, groupIndex),
+      Center1(c1), Center2(c2), Radius(radius) {
+    Restitution = 0.15f;
+}
+
 void CapsuleCollider2D::BuildShapeDefAndCreate(BodyHandle body, const Transform& transform, GameObject* go) {
     b2BodyId bodyId = ToB2(body);
     const glm::vec3 worldScale = transform.GetWorldScale();

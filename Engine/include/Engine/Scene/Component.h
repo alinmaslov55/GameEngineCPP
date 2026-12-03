@@ -15,47 +15,41 @@ public:
 
     virtual ~Component() = default;
 
-    virtual void Awake() {}
-    virtual void OnEnable() {}
-    virtual void OnDisable() {}
-    virtual void Start() {}
-    virtual void Update(float /*deltaTime*/) {}
-    virtual void FixedUpdate(float /*fixedDeltaTime*/) {}
-    virtual void LateUpdate(float /*deltaTime*/) {}
-    virtual void OnDestroy() {}
+    virtual void Awake();
+    virtual void OnEnable();
+    virtual void OnDisable();
+    virtual void Start();
+    virtual void Update(float deltaTime);
+    virtual void FixedUpdate(float fixedDeltaTime);
+    virtual void LateUpdate(float deltaTime);
+    virtual void OnDestroy();
 
     // Object Pooling Lifecycle Hooks
-    virtual void OnPoolAcquire() {}
-    virtual void OnPoolRelease() {}
+    virtual void OnPoolAcquire();
+    virtual void OnPoolRelease();
 
     // 2D Ground-plane physics & sensor callbacks
-    virtual void OnCollisionEnter2D(const Collision2DInfo& /*info*/) {}
-    virtual void OnCollisionExit2D(GameObject* /*other*/) {}
-    virtual void OnTriggerEnter2D(GameObject* /*other*/) {}
-    virtual void OnTriggerExit2D(GameObject* /*other*/) {}
+    virtual void OnCollisionEnter2D(const Collision2DInfo& info);
+    virtual void OnCollisionExit2D(GameObject* other);
+    virtual void OnTriggerEnter2D(GameObject* other);
+    virtual void OnTriggerExit2D(GameObject* other);
 
     void SetEnabled(bool enabled) noexcept;
-    [[nodiscard]] bool IsEnabled() const noexcept { return (m_Flags & kFlagEnabled) != 0; }
-    [[nodiscard]] bool HasStarted() const noexcept { return (m_Flags & kFlagHasStarted) != 0; }
-    [[nodiscard]] bool IsPendingRemoval() const noexcept { return (m_Flags & kFlagPendingRemoval) != 0; }
-    [[nodiscard]] bool HasOverriddenStart() const noexcept { return (m_Flags & kFlagOverriddenStart) != 0; }
-    [[nodiscard]] bool HasOverriddenUpdate() const noexcept { return (m_Flags & kFlagOverriddenUpdate) != 0; }
-    [[nodiscard]] bool HasOverriddenFixedUpdate() const noexcept { return (m_Flags & kFlagOverriddenFixedUpdate) != 0; }
-    [[nodiscard]] bool HasOverriddenLateUpdate() const noexcept { return (m_Flags & kFlagOverriddenLateUpdate) != 0; }
+    [[nodiscard]] bool IsEnabled() const noexcept;
+    [[nodiscard]] bool HasStarted() const noexcept;
+    [[nodiscard]] bool IsPendingRemoval() const noexcept;
+    [[nodiscard]] bool HasOverriddenStart() const noexcept;
+    [[nodiscard]] bool HasOverriddenUpdate() const noexcept;
+    [[nodiscard]] bool HasOverriddenFixedUpdate() const noexcept;
+    [[nodiscard]] bool HasOverriddenLateUpdate() const noexcept;
 
-    [[nodiscard]] uint16_t GetTypeID() const noexcept { return m_TypeID; }
-    [[nodiscard]] uint16_t GetBaseTypeID() const noexcept { return m_BaseTypeID; }
+    [[nodiscard]] uint16_t GetTypeID() const noexcept;
+    [[nodiscard]] uint16_t GetBaseTypeID() const noexcept;
 
-    [[nodiscard]] GameObject* GetGameObject() const noexcept { return m_GameObject; }
+    [[nodiscard]] GameObject* GetGameObject() const noexcept;
 
 protected:
-    void SetStarted(bool started) noexcept {
-        if (started) {
-            m_Flags |= kFlagHasStarted;
-        } else {
-            m_Flags &= static_cast<uint8_t>(~kFlagHasStarted);
-        }
-    }
+    void SetStarted(bool started) noexcept;
 
 private:
     friend class GameObject;

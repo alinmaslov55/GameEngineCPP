@@ -125,4 +125,12 @@ void Framebuffer::Resize(uint32_t width, uint32_t height) {
     Invalidate();
 }
 
+uint32_t Framebuffer::GetColorAttachmentRendererID() const {
+    return m_ColorAttachment;
+}
+
+const FramebufferSpecification& Framebuffer::GetSpecification() const {
+    return m_Specification;
+}
+
 } // namespace Engine

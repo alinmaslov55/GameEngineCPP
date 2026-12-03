@@ -48,23 +48,18 @@ public:
     UIButtonComponent() = default;
     ~UIButtonComponent() override;
 
-    void SetNeighbors(uint64_t up, uint64_t down, uint64_t left, uint64_t right) noexcept {
-        UpNeighborUUID = up;
-        DownNeighborUUID = down;
-        LeftNeighborUUID = left;
-        RightNeighborUUID = right;
-    }
+    void SetNeighbors(uint64_t up, uint64_t down, uint64_t left, uint64_t right) noexcept;
 
-    [[nodiscard]] ButtonState GetState() const noexcept { return m_State; }
+    [[nodiscard]] ButtonState GetState() const noexcept;
     void SetState(ButtonState state) noexcept;
 
-    [[nodiscard]] bool IsFocused() const noexcept { return m_IsFocused; }
+    [[nodiscard]] bool IsFocused() const noexcept;
     void SetFocused(bool focused) noexcept;
 
     void Click();
 
     // Focus graph navigation & active focus registry
-    [[nodiscard]] static UIButtonComponent* GetFocusedButton() noexcept { return s_FocusedButton; }
+    [[nodiscard]] static UIButtonComponent* GetFocusedButton() noexcept;
     static void SetFocusedButton(UIButtonComponent* button) noexcept;
     static void ClearFocus() noexcept;
 

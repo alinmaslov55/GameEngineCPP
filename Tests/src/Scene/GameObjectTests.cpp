@@ -31,6 +31,49 @@ public:
     }
 };
 
+struct IUnregisteredPolyBase : public Engine::Component {
+    virtual ~IUnregisteredPolyBase() = default;
+    virtual int GetPolyVal() const noexcept { return 42; }
+};
+
+struct UnregisteredPolyDerivedA : public IUnregisteredPolyBase {
+    int GetPolyVal() const noexcept override { return 100; }
+};
+
+struct UnregisteredPolyDerivedB : public IUnregisteredPolyBase {
+    int GetPolyVal() const noexcept override { return 200; }
+};
+
+struct SelfRemoverInAwake : public Engine::Component {
+    bool awakeRan = false;
+    void Awake() override {
+        awakeRan = true;
+        if (GetGameObject()) {
+            GetGameObject()->RemoveComponent<SelfRemoverInAwake>();
+        }
+    }
+};
+
+struct SelfRemoverInOnDisable : public Engine::Component {
+    bool onDisableRan = false;
+    void OnDisable() override {
+        onDisableRan = true;
+        if (GetGameObject()) {
+            GetGameObject()->RemoveComponent<SelfRemoverInOnDisable>();
+        }
+    }
+};
+
+struct SelfRemoverInOnDestroy : public Engine::Component {
+    bool onDestroyRan = false;
+    void OnDestroy() override {
+        onDestroyRan = true;
+        if (GetGameObject()) {
+            GetGameObject()->RemoveComponent<SelfRemoverInOnDestroy>();
+        }
+    }
+};
+
 TEST(GameObjectTest, CachedTransformMatchesGetComponentAndCannotBeRemoved) {
     Engine::GameObject entity("Hero");
 
@@ -469,23 +512,6 @@ TEST(GameObjectTest, RemoveComponentGenericComponentGuardsTransform) {
 }
 
 // Test 2: HasComponent agrees with GetComponent for unregistered polymorphic base
-namespace {
-
-struct IUnregisteredPolyBase : public Engine::Component {
-    virtual ~IUnregisteredPolyBase() = default;
-    virtual int GetPolyVal() const noexcept { return 42; }
-};
-
-struct UnregisteredPolyDerivedA : public IUnregisteredPolyBase {
-    int GetPolyVal() const noexcept override { return 100; }
-};
-
-struct UnregisteredPolyDerivedB : public IUnregisteredPolyBase {
-    int GetPolyVal() const noexcept override { return 200; }
-};
-
-} // namespace
-
 TEST(GameObjectTest, HasComponentAgreesWithGetComponentOnPolymorphicBase) {
     Engine::GameObject entity("PolyEntity");
 
@@ -502,40 +528,6 @@ TEST(GameObjectTest, HasComponentAgreesWithGetComponentOnPolymorphicBase) {
 }
 
 // Test 3: Reentrant self-removal in Awake, OnDisable, and OnDestroy causes zero UAF
-namespace {
-
-struct SelfRemoverInAwake : public Engine::Component {
-    bool awakeRan = false;
-    void Awake() override {
-        awakeRan = true;
-        if (GetGameObject()) {
-            GetGameObject()->RemoveComponent<SelfRemoverInAwake>();
-        }
-    }
-};
-
-struct SelfRemoverInOnDisable : public Engine::Component {
-    bool onDisableRan = false;
-    void OnDisable() override {
-        onDisableRan = true;
-        if (GetGameObject()) {
-            GetGameObject()->RemoveComponent<SelfRemoverInOnDisable>();
-        }
-    }
-};
-
-struct SelfRemoverInOnDestroy : public Engine::Component {
-    bool onDestroyRan = false;
-    void OnDestroy() override {
-        onDestroyRan = true;
-        if (GetGameObject()) {
-            GetGameObject()->RemoveComponent<SelfRemoverInOnDestroy>();
-        }
-    }
-};
-
-} // namespace
-
 TEST(GameObjectTest, ReentrantSelfRemovalInAwakeOnDisableOnDestroyZeroUAF) {
     Engine::GameObject entity("ReentrantHero");
 

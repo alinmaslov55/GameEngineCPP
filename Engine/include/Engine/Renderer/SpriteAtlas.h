@@ -29,9 +29,7 @@ class SpriteAtlas {
 public:
     struct TransparentStringHash {
         using is_transparent = void;
-        [[nodiscard]] size_t operator()(std::string_view sv) const noexcept {
-            return std::hash<std::string_view>{}(sv);
-        }
+        [[nodiscard]] size_t operator()(std::string_view sv) const noexcept;
     };
     using FrameMap = std::unordered_map<std::string, AtlasFrame, TransparentStringHash, std::equal_to<>>;
 
@@ -47,11 +45,11 @@ public:
 
     [[nodiscard]] const AtlasFrame* GetFrame(std::string_view frameName) const noexcept;
     [[nodiscard]] std::vector<const AtlasFrame*> GetFramesByPrefix(std::string_view prefix) const;
-    [[nodiscard]] const std::shared_ptr<Texture>& GetTexture() const noexcept { return m_AtlasTexture; }
-    [[nodiscard]] const std::string& GetFilepath() const noexcept { return m_Filepath; }
-    [[nodiscard]] size_t GetFrameCount() const noexcept { return m_Frames.size(); }
-    [[nodiscard]] const std::vector<std::string>& GetFrameNames() const noexcept { return m_FrameNames; }
-    [[nodiscard]] const FrameMap& GetAllFrames() const noexcept { return m_Frames; }
+    [[nodiscard]] const std::shared_ptr<Texture>& GetTexture() const noexcept;
+    [[nodiscard]] const std::string& GetFilepath() const noexcept;
+    [[nodiscard]] size_t GetFrameCount() const noexcept;
+    [[nodiscard]] const std::vector<std::string>& GetFrameNames() const noexcept;
+    [[nodiscard]] const FrameMap& GetAllFrames() const noexcept;
 
 private:
     bool ParseJSON(const std::string& jsonString, const std::string& basePath, const std::shared_ptr<Texture>& customTexture);

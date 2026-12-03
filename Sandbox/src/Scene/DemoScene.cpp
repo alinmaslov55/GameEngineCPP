@@ -1,5 +1,5 @@
 #include "Scene/DemoScene.h"
-#include "Scene/SceneBootstrapper.h"
+#include "Scene/SceneBootstrapRegistry.h"
 #include "Scene/ScenePrefabs.h"
 
 #include "Scripts/PlayerController.h"
@@ -22,10 +22,12 @@
 #include <Engine/Scene/SceneSerializer.h>
 #include <Engine/Terrain/TerrainComponent.h>
 #include <Engine/Terrain/Tilemap.h>
+#include <Engine/Terrain/TileSet.h>
 #include <Engine/UI/Font.h>
 #include <Engine/UI/UICanvas.h>
 #include <Engine/UI/UILabel.h>
 #include <Engine/UI/UIPanel.h>
+#include <Engine/Utils/Logger.h>
 
 #include <filesystem>
 #include <glm/glm.hpp>

@@ -19,6 +19,17 @@
 
 namespace {
 
+struct ReentrantReleaseComp : public Engine::Component {
+    Engine::Scene* scene = nullptr;
+    int releaseCount = 0;
+    void OnPoolRelease() override {
+        ++releaseCount;
+        if (scene) {
+            scene->ReleaseToPool(GetGameObject());
+        }
+    }
+};
+
 TEST(PrefabAndPoolingTest, PrewarmAndObjectPoolSteadyStateZeroAllocations) {
     auto scene = std::make_shared<Engine::Scene>("PoolScene");
 
@@ -640,19 +651,6 @@ TEST(PrefabAndPoolingTest, PoolGrowthFiresOnEnableExactlyOnce) {
     EXPECT_EQ(tracker->events[3], "OnPoolAcquire");
     EXPECT_EQ(tracker->events[4], "OnEnable");
 }
-
-namespace {
-struct ReentrantReleaseComp : public Engine::Component {
-    Engine::Scene* scene = nullptr;
-    int releaseCount = 0;
-    void OnPoolRelease() override {
-        ++releaseCount;
-        if (scene) {
-            scene->ReleaseToPool(GetGameObject());
-        }
-    }
-};
-} // namespace
 
 TEST(PrefabAndPoolingTest, ReentrantReleaseToPoolDoesNotDuplicateFreeList) {
     auto scene = std::make_shared<Engine::Scene>("ReentrantPoolScene");

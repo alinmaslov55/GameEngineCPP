@@ -62,19 +62,19 @@ public:
     void Render(Scene& scene, const PerspectiveCamera* overrideCamera = nullptr);
     void OnViewportResize(Scene& scene, uint32_t width, uint32_t height);
 
-    [[nodiscard]] PerspectiveCamera& GetCamera() noexcept { return m_Camera; }
-    [[nodiscard]] const PerspectiveCamera& GetCamera() const noexcept { return m_Camera; }
+    [[nodiscard]] PerspectiveCamera& GetCamera() noexcept;
+    [[nodiscard]] const PerspectiveCamera& GetCamera() const noexcept;
     [[nodiscard]] const PerspectiveCamera& GetActiveCamera(const Scene& scene) const;
 
-    [[nodiscard]] float GetOrthographicSize() const noexcept { return m_OrthographicSize; }
-    void SetOrthographicSize(float size) noexcept { m_OrthographicSize = size; }
+    [[nodiscard]] float GetOrthographicSize() const noexcept;
+    void SetOrthographicSize(float size) noexcept;
 
-    [[nodiscard]] uint32_t GetViewportWidth() const noexcept { return m_ViewportWidth; }
-    [[nodiscard]] uint32_t GetViewportHeight() const noexcept { return m_ViewportHeight; }
+    [[nodiscard]] uint32_t GetViewportWidth() const noexcept;
+    [[nodiscard]] uint32_t GetViewportHeight() const noexcept;
 
     SceneRenderContext GatherRenderContext(Scene& scene, const PerspectiveCamera* overrideCamera = nullptr);
 
-    [[nodiscard]] size_t GetFoliageScratchCapacity() const noexcept { return m_FoliageScratch.capacity(); }
+    [[nodiscard]] size_t GetFoliageScratchCapacity() const noexcept;
 
     // Debug Gizmos & Hitbox API
     static void SetShowDebugGizmos(bool show) noexcept;

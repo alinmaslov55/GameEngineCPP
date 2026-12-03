@@ -43,7 +43,7 @@ public:
     // Snapshot any live scene entity hierarchy (root + all descendants)
     static std::shared_ptr<Prefab> CreateFromGameObject(const GameObject* root, bool zeroRootPosition = true);
 
-    [[nodiscard]] const nlohmann::json& GetJson() const noexcept { return m_Json; }
+    [[nodiscard]] const nlohmann::json& GetJson() const noexcept;
     [[nodiscard]] bool IsValid() const noexcept;
     [[nodiscard]] const CompiledTemplate* GetCompiledTemplate() const noexcept;
 

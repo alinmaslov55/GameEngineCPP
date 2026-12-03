@@ -664,5 +664,22 @@ std::shared_ptr<AudioClip> ResourceManager::LoadAudioClip(std::string_view filep
     return Load<AudioClip>(filepath);
 }
 
+template<>
+std::shared_ptr<Texture> ResourceManager::Load<Texture>(std::string_view filepath) {
+    if (IsAsyncTextureLoadingEnabled()) {
+        return LoadTextureAsync(filepath);
+    }
+    return LoadTexture(filepath);
+}
+
+template<>
+void ResourceManager::ClearType<Texture>() {
+    WaitForPendingUploads();
+    std::unique_lock lock(AssetCache<Texture>::mutex);
+    auto& cache = AssetCache<Texture>::data;
+    ENGINE_CORE_INFO("ResourceManager: Cleared Texture cache (freed {} entries)", cache.size());
+    cache.clear();
+}
+
 } // namespace Engine
 

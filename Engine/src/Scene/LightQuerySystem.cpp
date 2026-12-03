@@ -29,6 +29,14 @@ namespace {
 
 } // namespace
 
+bool IlluminationSample::IsInSafeLight(float threshold) const noexcept {
+    return SafeIntensity >= threshold;
+}
+
+bool IlluminationSample::IsInSearingRim(float innerRatio) const noexcept {
+    return PrimaryTorchNormalizedDist >= innerRatio && PrimaryTorchNormalizedDist <= 1.02f;
+}
+
 IlluminationSample LightQuerySystem::EvaluateIlluminationAtXZ(const Scene& scene,
                                                               glm::vec2 worldXZ) noexcept {
     return EvaluateIlluminationDetailedXZ(scene, worldXZ, IlluminationQueryOptions{});

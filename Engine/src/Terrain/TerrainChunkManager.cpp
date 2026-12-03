@@ -106,6 +106,14 @@ const TerrainChunk* TerrainChunkManager::GetChunk(ChunkCoord coord) const noexce
     return (it != m_Chunks.end()) ? &it->second : nullptr;
 }
 
+std::unordered_map<ChunkCoord, TerrainChunk, ChunkCoordHash>& TerrainChunkManager::GetChunks() noexcept {
+    return m_Chunks;
+}
+
+const std::unordered_map<ChunkCoord, TerrainChunk, ChunkCoordHash>& TerrainChunkManager::GetChunks() const noexcept {
+    return m_Chunks;
+}
+
 void TerrainChunkManager::DispatchChunkGeneration(ChunkCoord coord) {
     const uint32_t res = std::clamp(SplatResolution, 5u, 513u);
     const float chunkSize = std::isfinite(ChunkSizeMeters) ? std::clamp(ChunkSizeMeters, 1.0f, 1024.0f) : 16.0f;
@@ -676,8 +684,23 @@ void TerrainChunkManager::PaintWorldSegment(const glm::vec2& startXZ,
     }
 }
 
+void TerrainChunkManager::PaintMaterialWorld(const glm::vec2& centerXZ,
+                                             uint32_t layerIdx,
+                                             float radius,
+                                             float strength) {
+    PaintWorldBrush(centerXZ.x, centerXZ.y, layerIdx, radius, 0.65f, strength);
+}
+
+float TerrainChunkManager::GetBlendSharpness() const noexcept {
+    return m_BlendSharpness;
+}
+
 void TerrainChunkManager::SetBlendSharpness(float sharpness) noexcept {
     m_BlendSharpness = std::clamp(sharpness, 0.0f, 1.0f);
+}
+
+float TerrainChunkManager::GetEdgeDarkening() const noexcept {
+    return m_EdgeDarkening;
 }
 
 void TerrainChunkManager::SetEdgeDarkening(float darkening) noexcept {
@@ -716,6 +739,10 @@ TerrainLayer& TerrainChunkManager::GetLayer(uint32_t layerIndex) noexcept {
     return m_Layers[std::min(layerIndex, TerrainComponent::MaxLayers - 1u)];
 }
 
+const std::array<TerrainLayer, TerrainComponent::MaxLayers>& TerrainChunkManager::GetLayers() const noexcept {
+    return m_Layers;
+}
+
 size_t TerrainChunkManager::GetActiveChunkCount() const noexcept {
     size_t count = 0;
     for (const auto& [_, chunk] : m_Chunks) {
@@ -734,6 +761,42 @@ size_t TerrainChunkManager::GetCachedChunkCount() const noexcept {
         }
     }
     return count;
+}
+
+size_t TerrainChunkManager::GetTotalChunkCount() const noexcept {
+    return m_Chunks.size();
+}
+
+size_t TerrainChunkManager::GetPendingUploadCount() const noexcept {
+    return m_GpuUploadRing.size();
+}
+
+uint32_t TerrainChunkManager::GetLastFrameUploadCount() const noexcept {
+    return m_LastFrameUploadCount;
+}
+
+void TerrainChunkManager::SetOnPropSpawnedCallback(std::function<void(GameObject&)> callback) {
+    m_OnPropSpawnedCallback = std::move(callback);
+}
+
+uint64_t TerrainChunkManager::GetFrameCounter() const noexcept {
+    return m_FrameCounter;
+}
+
+ChunkCoord TerrainChunkManager::GetLastViewerChunk() const noexcept {
+    return m_LastViewerChunk;
+}
+
+const WorldGenConfig& TerrainChunkManager::GetWorldGenConfig() const noexcept {
+    return m_WorldGenConfig;
+}
+
+WorldGenConfig& TerrainChunkManager::GetWorldGenConfigMutable() noexcept {
+    return m_WorldGenConfig;
+}
+
+const WorldBiomeGenerator* TerrainChunkManager::GetBiomeGenerator() const noexcept {
+    return m_BiomeGenerator.get();
 }
 
 void TerrainChunkManager::ConfigureProceduralWorld(const WorldGenConfig& config) {
@@ -1018,6 +1081,14 @@ bool TerrainChunkManager::IsBurningAtXZ(float worldX, float worldZ) const noexce
 
 void TerrainChunkManager::UpdateFire(float dt) {
     m_FireGrid.Update(dt);
+}
+
+const TerrainFireGrid& TerrainChunkManager::GetFireGrid() const noexcept {
+    return m_FireGrid;
+}
+
+TerrainFireGrid& TerrainChunkManager::GetFireGrid() noexcept {
+    return m_FireGrid;
 }
 
 } // namespace Engine

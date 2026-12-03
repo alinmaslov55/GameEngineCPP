@@ -6,7 +6,9 @@
 
 namespace Engine {
 
-static GLenum ShaderDataTypeToOpenGLBaseType(ShaderDataType type) {
+namespace {
+
+GLenum ShaderDataTypeToOpenGLBaseType(ShaderDataType type) {
     switch (type) {
         case ShaderDataType::Float:
         case ShaderDataType::Float2:
@@ -24,6 +26,8 @@ static GLenum ShaderDataTypeToOpenGLBaseType(ShaderDataType type) {
     }
     return 0;
 }
+
+} // namespace
 
 VertexArray::VertexArray() {
     if (glad_glGenVertexArrays != nullptr) {
@@ -192,6 +196,22 @@ void VertexArray::SetIndexBuffer(const std::shared_ptr<IndexBuffer>& indexBuffer
         indexBuffer->Bind();
     }
     m_IndexBuffer = indexBuffer;
+}
+
+const std::vector<std::shared_ptr<VertexBuffer>>& VertexArray::GetVertexBuffers() const {
+    return m_VertexBuffers;
+}
+
+const std::shared_ptr<IndexBuffer>& VertexArray::GetIndexBuffer() const {
+    return m_IndexBuffer;
+}
+
+uint32_t VertexArray::GetRendererID() const {
+    return m_RendererID;
+}
+
+uint32_t VertexArray::GetAttributeCount() const noexcept {
+    return m_VertexBufferIndex;
 }
 
 } // namespace Engine

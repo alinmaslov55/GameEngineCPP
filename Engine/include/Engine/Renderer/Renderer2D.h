@@ -17,9 +17,7 @@
 
 namespace Engine {
 
-[[nodiscard]] inline uint32_t PackColorRGBA8(const glm::vec4& color) noexcept {
-    return glm::packUnorm4x8(glm::clamp(color, 0.0f, 1.0f));
-}
+[[nodiscard]] uint32_t PackColorRGBA8(const glm::vec4& color) noexcept;
 
 struct QuadVertex {
     glm::vec3 Position;
@@ -180,8 +178,8 @@ public:
         uint32_t LineCount = 0;
         uint32_t RingBufferVBOOffset = 0;
 
-        [[nodiscard]] uint32_t GetTotalVertexCount() const noexcept { return QuadCount * 4 + LineCount * 2; }
-        [[nodiscard]] uint32_t GetTotalIndexCount() const noexcept { return QuadCount * 6; }
+        [[nodiscard]] uint32_t GetTotalVertexCount() const noexcept;
+        [[nodiscard]] uint32_t GetTotalIndexCount() const noexcept;
     };
 
     static void ResetStats();

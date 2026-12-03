@@ -28,8 +28,8 @@ public:
     void OnImGuiRender(const std::shared_ptr<Engine::Scene>& activeScene, bool* pOpen);
     void Refresh();
 
-    DioramaDropArchetype GetDropArchetype() const { return m_DropArchetype; }
-    void SetDropArchetype(DioramaDropArchetype archetype) { m_DropArchetype = archetype; }
+    DioramaDropArchetype GetDropArchetype() const;
+    void SetDropArchetype(DioramaDropArchetype archetype);
 
 private:
     struct CachedAssetEntry {

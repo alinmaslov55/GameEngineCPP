@@ -1,6 +1,7 @@
 #include "Engine/Renderer/Texture.h"
 #include "Engine/Renderer/DDSLoader.h"
 #include "Engine/Renderer/RHI/GLUtils.h"
+#include "Engine/Renderer/RHI/Renderer.h"
 #include "Engine/Utils/Logger.h"
 #include <glad/glad.h>
 #include <SDL3/SDL.h>
@@ -566,4 +567,49 @@ std::shared_ptr<Texture> Texture::CreatePlaceholder(const std::string& filepath)
     tex->m_IsLoaded = false;
     return tex;
 }
+
+bool Texture::IsLoaded() const noexcept {
+    return m_IsLoaded;
+}
+
+bool Texture::HasMipmaps() const noexcept {
+    return m_HasMipmaps;
+}
+
+float Texture::GetAnisotropy() const noexcept {
+    return m_Anisotropy;
+}
+
+bool Texture::IsCompressed() const noexcept {
+    return m_IsCompressed;
+}
+
+uint32_t Texture::GetMipCount() const noexcept {
+    return m_MipCount;
+}
+
+uint32_t Texture::GetCompressedFormat() const noexcept {
+    return m_CompressedGLFormat;
+}
+
+int Texture::GetWidth() const noexcept {
+    return m_Width;
+}
+
+int Texture::GetHeight() const noexcept {
+    return m_Height;
+}
+
+bool Texture::IsWrapRepeat() const noexcept {
+    return m_RepeatWrap;
+}
+
+uint32_t Texture::GetRendererID() const noexcept {
+    return m_RendererID;
+}
+
+const std::string& Texture::GetFilepath() const noexcept {
+    return m_Filepath;
+}
+
 } // namespace Engine

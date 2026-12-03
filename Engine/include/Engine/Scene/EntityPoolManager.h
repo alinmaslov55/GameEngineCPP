@@ -53,7 +53,7 @@ public:
     [[nodiscard]] size_t GetPoolFreeCount(std::string_view poolKey) const noexcept;
     [[nodiscard]] size_t GetPoolTotalCount(PoolHandle handle) const noexcept;
     [[nodiscard]] size_t GetPoolTotalCount(std::string_view poolKey) const noexcept;
-    [[nodiscard]] size_t GetTempChildrenScratchCapacity() const noexcept { return m_TempChildrenScratch.capacity(); }
+    [[nodiscard]] size_t GetTempChildrenScratchCapacity() const noexcept;
 
     void ClearPool(PoolHandle handle);
     void ClearPool(std::string_view poolKey);
@@ -63,12 +63,8 @@ public:
 private:
     struct TransparentStringHash {
         using is_transparent = void;
-        size_t operator()(std::string_view sv) const noexcept {
-            return std::hash<std::string_view>{}(sv);
-        }
-        size_t operator()(const std::string& s) const noexcept {
-            return std::hash<std::string_view>{}(s);
-        }
+        size_t operator()(std::string_view sv) const noexcept;
+        size_t operator()(const std::string& s) const noexcept;
     };
 
     void PropagatePoolTree(GameObject* root, bool isAcquire);

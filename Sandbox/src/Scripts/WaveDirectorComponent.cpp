@@ -478,4 +478,20 @@ uint32_t WaveDirectorComponent::NextRand() noexcept {
     return m_Rng.NextU32();
 }
 
+float WaveDirectorComponent::GetElapsedSeconds() const noexcept {
+    return m_ElapsedSec;
+}
+
+NightPhase WaveDirectorComponent::GetCurrentPhase() const noexcept {
+    return m_Phase;
+}
+
+bool WaveDirectorComponent::IsVictory() const noexcept {
+    return m_Victory;
+}
+
+uint32_t WaveDirectorComponent::GetTotalSpawned() const noexcept {
+    return m_TotalSpawned;
+}
+
 } // namespace Sandbox

@@ -392,4 +392,40 @@ bool Texture2DArray::BuildNormalGlossSliceFromFiles(const std::string& normalPat
     return TerrainTexturePacker::BuildNormalGlossSliceFromFiles(normalPath, glossiness, targetW, targetH, outRgba8);
 }
 
+uint32_t Texture2DArray::GetWidth() const noexcept {
+    return m_Width;
+}
+
+uint32_t Texture2DArray::GetHeight() const noexcept {
+    return m_Height;
+}
+
+uint32_t Texture2DArray::GetLayers() const noexcept {
+    return m_Layers;
+}
+
+uint32_t Texture2DArray::GetRendererID() const noexcept {
+    return m_RendererID;
+}
+
+float Texture2DArray::GetAppliedAnisotropy() const noexcept {
+    return m_AppliedAnisotropy;
+}
+
+bool Texture2DArray::IsCompressed() const noexcept {
+    return m_CompressedGLFormat != 0u;
+}
+
+uint32_t Texture2DArray::GetCompressedGLFormat() const noexcept {
+    return m_CompressedGLFormat;
+}
+
+uint32_t Texture2DArray::GetMipCount() const noexcept {
+    return m_MipCount;
+}
+
+bool Texture2DArray::HasUploadedLayer(uint32_t layerIndex) const noexcept {
+    return layerIndex < m_UploadedLayers.size() && m_UploadedLayers[layerIndex];
+}
+
 } // namespace Engine

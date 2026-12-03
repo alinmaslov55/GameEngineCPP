@@ -384,7 +384,117 @@ void StreamThreadMain() {
     }
 }
 
+void UpdateInternal(const glm::vec3& listenerWorldPos, const glm::vec3& listenerRightXZ, bool overrideListener) {
+    {
+        std::lock_guard lock(s_AudioMutex);
+        if (overrideListener) {
+            s_ListenerPos = listenerWorldPos;
+            s_ListenerRight = listenerRightXZ;
+        }
+
+        const uint64_t nowMs = GetCurrentTimeMs();
+
+        size_t activeIdx = 0;
+        while (activeIdx < s_ActiveVoiceIndices.size()) {
+            const uint32_t slotIdx = s_ActiveVoiceIndices[activeIdx];
+            auto& slot = s_VoicePool[slotIdx];
+
+            bool voiceFinished = false;
+            if (slot.Stream) {
+                const bool useElapsedDuration =
+                    (s_PlaybackDevice == 0) || (s_TestClockMs.load(std::memory_order_acquire) != nullptr);
+                if (!useElapsedDuration) {
+                    if (slot.Params.SpatializedXZ && slot.Clip && slot.Clip->IsValid() &&
+                        slot.Clip->GetSpec().format == SDL_AUDIO_S16 &&
+                        slot.Clip->GetSpec().channels > 0 && slot.Clip->GetSpec().channels <= 2)
+                    {
+                        const size_t totalFrames = static_cast<size_t>(slot.Clip->GetLength()) /
+                            (static_cast<size_t>(slot.Clip->GetSpec().channels) * sizeof(int16_t));
+                        voiceFinished = (!slot.Params.Loop && slot.CursorFrame >= totalFrames &&
+                                         SDL_GetAudioStreamAvailable(slot.Stream) == 0);
+                    } else {
+                        voiceFinished = (SDL_GetAudioStreamAvailable(slot.Stream) == 0);
+                    }
+                } else if (!IsSlotPaused(slot) && !slot.Params.Loop && slot.Clip && slot.Clip->IsValid()) {
+                    const uint64_t elapsedMs = (nowMs >= slot.StartTimeMs) ? (nowMs - slot.StartTimeMs) : 0u;
+                    const uint32_t sampleRate = slot.Clip->GetSpec().freq > 0 ? static_cast<uint32_t>(slot.Clip->GetSpec().freq) : 44100u;
+                    const uint32_t channels = slot.Clip->GetSpec().channels > 0 ? static_cast<uint32_t>(slot.Clip->GetSpec().channels) : 2u;
+                    const uint32_t bytesPerSec = sampleRate * channels * sizeof(int16_t);
+                    const uint64_t clipDurationMs = (bytesPerSec > 0) ? ((static_cast<uint64_t>(slot.Clip->GetLength()) * 1000u) / bytesPerSec) : 0u;
+                    const float speed = std::max(0.1f, slot.PitchRatio);
+                    const uint64_t scaledDurationMs = static_cast<uint64_t>(static_cast<float>(clipDurationMs) / speed);
+                    if (elapsedMs >= scaledDurationMs) {
+                        voiceFinished = true;
+                    }
+                }
+            }
+
+            if (voiceFinished) {
+                if (slot.Params.Loop && slot.Clip && slot.Clip->IsValid()) {
+                    PutVoiceData(slot, s_ListenerPos, s_ListenerRight);
+                } else {
+                    if (slot.Stream) {
+                        SDL_ClearAudioStream(slot.Stream);
+                        SetStreamPaused(slot.Stream, true);
+                    }
+                    DeactivateVoiceSlot(slotIdx);
+                    continue; // swap-and-pop replaced activeIdx with back element
+                }
+            }
+
+            if (slot.Params.SpatializedXZ) {
+                ApplySpatialParamsToVoice(slot, s_ListenerPos, s_ListenerRight);
+                PumpSpatialVoiceChunks(slot);
+            }
+            ++activeIdx;
+        }
+    }
+
+    s_StreamCV.notify_one();
+}
+
 } // namespace
+
+namespace SpatialAudio {
+
+float CalculateDistanceAttenuation(
+    float distanceXZ,
+    float minDistance,
+    float maxDistance) noexcept
+{
+    if (maxDistance <= minDistance) {
+        return 0.0f;
+    }
+    if (distanceXZ <= minDistance) {
+        return 1.0f;
+    }
+    if (distanceXZ >= maxDistance) {
+        return 0.0f;
+    }
+    const float t = (distanceXZ - minDistance) / (maxDistance - minDistance);
+    const float factor = 1.0f - std::clamp(t, 0.0f, 1.0f);
+    return factor * factor;
+}
+
+float CalculateStereoPan(
+    const glm::vec2& toSourceXZ,
+    const glm::vec2& listenerRightXZ) noexcept
+{
+    const float rightComponent = glm::dot(toSourceXZ, listenerRightXZ);
+    return std::clamp(rightComponent / 10.0f, -0.85f, 0.85f);
+}
+
+PanGains CalculateConstantPowerGains(float pan) noexcept {
+    const float clampedPan = std::clamp(pan, -1.0f, 1.0f);
+    constexpr float kPiOver4 = 0.7853981633974483f; // pi / 4
+    const float theta = (clampedPan + 1.0f) * kPiOver4;
+    return PanGains{
+        .Left = std::cos(theta),
+        .Right = std::sin(theta)
+    };
+}
+
+} // namespace SpatialAudio
 
 void AudioManager::SetClockForTesting(uint64_t (*clockFn)() noexcept) noexcept {
     s_TestClockMs.store(clockFn, std::memory_order_release);
@@ -528,77 +638,6 @@ void AudioManager::Shutdown() {
     SDL_QuitSubSystem(SDL_INIT_AUDIO);
     ENGINE_CORE_INFO("AudioManager shut down");
 }
-
-namespace {
-void UpdateInternal(const glm::vec3& listenerWorldPos, const glm::vec3& listenerRightXZ, bool overrideListener) {
-    {
-        std::lock_guard lock(s_AudioMutex);
-        if (overrideListener) {
-            s_ListenerPos = listenerWorldPos;
-            s_ListenerRight = listenerRightXZ;
-        }
-
-        const uint64_t nowMs = GetCurrentTimeMs();
-
-        size_t activeIdx = 0;
-        while (activeIdx < s_ActiveVoiceIndices.size()) {
-            const uint32_t slotIdx = s_ActiveVoiceIndices[activeIdx];
-            auto& slot = s_VoicePool[slotIdx];
-
-            bool voiceFinished = false;
-            if (slot.Stream) {
-                const bool useElapsedDuration =
-                    (s_PlaybackDevice == 0) || (s_TestClockMs.load(std::memory_order_acquire) != nullptr);
-                if (!useElapsedDuration) {
-                    if (slot.Params.SpatializedXZ && slot.Clip && slot.Clip->IsValid() &&
-                        slot.Clip->GetSpec().format == SDL_AUDIO_S16 &&
-                        slot.Clip->GetSpec().channels > 0 && slot.Clip->GetSpec().channels <= 2)
-                    {
-                        const size_t totalFrames = static_cast<size_t>(slot.Clip->GetLength()) /
-                            (static_cast<size_t>(slot.Clip->GetSpec().channels) * sizeof(int16_t));
-                        voiceFinished = (!slot.Params.Loop && slot.CursorFrame >= totalFrames &&
-                                         SDL_GetAudioStreamAvailable(slot.Stream) == 0);
-                    } else {
-                        voiceFinished = (SDL_GetAudioStreamAvailable(slot.Stream) == 0);
-                    }
-                } else if (!IsSlotPaused(slot) && !slot.Params.Loop && slot.Clip && slot.Clip->IsValid()) {
-                    const uint64_t elapsedMs = (nowMs >= slot.StartTimeMs) ? (nowMs - slot.StartTimeMs) : 0u;
-                    const uint32_t sampleRate = slot.Clip->GetSpec().freq > 0 ? static_cast<uint32_t>(slot.Clip->GetSpec().freq) : 44100u;
-                    const uint32_t channels = slot.Clip->GetSpec().channels > 0 ? static_cast<uint32_t>(slot.Clip->GetSpec().channels) : 2u;
-                    const uint32_t bytesPerSec = sampleRate * channels * sizeof(int16_t);
-                    const uint64_t clipDurationMs = (bytesPerSec > 0) ? ((static_cast<uint64_t>(slot.Clip->GetLength()) * 1000u) / bytesPerSec) : 0u;
-                    const float speed = std::max(0.1f, slot.PitchRatio);
-                    const uint64_t scaledDurationMs = static_cast<uint64_t>(static_cast<float>(clipDurationMs) / speed);
-                    if (elapsedMs >= scaledDurationMs) {
-                        voiceFinished = true;
-                    }
-                }
-            }
-
-            if (voiceFinished) {
-                if (slot.Params.Loop && slot.Clip && slot.Clip->IsValid()) {
-                    PutVoiceData(slot, s_ListenerPos, s_ListenerRight);
-                } else {
-                    if (slot.Stream) {
-                        SDL_ClearAudioStream(slot.Stream);
-                        SetStreamPaused(slot.Stream, true);
-                    }
-                    DeactivateVoiceSlot(slotIdx);
-                    continue; // swap-and-pop replaced activeIdx with back element
-                }
-            }
-
-            if (slot.Params.SpatializedXZ) {
-                ApplySpatialParamsToVoice(slot, s_ListenerPos, s_ListenerRight);
-                PumpSpatialVoiceChunks(slot);
-            }
-            ++activeIdx;
-        }
-    }
-
-    s_StreamCV.notify_one();
-}
-} // namespace
 
 void AudioManager::Update() {
     if (!s_AudioInitialized.load(std::memory_order_acquire)) {

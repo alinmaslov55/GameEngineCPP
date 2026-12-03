@@ -4,9 +4,6 @@
 #include "Engine/Audio/AudioClip.h"
 #include "Engine/Audio/AudioManager.h"
 #include "Engine/Scene/Component.h"
-#include "Engine/Scene/GameObject.h"
-#include "Engine/Scene/Transform.h"
-#include "Engine/Utils/Logger.h"
 
 #include <memory>
 
@@ -16,125 +13,52 @@ class AudioSource final : public Component {
 public:
     AudioSource() = default;
 
-    ~AudioSource() override {
-        Stop();
-    }
+    ~AudioSource() override;
 
     AudioSource(const AudioSource&) = delete;
     AudioSource& operator=(const AudioSource&) = delete;
 
-    void OnDisable() override {
-        Stop();
-    }
+    void OnDisable() override;
+    void OnDestroy() override;
+    void OnPoolRelease() override;
 
-    void OnDestroy() override {
-        Stop();
-    }
+    void SetClip(const std::shared_ptr<AudioClip>& clip);
+    void Play();
+    void Stop();
+    void Pause();
+    void Resume();
+    void SyncWorldPosition();
 
-    void OnPoolRelease() override {
-        Stop();
-    }
+    [[nodiscard]] bool IsPlaying() const noexcept;
 
-    void SetClip(const std::shared_ptr<AudioClip>& clip) {
-        m_Clip = clip;
-        if (!m_Clip || !m_Clip->IsValid()) {
-            ENGINE_CORE_WARN("AudioSource: SetClip called with invalid or empty clip");
-        }
-    }
+    [[nodiscard]] const std::shared_ptr<AudioClip>& GetClip() const noexcept;
+    [[nodiscard]] VoiceHandle GetActiveVoice() const noexcept;
 
-    void Play() {
-        if (!m_Clip || !m_Clip->IsValid()) {
-            ENGINE_CORE_WARN("AudioSource::Play failed: No valid clip");
-            return;
-        }
+    void SetBus(AudioBus bus) noexcept;
+    [[nodiscard]] AudioBus GetBus() const noexcept;
 
-        if (m_ActiveVoice != kInvalidVoiceHandle) {
-            AudioManager::StopVoice(m_ActiveVoice);
-            m_ActiveVoice = kInvalidVoiceHandle;
-        }
+    void SetVolume(float volume) noexcept;
+    [[nodiscard]] float GetVolume() const noexcept;
 
-        SoundPlayParams params = m_Params;
-        if (params.SpatializedXZ) {
-            if (auto* go = GetGameObject()) {
-                if (auto* transform = go->GetTransform()) {
-                    params.WorldPos = transform->GetWorldPosition();
-                }
-            }
-        }
+    void SetPitchRange(float minPitch, float maxPitch) noexcept;
+    [[nodiscard]] float GetPitchMin() const noexcept;
+    [[nodiscard]] float GetPitchMax() const noexcept;
 
-        m_ActiveVoice = AudioManager::PlayOneShot(m_Clip, params);
-    }
+    void SetLooping(bool loop) noexcept;
+    [[nodiscard]] bool IsLooping() const noexcept;
 
-    void Stop() {
-        if (m_ActiveVoice != kInvalidVoiceHandle) {
-            AudioManager::StopVoice(m_ActiveVoice);
-            m_ActiveVoice = kInvalidVoiceHandle;
-        }
-    }
+    void SetSpatialized(bool spatial) noexcept;
+    [[nodiscard]] bool IsSpatialized() const noexcept;
 
-    void Pause() {
-        if (m_ActiveVoice != kInvalidVoiceHandle) {
-            AudioManager::PauseVoice(m_ActiveVoice);
-        }
-    }
+    void SetAttenuationDistances(float minDistance, float maxDistance) noexcept;
+    [[nodiscard]] float GetMinDistance() const noexcept;
+    [[nodiscard]] float GetMaxDistance() const noexcept;
 
-    void Resume() {
-        if (m_ActiveVoice != kInvalidVoiceHandle) {
-            AudioManager::ResumeVoice(m_ActiveVoice);
-        }
-    }
+    void SetPriority(uint8_t priority) noexcept;
+    [[nodiscard]] uint8_t GetPriority() const noexcept;
 
-    void SyncWorldPosition() {
-        if (m_ActiveVoice != kInvalidVoiceHandle && m_Params.SpatializedXZ) {
-            if (auto* go = GetGameObject()) {
-                if (auto* transform = go->GetTransform()) {
-                    AudioManager::SetVoiceWorldPosition(m_ActiveVoice, transform->GetWorldPosition());
-                }
-            }
-        }
-    }
-
-    [[nodiscard]] bool IsPlaying() const noexcept {
-        if (m_ActiveVoice == kInvalidVoiceHandle) {
-            return false;
-        }
-        return AudioManager::IsVoicePlaying(m_ActiveVoice);
-    }
-
-    [[nodiscard]] const std::shared_ptr<AudioClip>& GetClip() const noexcept { return m_Clip; }
-    [[nodiscard]] VoiceHandle GetActiveVoice() const noexcept { return m_ActiveVoice; }
-
-    void SetBus(AudioBus bus) noexcept { m_Params.Bus = bus; }
-    [[nodiscard]] AudioBus GetBus() const noexcept { return m_Params.Bus; }
-
-    void SetVolume(float volume) noexcept { m_Params.Volume = volume; }
-    [[nodiscard]] float GetVolume() const noexcept { return m_Params.Volume; }
-
-    void SetPitchRange(float minPitch, float maxPitch) noexcept {
-        m_Params.PitchMin = minPitch;
-        m_Params.PitchMax = maxPitch;
-    }
-    [[nodiscard]] float GetPitchMin() const noexcept { return m_Params.PitchMin; }
-    [[nodiscard]] float GetPitchMax() const noexcept { return m_Params.PitchMax; }
-
-    void SetLooping(bool loop) noexcept { m_Params.Loop = loop; }
-    [[nodiscard]] bool IsLooping() const noexcept { return m_Params.Loop; }
-
-    void SetSpatialized(bool spatial) noexcept { m_Params.SpatializedXZ = spatial; }
-    [[nodiscard]] bool IsSpatialized() const noexcept { return m_Params.SpatializedXZ; }
-
-    void SetAttenuationDistances(float minDistance, float maxDistance) noexcept {
-        m_Params.MinDistance = minDistance;
-        m_Params.MaxDistance = maxDistance;
-    }
-    [[nodiscard]] float GetMinDistance() const noexcept { return m_Params.MinDistance; }
-    [[nodiscard]] float GetMaxDistance() const noexcept { return m_Params.MaxDistance; }
-
-    void SetPriority(uint8_t priority) noexcept { m_Params.Priority = priority; }
-    [[nodiscard]] uint8_t GetPriority() const noexcept { return m_Params.Priority; }
-
-    [[nodiscard]] const SoundPlayParams& GetParams() const noexcept { return m_Params; }
-    void SetParams(const SoundPlayParams& params) noexcept { m_Params = params; }
+    [[nodiscard]] const SoundPlayParams& GetParams() const noexcept;
+    void SetParams(const SoundPlayParams& params) noexcept;
 
 private:
     std::shared_ptr<AudioClip> m_Clip{ nullptr };

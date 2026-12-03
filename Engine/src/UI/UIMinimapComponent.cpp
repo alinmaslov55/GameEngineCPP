@@ -82,4 +82,12 @@ void UIMinimapComponent::GenerateQuads(const glm::vec2& resolvedPos,
     }
 }
 
+std::vector<UIQuad> UIMinimapComponent::GenerateQuads(const glm::vec2& resolvedPos,
+                                                      const glm::vec2& resolvedSize,
+                                                      float borderScale) const {
+    std::vector<UIQuad> quads;
+    GenerateQuads(resolvedPos, resolvedSize, borderScale, quads);
+    return quads;
+}
+
 } // namespace Engine

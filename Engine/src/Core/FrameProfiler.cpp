@@ -62,6 +62,18 @@ void FrameProfiler::Reset() noexcept {
     m_FrameActive = false;
 }
 
+void FrameProfiler::SetCounters(const ProfileCounters& counters) noexcept {
+    m_Counters = counters;
+}
+
+const ProfileCounters& FrameProfiler::GetCounters() const noexcept {
+    return m_Counters;
+}
+
+uint64_t FrameProfiler::GetRecordedFrameCount() const noexcept {
+    return m_RecordedFrames;
+}
+
 ProfileSummary FrameProfiler::GetSummary(ProfileCategory cat) const noexcept {
     ProfileSummary summary{};
     const size_t cIdx = static_cast<size_t>(cat);

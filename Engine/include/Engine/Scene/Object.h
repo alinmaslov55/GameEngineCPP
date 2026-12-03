@@ -12,10 +12,10 @@ public:
     Object(uint64_t uuid, std::string_view name);
     virtual ~Object() = default;
 
-    [[nodiscard]] uint64_t GetUUID() const noexcept { return m_UUID; }
+    [[nodiscard]] uint64_t GetUUID() const noexcept;
 
-    [[nodiscard]] const std::string& GetName() const noexcept { return m_Name; }
-    void SetName(std::string_view name) { m_Name = name; }
+    [[nodiscard]] const std::string& GetName() const noexcept;
+    void SetName(std::string_view name);
 
 private:
     uint64_t m_UUID;

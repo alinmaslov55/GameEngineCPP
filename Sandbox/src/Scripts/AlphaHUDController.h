@@ -1,7 +1,7 @@
 #ifndef SANDBOX_ALPHA_HUD_CONTROLLER_H
 #define SANDBOX_ALPHA_HUD_CONTROLLER_H
 
-#include "Scripts/UIOverlaySystem.h"
+#include "Scripts/RunSummaryOverlay.h"
 #include "Scripts/WaveDirectorComponent.h"
 
 #include <Engine/Scene/Component.h>
@@ -30,22 +30,22 @@ class AlphaHUDController final : public Engine::Component {
 public:
     void Update(float deltaTime) override;
 
-    [[nodiscard]] bool IsSummaryOpen() const noexcept { return m_SummaryOverlay.IsOpen(); }
-    [[nodiscard]] Engine::UILabel* GetSummaryLabel() const noexcept { return m_SummaryOverlay.GetSummaryLabel(); }
+    [[nodiscard]] bool IsSummaryOpen() const noexcept;
+    [[nodiscard]] Engine::UILabel* GetSummaryLabel() const noexcept;
 
     void TriggerRetryRun();
     void TriggerReturnToSanctuary();
     void OnDestroy() override;
 
-    [[nodiscard]] Engine::UIPanel* GetHealthBar() const noexcept { return m_HealthBar; }
-    [[nodiscard]] Engine::UIPanel* GetTorchBar() const noexcept { return m_TorchBar; }
-    [[nodiscard]] Engine::UIPanel* GetRuneCooldownPanel() const noexcept { return m_RuneCooldownPanel; }
-    [[nodiscard]] Engine::UIPanel* GetBossBar() const noexcept { return m_BossBar; }
-    [[nodiscard]] Engine::UILabel* GetClockLabel() const noexcept { return m_ClockLabel; }
-    [[nodiscard]] Engine::UILabel* GetPhaseLabel() const noexcept { return m_PhaseLabel; }
-    [[nodiscard]] Engine::UILabel* GetResourcesLabel() const noexcept { return m_ResourcesLabel; }
-    [[nodiscard]] Engine::UIMinimapComponent* GetMinimap() const noexcept { return m_Minimap; }
-    [[nodiscard]] Engine::UIRadialWheelComponent* GetRadialWheel() const noexcept { return m_RadialWheel; }
+    [[nodiscard]] Engine::UIPanel* GetHealthBar() const noexcept;
+    [[nodiscard]] Engine::UIPanel* GetTorchBar() const noexcept;
+    [[nodiscard]] Engine::UIPanel* GetRuneCooldownPanel() const noexcept;
+    [[nodiscard]] Engine::UIPanel* GetBossBar() const noexcept;
+    [[nodiscard]] Engine::UILabel* GetClockLabel() const noexcept;
+    [[nodiscard]] Engine::UILabel* GetPhaseLabel() const noexcept;
+    [[nodiscard]] Engine::UILabel* GetResourcesLabel() const noexcept;
+    [[nodiscard]] Engine::UIMinimapComponent* GetMinimap() const noexcept;
+    [[nodiscard]] Engine::UIRadialWheelComponent* GetRadialWheel() const noexcept;
 
 private:
     void BuildHUD();

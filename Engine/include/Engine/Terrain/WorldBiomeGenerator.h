@@ -45,8 +45,8 @@ public:
         }
     }
 
-    [[nodiscard]] const WorldGenConfig& GetConfig() const noexcept { return m_Config; }
-    [[nodiscard]] const NoiseGenerator& GetNoise() const noexcept { return m_Noise; }
+    [[nodiscard]] const WorldGenConfig& GetConfig() const noexcept;
+    [[nodiscard]] const NoiseGenerator& GetNoise() const noexcept;
 
     [[nodiscard]] POISpawnDesc ComputeSuperCellPOI(int32_t superX, int32_t superZ, float chunkSizeMeters = 16.0f) const noexcept;
     [[nodiscard]] BiomeSample EvaluateBiomeAtXZ(float worldX, float worldZ, float chunkSizeMeters = 16.0f) const noexcept;

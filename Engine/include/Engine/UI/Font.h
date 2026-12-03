@@ -46,67 +46,28 @@ public:
     // The single atlas texture containing all characters
     std::shared_ptr<Texture> atlasTexture{nullptr};
 
-    void AddCharacter(char c, const Character& characterData) {
-        AddCharacter(static_cast<uint32_t>(static_cast<uint8_t>(c)), characterData);
-    }
+    void AddCharacter(char c, const Character& characterData);
 
-    void AddCharacter(uint32_t codepoint, const Character& characterData) {
-        if (codepoint < 256) {
-            m_AsciiTable[codepoint] = characterData;
-            m_HasAsciiChar[codepoint] = true;
-            m_Characters[static_cast<char>(codepoint)] = characterData;
-        } else {
-            m_ExtendedCharacters[codepoint] = characterData;
-        }
-    }
+    void AddCharacter(uint32_t codepoint, const Character& characterData);
 
-    const Character& GetCharacter(char c) const {
-        return GetCharacter(static_cast<uint32_t>(static_cast<uint8_t>(c)));
-    }
+    const Character& GetCharacter(char c) const;
 
-    const Character& GetCharacter(uint32_t codepoint) const {
-        if (codepoint < 256) {
-            if (m_HasAsciiChar[codepoint]) {
-                return m_AsciiTable[codepoint];
-            }
-        } else {
-            auto it = m_ExtendedCharacters.find(codepoint);
-            if (it != m_ExtendedCharacters.end()) {
-                return it->second;
-            }
-        }
+    const Character& GetCharacter(uint32_t codepoint) const;
 
-        // Silent fallback to '?' if present, avoiding disk flushes from log warnings
-        const auto qIdx = static_cast<uint8_t>('?');
-        if (m_HasAsciiChar[qIdx]) {
-            return m_AsciiTable[qIdx];
-        }
+    const std::unordered_map<char, Character>& GetCharacters() const;
 
-        static const Character s_EmptyCharacter{};
-        return s_EmptyCharacter;
-    }
+    void AddKerning(uint32_t firstCodepoint, uint32_t secondCodepoint, float amount);
 
-    const std::unordered_map<char, Character>& GetCharacters() const { return m_Characters; }
+    [[nodiscard]] float GetKerning(uint32_t firstCodepoint, uint32_t secondCodepoint) const noexcept;
 
-    void AddKerning(uint32_t firstCodepoint, uint32_t secondCodepoint, float amount) {
-        const uint64_t key = (static_cast<uint64_t>(firstCodepoint) << 32) | static_cast<uint64_t>(secondCodepoint);
-        m_KerningTable[key] = amount;
-    }
+    [[nodiscard]] const std::string& GetFilepath() const noexcept;
+    void SetFilepath(std::string_view path);
 
-    [[nodiscard]] float GetKerning(uint32_t firstCodepoint, uint32_t secondCodepoint) const noexcept {
-        const uint64_t key = (static_cast<uint64_t>(firstCodepoint) << 32) | static_cast<uint64_t>(secondCodepoint);
-        auto it = m_KerningTable.find(key);
-        return (it != m_KerningTable.end()) ? it->second : 0.0f;
-    }
+    [[nodiscard]] float GetLineHeight() const noexcept;
+    void SetLineHeight(float lineHeight) noexcept;
 
-    [[nodiscard]] const std::string& GetFilepath() const noexcept { return m_Filepath; }
-    void SetFilepath(std::string_view path) { m_Filepath = path; }
-
-    [[nodiscard]] float GetLineHeight() const noexcept { return m_LineHeight; }
-    void SetLineHeight(float lineHeight) noexcept { m_LineHeight = lineHeight; }
-
-    [[nodiscard]] float GetBase() const noexcept { return m_Base; }
-    void SetBase(float base) noexcept { m_Base = base; }
+    [[nodiscard]] float GetBase() const noexcept;
+    void SetBase(float base) noexcept;
 
     [[nodiscard]] glm::vec2 MeasureText(std::string_view utf8Text, float scale, float maxWrapWidth = 0.0f) const;
 

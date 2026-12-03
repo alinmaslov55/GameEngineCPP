@@ -73,11 +73,47 @@ AudioFormat AudioClip::DetectFormat(std::span<const uint8_t> headerBytes,
     return AudioFormat::Unknown;
 }
 
+bool AudioClip::IsValid() const noexcept {
+    return !m_Buffer.empty() && m_Spec.freq > 0 && m_Spec.channels > 0;
+}
+
+AudioFormat AudioClip::GetSourceFormat() const noexcept {
+    return m_SourceFormat;
+}
+
+const SDL_AudioSpec& AudioClip::GetSpec() const noexcept {
+    return m_Spec;
+}
+
+const Uint8* AudioClip::GetBuffer() const noexcept {
+    return m_Buffer.empty() ? nullptr : m_Buffer.data();
+}
+
+Uint32 AudioClip::GetLength() const noexcept {
+    return static_cast<Uint32>(m_Buffer.size());
+}
+
+int AudioClip::GetSampleRate() const noexcept {
+    return m_Spec.freq;
+}
+
+int AudioClip::GetChannels() const noexcept {
+    return m_Spec.channels;
+}
+
+uint64_t AudioClip::GetFrameCount() const noexcept {
+    return m_FrameCount;
+}
+
 float AudioClip::GetDurationSeconds() const noexcept {
     if (m_Spec.freq <= 0 || m_FrameCount == 0u) {
         return 0.0f;
     }
     return static_cast<float>(static_cast<double>(m_FrameCount) / static_cast<double>(m_Spec.freq));
+}
+
+const std::string& AudioClip::GetFilepath() const noexcept {
+    return m_Filepath;
 }
 
 bool AudioClip::LoadFromFile(const std::string& filepath) {

@@ -83,13 +83,13 @@ public:
                                                          float maxWorldRadius,
                                                          bool& outIsClamped) noexcept;
 
-    [[nodiscard]] const std::vector<uint8_t>& GetPixelBuffer() const noexcept { return m_DisplayBuffer; }
-    [[nodiscard]] const std::shared_ptr<Texture>& GetFogTexture() const noexcept { return m_FogTexture; }
-    [[nodiscard]] bool IsTextureDirty() const noexcept { return m_TextureDirty; }
+    [[nodiscard]] const std::vector<uint8_t>& GetPixelBuffer() const noexcept;
+    [[nodiscard]] const std::shared_ptr<Texture>& GetFogTexture() const noexcept;
+    [[nodiscard]] bool IsTextureDirty() const noexcept;
 
-    [[nodiscard]] const std::vector<MinimapPOIPin>& GetActivePins() const noexcept { return m_ActivePins; }
+    [[nodiscard]] const std::vector<MinimapPOIPin>& GetActivePins() const noexcept;
     void AddPin(const MinimapPOIPin& pin);
-    void ClearPins() { m_ActivePins.clear(); }
+    void ClearPins();
 
     void SyncGpuTexture();
 

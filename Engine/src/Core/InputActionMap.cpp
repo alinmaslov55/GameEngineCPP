@@ -136,6 +136,34 @@ SDL_GamepadAxis ParseGamepadAxisField(const nlohmann::json& j) {
 
 } // namespace
 
+size_t InputActionMap::TransparentStringHash::operator()(std::string_view sv) const noexcept {
+    return std::hash<std::string_view>{}(sv);
+}
+
+size_t InputActionMap::TransparentStringHash::operator()(const std::string& s) const noexcept {
+    return std::hash<std::string_view>{}(s);
+}
+
+size_t InputActionMap::TransparentStringHash::operator()(const char* s) const noexcept {
+    return std::hash<std::string_view>{}(s);
+}
+
+bool InputActionMap::IsValidScancode(SDL_Scancode key) noexcept {
+    return key > SDL_SCANCODE_UNKNOWN && static_cast<int>(key) < SDL_SCANCODE_COUNT;
+}
+
+bool InputActionMap::IsValidMouseButton(int button) noexcept {
+    return button >= 1 && static_cast<size_t>(button) < kMaxMouseButtons;
+}
+
+bool InputActionMap::IsValidGamepadButton(SDL_GamepadButton btn) noexcept {
+    return btn > SDL_GAMEPAD_BUTTON_INVALID && static_cast<int>(btn) < SDL_GAMEPAD_BUTTON_COUNT;
+}
+
+bool InputActionMap::IsValidGamepadAxis(SDL_GamepadAxis axis) noexcept {
+    return axis > SDL_GAMEPAD_AXIS_INVALID && static_cast<int>(axis) < SDL_GAMEPAD_AXIS_COUNT;
+}
+
 void InputActionMap::BindAction(std::string_view actionName, const ActionBinding& binding) {
     if (actionName.empty()) {
         return;

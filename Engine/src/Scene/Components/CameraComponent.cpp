@@ -103,6 +103,38 @@ void CameraComponent::SetDynamicZoomFactor(float factor01) noexcept {
     m_TargetZoomFactor = glm::clamp(factor01, 0.0f, 1.0f);
 }
 
+float CameraComponent::GetTrauma() const noexcept {
+    return m_Trauma;
+}
+
+glm::vec2 CameraComponent::GetShakeOffsetXZ() const noexcept {
+    return m_ShakeOffsetXZ;
+}
+
+const glm::vec3& CameraComponent::GetSmoothedFocalPoint() const noexcept {
+    return m_SmoothedFocalPoint;
+}
+
+const glm::vec3& CameraComponent::GetLogicalTargetPoint() const noexcept {
+    return m_LogicalTargetPoint;
+}
+
+const glm::vec2& CameraComponent::GetSmoothedAimOffset() const noexcept {
+    return m_SmoothedAimOffset;
+}
+
+const glm::vec2& CameraComponent::GetTargetAimDirection() const noexcept {
+    return m_TargetAimDirection;
+}
+
+float CameraComponent::GetCurrentDistance() const noexcept {
+    return m_CurrentDistance;
+}
+
+float CameraComponent::GetTargetZoomFactor() const noexcept {
+    return m_TargetZoomFactor;
+}
+
 void CameraComponent::ResetToTarget(const glm::vec3& targetPosition) noexcept {
     m_SmoothedFocalPoint = targetPosition;
     m_LogicalTargetPoint = targetPosition;
@@ -226,6 +258,10 @@ void CameraComponent::SyncFromTransform(const Transform* transform) {
 
     UpdateRig(dt, unscaledDt, targetPos);
     m_LastSyncedFrame = currentFrame;
+}
+
+void CameraComponent::SyncFromTransform(const Transform& transform) {
+    SyncFromTransform(&transform);
 }
 
 void CameraComponent::ForceSyncFromTransform(const Transform* transform) {

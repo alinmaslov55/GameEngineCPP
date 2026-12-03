@@ -27,9 +27,24 @@ bool UIButtonComponent::CanInteract() const noexcept {
     return go && go->IsActiveInHierarchy() && !go->IsPendingDestroy();
 }
 
+void UIButtonComponent::SetNeighbors(uint64_t up, uint64_t down, uint64_t left, uint64_t right) noexcept {
+    UpNeighborUUID = up;
+    DownNeighborUUID = down;
+    LeftNeighborUUID = left;
+    RightNeighborUUID = right;
+}
+
+ButtonState UIButtonComponent::GetState() const noexcept {
+    return m_State;
+}
+
 void UIButtonComponent::SetState(ButtonState state) noexcept {
     m_State = state;
     UpdateVisualTint();
+}
+
+bool UIButtonComponent::IsFocused() const noexcept {
+    return m_IsFocused;
 }
 
 void UIButtonComponent::SetFocused(bool focused) noexcept {
@@ -37,6 +52,10 @@ void UIButtonComponent::SetFocused(bool focused) noexcept {
         m_IsFocused = focused;
         UpdateVisualTint();
     }
+}
+
+UIButtonComponent* UIButtonComponent::GetFocusedButton() noexcept {
+    return s_FocusedButton;
 }
 
 void UIButtonComponent::SetFocusedButton(UIButtonComponent* button) noexcept {

@@ -3,6 +3,8 @@
 
 #include "Engine/Renderer/SubTexture2D.h"
 #include <glm/vec2.hpp>
+#include <cstddef>
+#include <cstdint>
 #include <vector>
 #include <memory>
 #include <string>
@@ -48,69 +50,24 @@ struct AnimationClip {
     // Events associated with this clip
     std::vector<AnimationEvent> Events;
 
-    AnimationClip(const std::string& clipName, float duration, bool isLooping = true)
-        : name(clipName), frameDuration(duration), loop(isLooping) {}
+    AnimationClip(const std::string& clipName, float duration, bool isLooping = true);
 
-    void AddFrame(const std::shared_ptr<SubTexture2D>& frame, float customDuration = -1.0f) {
-        frames.push_back(frame);
-        AnimationFrame af;
-        af.SubTex = frame;
-        af.DurationSeconds = (customDuration > 0.0f) ? customDuration : frameDuration;
-        Frames.push_back(std::move(af));
-    }
+    void AddFrame(const std::shared_ptr<SubTexture2D>& frame, float customDuration = -1.0f);
+    void AddFrame(const AnimationFrame& frame);
 
-    void AddFrame(const AnimationFrame& frame) {
-        frames.push_back(frame.SubTex);
-        Frames.push_back(frame);
-    }
+    void AddEvent(const AnimationEvent& ev);
+    void AddEvent(uint32_t frameIndex, std::string_view eventID, const glm::vec2& socketOffset = { 0.0f, 0.0f });
 
-    void AddEvent(const AnimationEvent& ev) {
-        Events.push_back(ev);
-    }
+    [[nodiscard]] const std::vector<AnimationEvent>& GetEvents() const noexcept;
+    [[nodiscard]] std::vector<AnimationEvent>& GetEventsMutable() noexcept;
 
-    void AddEvent(uint32_t frameIndex, std::string_view eventID, const glm::vec2& socketOffset = { 0.0f, 0.0f }) {
-        AnimationEvent ev;
-        ev.FrameIndex = frameIndex;
-        ev.EventID = std::string(eventID);
-        ev.SocketOffset = socketOffset;
-        Events.push_back(std::move(ev));
-    }
+    bool RemoveEvent(size_t index);
+    void ClearEvents() noexcept;
 
-    [[nodiscard]] const std::vector<AnimationEvent>& GetEvents() const noexcept { return Events; }
-    [[nodiscard]] std::vector<AnimationEvent>& GetEventsMutable() noexcept { return Events; }
+    void SetUniformFrameDuration(float durationSeconds) noexcept;
 
-    bool RemoveEvent(size_t index) {
-        if (index < Events.size()) {
-            Events.erase(Events.begin() + index);
-            return true;
-        }
-        return false;
-    }
-
-    void ClearEvents() noexcept { Events.clear(); }
-
-    void SetUniformFrameDuration(float durationSeconds) noexcept {
-        frameDuration = std::max(0.001f, durationSeconds);
-        for (auto& f : Frames) {
-            f.DurationSeconds = frameDuration;
-        }
-    }
-
-    [[nodiscard]] size_t GetFrameCount() const noexcept {
-        return !Frames.empty() ? Frames.size() : frames.size();
-    }
-
-    [[nodiscard]] float GetTotalDuration() const noexcept {
-        float total = 0.0f;
-        if (!Frames.empty()) {
-            for (const auto& f : Frames) {
-                total += f.DurationSeconds;
-            }
-        } else {
-            total = static_cast<float>(frames.size()) * frameDuration;
-        }
-        return total;
-    }
+    [[nodiscard]] size_t GetFrameCount() const noexcept;
+    [[nodiscard]] float GetTotalDuration() const noexcept;
 };
 
 } // namespace Engine

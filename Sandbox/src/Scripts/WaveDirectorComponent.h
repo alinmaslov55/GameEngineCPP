@@ -70,10 +70,10 @@ public:
     [[nodiscard]] const std::vector<NightPhaseConfig>& GetPhaseConfigs();
     void SetPhaseConfigs(std::vector<NightPhaseConfig> configs);
 
-    [[nodiscard]] float GetElapsedSeconds() const noexcept { return m_ElapsedSec; }
-    [[nodiscard]] NightPhase GetCurrentPhase() const noexcept { return m_Phase; }
-    [[nodiscard]] bool IsVictory() const noexcept { return m_Victory; }
-    [[nodiscard]] uint32_t GetTotalSpawned() const noexcept { return m_TotalSpawned; }
+    [[nodiscard]] float GetElapsedSeconds() const noexcept;
+    [[nodiscard]] NightPhase GetCurrentPhase() const noexcept;
+    [[nodiscard]] bool IsVictory() const noexcept;
+    [[nodiscard]] uint32_t GetTotalSpawned() const noexcept;
     [[nodiscard]] Engine::GameObject* GetActiveBoss() const noexcept;
     [[nodiscard]] size_t GetActiveBossCount() const noexcept;
 

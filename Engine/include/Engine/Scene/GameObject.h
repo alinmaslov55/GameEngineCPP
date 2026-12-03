@@ -46,38 +46,32 @@ enum class EntityLifecycle : uint8_t {
 
 class GameObject : public Object {
 public:
-    explicit GameObject(std::string_view name = "GameObject") : Object(name) {
-        ENGINE_CORE_DEBUG("GameObject '{}' created (UUID: {})", GetName(), GetUUID());
-        InitInlineTransform();
-    }
+    explicit GameObject(std::string_view name = "GameObject");
 
-    GameObject(uint64_t uuid, std::string_view name) : Object(uuid, name) {
-        ENGINE_CORE_DEBUG("GameObject '{}' created with UUID: {}", GetName(), GetUUID());
-        InitInlineTransform();
-    }
+    GameObject(uint64_t uuid, std::string_view name);
 
-    [[nodiscard]] Transform* GetTransform() noexcept { return &m_Transform; }
-    [[nodiscard]] const Transform* GetTransform() const noexcept { return &m_Transform; }
+    [[nodiscard]] Transform* GetTransform() noexcept;
+    [[nodiscard]] const Transform* GetTransform() const noexcept;
 
-    [[nodiscard]] Scene* GetScene() const noexcept { return m_Scene; }
+    [[nodiscard]] Scene* GetScene() const noexcept;
     void SetScene(Scene* scene) noexcept;
 
-    [[nodiscard]] bool HasFixedUpdate() const noexcept { return m_FixedUpdateComponentCount > 0; }
+    [[nodiscard]] bool HasFixedUpdate() const noexcept;
     void RegisterFixedUpdate();
     void UnregisterFixedUpdate();
     void RegisterPointLight();
     void UnregisterPointLight();
     void InvalidateSceneTerrainCache();
 
-    [[nodiscard]] ComponentMask128 GetComponentMask() const noexcept { return m_ComponentMask; }
+    [[nodiscard]] ComponentMask128 GetComponentMask() const noexcept;
 
     void SetTag(EntityTag tag) noexcept;
-    [[nodiscard]] EntityTag GetTag() const noexcept { return m_Tag; }
-    [[nodiscard]] bool HasTag(EntityTag tag) const noexcept { return m_Tag == tag; }
+    [[nodiscard]] EntityTag GetTag() const noexcept;
+    [[nodiscard]] bool HasTag(EntityTag tag) const noexcept;
 
-    void SetLayer(uint32_t layerMask) noexcept { m_LayerMask = layerMask; }
-    [[nodiscard]] uint32_t GetLayer() const noexcept { return m_LayerMask; }
-    [[nodiscard]] bool IsInLayer(uint32_t layerMask) const noexcept { return (m_LayerMask & layerMask) != 0; }
+    void SetLayer(uint32_t layerMask) noexcept;
+    [[nodiscard]] uint32_t GetLayer() const noexcept;
+    [[nodiscard]] bool IsInLayer(uint32_t layerMask) const noexcept;
 
     template<std::derived_from<Component> T>
     [[nodiscard]] bool HasComponent() const noexcept {
@@ -169,32 +163,15 @@ public:
         return rawPtr;
     }
 
-    void SetActive(bool active) noexcept {
-        if (m_Active == active) return;
-        const bool wasActiveInHier = m_ActiveInHierarchy;
-        m_Active = active;
-        const bool isActiveInHier = ComputeActiveInHierarchy();
-        if (wasActiveInHier != isActiveInHier) {
-            NotifyHierarchyActiveChanged();
-        }
-    }
+    void SetActive(bool active) noexcept;
 
-    [[nodiscard]] bool IsIteratingComponents() const noexcept { return m_ComponentIterationDepth > 0; }
+    [[nodiscard]] bool IsIteratingComponents() const noexcept;
     void FlushPendingComponentRemovals();
 
     class ScopedComponentIterationGuard {
     public:
-        explicit ScopedComponentIterationGuard(GameObject& go) noexcept : m_Go(go) {
-            ++m_Go.m_ComponentIterationDepth;
-        }
-        ~ScopedComponentIterationGuard() {
-            if (m_Go.m_ComponentIterationDepth > 0) {
-                --m_Go.m_ComponentIterationDepth;
-                if (m_Go.m_ComponentIterationDepth == 0 && m_Go.m_PendingRemovalCount > 0) {
-                    m_Go.FlushPendingComponentRemovals();
-                }
-            }
-        }
+        explicit ScopedComponentIterationGuard(GameObject& go) noexcept;
+        ~ScopedComponentIterationGuard();
         ScopedComponentIterationGuard(const ScopedComponentIterationGuard&) = delete;
         ScopedComponentIterationGuard& operator=(const ScopedComponentIterationGuard&) = delete;
         ScopedComponentIterationGuard(ScopedComponentIterationGuard&&) = delete;
@@ -204,66 +181,13 @@ public:
         GameObject& m_Go;
     };
 
-    void NotifyHierarchyActiveChanged() noexcept {
-        const bool activeInHier = ComputeActiveInHierarchy();
-        m_ActiveInHierarchy = activeInHier;
-        {
-            ScopedComponentIterationGuard guard(*this);
-            for (size_t i = 0; i < m_Components.size(); ++i) {
-                auto* comp = m_Components[i].get();
-                if (!comp || comp->IsPendingRemoval()) continue;
-                if (comp->IsEnabled()) {
-                    if (activeInHier) {
-                        comp->OnEnable();
-                    } else {
-                        comp->OnDisable();
-                    }
-                }
-            }
-        }
-        NotifyStaticSpatialColliderStateChanged(true);
-        SyncSceneHierarchyCaches();
-        SyncAllComponentPhaseRegistrations();
-        if (Transform* firstChild = m_Transform.GetFirstChild()) {
-            std::array<Transform*, 16> stackChildren{};
-            size_t count = 0;
-            for (Transform* c = firstChild; c != nullptr; c = c->GetNextSibling()) {
-                if (count < stackChildren.size()) {
-                    stackChildren[count++] = c;
-                } else {
-                    break;
-                }
-            }
-            if (count < stackChildren.size() || !stackChildren[15]->GetNextSibling()) {
-                for (size_t i = 0; i < count; ++i) {
-                    if (stackChildren[i]) {
-                        if (auto* childGo = stackChildren[i]->GetGameObject()) {
-                            if (childGo->IsActive() && !childGo->IsPendingDestroy()) {
-                                childGo->NotifyHierarchyActiveChanged();
-                            }
-                        }
-                    }
-                }
-            } else {
-                const auto childrenCopy = m_Transform.GetChildren();
-                for (auto* child : childrenCopy) {
-                    if (child) {
-                        if (auto* childGo = child->GetGameObject()) {
-                            if (childGo->IsActive() && !childGo->IsPendingDestroy()) {
-                                childGo->NotifyHierarchyActiveChanged();
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    void NotifyHierarchyActiveChanged() noexcept;
 
     [[nodiscard]] bool HasDynamicRigidbody() const noexcept;
     [[nodiscard]] bool HasStaticSpatialCollider() const noexcept;
     void NotifyStaticSpatialColliderStateChanged(bool forceOnDeactivate = false) const noexcept;
 
-    [[nodiscard]] bool IsActive() const noexcept { return m_Active; }
+    [[nodiscard]] bool IsActive() const noexcept;
 
     void DispatchCollisionEnter2D(const Collision2DInfo& info);
     void DispatchCollisionExit2D(GameObject* other);
@@ -271,116 +195,40 @@ public:
     void DispatchTriggerExit2D(GameObject* other);
 
     static constexpr uint32_t kInvalidPoolId = UINT32_MAX;
-    void SetPoolId(uint32_t poolId) noexcept { m_PoolId = poolId; }
-    [[nodiscard]] uint32_t GetPoolId() const noexcept { return m_PoolId; }
+    void SetPoolId(uint32_t poolId) noexcept;
+    [[nodiscard]] uint32_t GetPoolId() const noexcept;
     void SetPoolKey(std::string_view key);
     [[nodiscard]] std::string_view GetPoolKey() const noexcept;
-    [[nodiscard]] bool IsPooled() const noexcept { return m_PoolId != kInvalidPoolId; }
+    [[nodiscard]] bool IsPooled() const noexcept;
 
-    [[nodiscard]] bool IsInFreeList() const noexcept { return m_InFreeList; }
-    void SetInFreeList(bool inFreeList) noexcept { m_InFreeList = inFreeList; }
+    [[nodiscard]] bool IsInFreeList() const noexcept;
+    void SetInFreeList(bool inFreeList) noexcept;
 
     void OnPoolAcquire();
     void OnPoolRelease();
 
-    [[nodiscard]] bool IsActiveInHierarchy() const noexcept {
-        return m_ActiveInHierarchy;
-    }
+    [[nodiscard]] bool IsActiveInHierarchy() const noexcept;
 
-    [[nodiscard]] bool ComputeActiveInHierarchy() const noexcept {
-        if (!m_Active || IsPendingDestroy()) {
-            return false;
-        }
-        if (m_Transform.GetParent()) {
-            if (const auto* parentGo = m_Transform.GetParent()->GetGameObject()) {
-                return parentGo->ComputeActiveInHierarchy();
-            }
-        }
-        return true;
-    }
+    [[nodiscard]] bool ComputeActiveInHierarchy() const noexcept;
 
     void SyncComponentPhaseRegistration(Component* comp) noexcept;
     void SyncAllComponentPhaseRegistrations() noexcept;
     void UnregisterComponentPhases(Component* comp) noexcept;
     void MarkPendingDestroyHierarchyState() noexcept;
 
-    [[nodiscard]] EntityLifecycle GetLifecycleState() const noexcept { return m_LifecycleState; }
-    [[nodiscard]] bool IsPendingSpawn() const noexcept { return m_LifecycleState == EntityLifecycle::PendingSpawn; }
-    [[nodiscard]] bool IsAlive() const noexcept { return m_LifecycleState == EntityLifecycle::Alive; }
-    [[nodiscard]] bool IsPendingDestroy() const noexcept {
-        return m_LifecycleState == EntityLifecycle::PendingDestroy || m_LifecycleState == EntityLifecycle::Destroyed;
-    }
-    [[nodiscard]] bool IsDestroyed() const noexcept { return m_LifecycleState == EntityLifecycle::Destroyed; }
+    [[nodiscard]] EntityLifecycle GetLifecycleState() const noexcept;
+    [[nodiscard]] bool IsPendingSpawn() const noexcept;
+    [[nodiscard]] bool IsAlive() const noexcept;
+    [[nodiscard]] bool IsPendingDestroy() const noexcept;
+    [[nodiscard]] bool IsDestroyed() const noexcept;
 
-    void ProcessPendingStarts() {
-        if (!IsActiveInHierarchy()) return;
-        ScopedComponentIterationGuard guard(*this);
-        for (size_t i = 0; i < m_Components.size(); ++i) {
-            if (!IsActiveInHierarchy()) break;
-            auto* component = m_Components[i].get();
-            if (!component || !component->IsEnabled() || component->IsPendingRemoval()) continue;
-            if (!component->HasStarted()) {
-                component->SetStarted(true);
-                if (component->HasOverriddenStart()) {
-                    component->Start();
-                    SyncComponentPhaseRegistration(component);
-                }
-            }
-        }
-    }
+    void ProcessPendingStarts();
 
-    void Update(float deltaTime) {
-        if (!IsActiveInHierarchy()) return;
-        ScopedComponentIterationGuard guard(*this);
-        for (size_t i = 0; i < m_Components.size(); ++i) {
-            if (!IsActiveInHierarchy()) break;
-            auto* component = m_Components[i].get();
-            if (!component || !component->IsEnabled() || component->IsPendingRemoval()) continue;
-            if (!component->HasStarted()) {
-                component->SetStarted(true);
-                if (component->HasOverriddenStart()) {
-                    component->Start();
-                    SyncComponentPhaseRegistration(component);
-                }
-            }
-            if (!IsActiveInHierarchy()) break;
-            if (component->IsEnabled() && !component->IsPendingRemoval() && component->HasOverriddenUpdate()) {
-                component->Update(deltaTime);
-            }
-        }
-    }
+    void Update(float deltaTime);
 
-    void FixedUpdate(float fixedDeltaTime) {
-        if (!IsActiveInHierarchy()) return;
-        ScopedComponentIterationGuard guard(*this);
-        for (size_t i = 0; i < m_Components.size(); ++i) {
-            if (!IsActiveInHierarchy()) break;
-            auto* component = m_Components[i].get();
-            if (!component || !component->IsEnabled() || component->IsPendingRemoval()) continue;
-            if (!component->HasStarted()) {
-                component->SetStarted(true);
-                if (component->HasOverriddenStart()) {
-                    component->Start();
-                    SyncComponentPhaseRegistration(component);
-                }
-            }
-            if (!IsActiveInHierarchy()) break;
-            if (component->IsEnabled() && !component->IsPendingRemoval() && component->HasOverriddenFixedUpdate()) {
-                component->FixedUpdate(fixedDeltaTime);
-            }
-        }
-    }
+    void FixedUpdate(float fixedDeltaTime);
 
-    void LateUpdate(float deltaTime) {
-        if (!IsActiveInHierarchy()) return;
-        ScopedComponentIterationGuard guard(*this);
-        for (size_t i = 0; i < m_Components.size(); ++i) {
-            if (!IsActiveInHierarchy()) break;
-            auto* component = m_Components[i].get();
-            if (!component || !component->IsEnabled() || component->IsPendingRemoval() || !component->HasOverriddenLateUpdate()) continue;
-            component->LateUpdate(deltaTime);
-        }
-    }
+    void LateUpdate(float deltaTime);
 
     template<std::derived_from<Component> T>
     [[nodiscard]] T* GetComponent() const noexcept {
@@ -458,8 +306,8 @@ public:
         }
     }
 
-    [[nodiscard]] bool IsPhysicsDirtyQueued() const noexcept { return m_PhysicsDirtyQueued; }
-    void SetPhysicsDirtyQueued(bool queued) noexcept { m_PhysicsDirtyQueued = queued; }
+    [[nodiscard]] bool IsPhysicsDirtyQueued() const noexcept;
+    void SetPhysicsDirtyQueued(bool queued) noexcept;
 
     template<std::derived_from<Component> T>
     [[nodiscard]] std::vector<T*> GetComponents() const {
@@ -655,98 +503,7 @@ public:
         }
     }
 
-    bool RemoveComponent(Component* instance) {
-        if (!instance || instance == &m_Transform || instance->IsPendingRemoval()) {
-            return false;
-        }
-
-        auto foundIt = std::find_if(m_Components.begin(), m_Components.end(),
-            [instance](const std::unique_ptr<Component>& ptr) { return ptr.get() == instance; });
-        if (foundIt == m_Components.end()) {
-            return false;
-        }
-
-        Component* comp = foundIt->get();
-        ScopedComponentIterationGuard guard(*this);
-
-        const uint16_t removedExactID = comp->GetTypeID();
-        const uint16_t removedBaseID = comp->GetBaseTypeID();
-        const bool hasOverriddenFixedUpdate = comp->HasOverriddenFixedUpdate();
-
-        comp->m_Flags |= Component::kFlagPendingRemoval;
-        ++m_PendingRemovalCount;
-        const bool wasEnabledAndActive = comp->IsEnabled() && IsActiveInHierarchy();
-        comp->m_Flags &= static_cast<uint8_t>(~Component::kFlagEnabled);
-        UnregisterComponentPhases(comp);
-
-        if (wasEnabledAndActive) {
-            comp->OnDisable();
-        }
-
-        bool hasMoreOfExact = false;
-        bool hasMoreOfBase = false;
-        for (const auto& other : m_Components) {
-            Component* otherPtr = other.get();
-            if (!otherPtr || otherPtr == comp || otherPtr == &m_Transform || otherPtr->IsPendingRemoval()) continue;
-            if (otherPtr->GetTypeID() == removedExactID) {
-                hasMoreOfExact = true;
-            }
-            if (removedBaseID != Component::kInvalidTypeID &&
-                (otherPtr->GetTypeID() == removedBaseID || otherPtr->GetBaseTypeID() == removedBaseID)) {
-                hasMoreOfBase = true;
-            }
-        }
-
-        if (!hasMoreOfExact && removedExactID != Component::kInvalidTypeID) {
-            m_ComponentMask &= ~ComponentMask128::FromBit(removedExactID);
-        }
-        if (!hasMoreOfBase && removedBaseID != Component::kInvalidTypeID) {
-            m_ComponentMask &= ~ComponentMask128::FromBit(removedBaseID);
-        }
-
-        const uint16_t rigidbodyID = Detail::GetComponentTypeID<Rigidbody2D>();
-        const uint16_t tilemapID = Detail::GetComponentTypeID<Tilemap>();
-        const uint16_t colliderBaseID = Detail::GetComponentTypeID<Collider2D>();
-        const bool isTilemap = (removedExactID == tilemapID);
-        const bool isRigidbody = (removedExactID == rigidbodyID);
-        const bool isCollider = (removedExactID == colliderBaseID) || (removedBaseID == colliderBaseID);
-        if (isRigidbody || isTilemap || isCollider) {
-            NotifyPhysicsComponentRemoved(isTilemap, isRigidbody, comp);
-        }
-
-        if (hasOverriddenFixedUpdate) {
-            if (m_FixedUpdateComponentCount > 0) {
-                --m_FixedUpdateComponentCount;
-                if (m_FixedUpdateComponentCount == 0) {
-                    UnregisterFixedUpdate();
-                }
-            }
-        }
-
-        if (removedExactID == Detail::GetComponentTypeID<TerrainChunkManager>() ||
-            removedExactID == Detail::GetComponentTypeID<TerrainComponent>()) {
-            InvalidateSceneTerrainCache();
-        }
-
-        const uint16_t pointLightID = Detail::GetComponentTypeID<PointLightComponent>();
-        if (removedExactID == pointLightID) {
-            bool hasMorePointLights = false;
-            for (const auto& other : m_Components) {
-                const Component* otherPtr = other.get();
-                if (otherPtr && otherPtr != comp && otherPtr != &m_Transform &&
-                    !otherPtr->IsPendingRemoval() && otherPtr->GetTypeID() == pointLightID) {
-                    hasMorePointLights = true;
-                    break;
-                }
-            }
-            if (!hasMorePointLights) {
-                UnregisterPointLight();
-            }
-        }
-
-        ENGINE_CORE_DEBUG("GameObject '{}': Removed component instance", GetName());
-        return true;
-    }
+    bool RemoveComponent(Component* instance);
 
 private:
     friend class Scene;
@@ -757,12 +514,7 @@ private:
     void NotifyPhysicsComponentRemoved(bool removedIsTilemap, bool removedIsRigidbody, Component* removedComp = nullptr);
     void SyncSceneHierarchyCaches() noexcept;
 
-    void InitInlineTransform() noexcept {
-        const uint16_t typeID = Detail::GetComponentTypeID<Transform>();
-        m_Transform.m_GameObject = this;
-        m_Transform.m_TypeID = typeID;
-        m_ComponentMask |= ComponentMask128::FromBit(typeID);
-    }
+    void InitInlineTransform() noexcept;
 
     Scene* m_Scene{ nullptr };
     Transform m_Transform;

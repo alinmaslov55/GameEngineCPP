@@ -3,7 +3,8 @@
 #include "Engine/Scene/GameObject.h"
 #include "Engine/Scene/Component.h"
 #include "Engine/Scene/Components/LightComponents.h"
-#include "LifecycleTestHelpers.h"
+#include "CallbackLifecycleComponent.h"
+#include "LifecycleTrackerComponent.h"
 
 #include <string>
 #include <vector>
@@ -12,6 +13,28 @@ namespace {
 
 using Engine::TestHelpers::CallbackLifecycleComponent;
 using Engine::TestHelpers::LifecycleTrackerComponent;
+
+struct OrderTrackingComponent : public Engine::Component {
+    explicit OrderTrackingComponent(std::vector<std::string>& log, std::string name)
+        : m_Log(log), m_Name(std::move(name)) {}
+
+    void Update(float) override {
+        m_Log.push_back(m_Name + ":Update");
+    }
+
+    void LateUpdate(float) override {
+        m_Log.push_back(m_Name + ":LateUpdate");
+    }
+
+private:
+    std::vector<std::string>& m_Log;
+    std::string m_Name;
+};
+
+struct DeferredFixedComp : public Engine::Component {
+    int fixedCount = 0;
+    void FixedUpdate(float) override { ++fixedCount; }
+};
 
 TEST(DeferredLifecycleTest, DeferredSpawnInsideUpdateLoop) {
     Engine::Scene scene("DeferredSpawnTest");
@@ -393,32 +416,6 @@ TEST(DeferredLifecycleTest, ReentrantIterationDepthTracking) {
 }
 
 // Test 4: Scene::Update dispatches LateUpdate after all Updates
-namespace {
-
-struct OrderTrackingComponent : public Engine::Component {
-    explicit OrderTrackingComponent(std::vector<std::string>& log, std::string name)
-        : m_Log(log), m_Name(std::move(name)) {}
-
-    void Update(float) override {
-        m_Log.push_back(m_Name + ":Update");
-    }
-
-    void LateUpdate(float) override {
-        m_Log.push_back(m_Name + ":LateUpdate");
-    }
-
-private:
-    std::vector<std::string>& m_Log;
-    std::string m_Name;
-};
-
-struct DeferredFixedComp : public Engine::Component {
-    int fixedCount = 0;
-    void FixedUpdate(float) override { ++fixedCount; }
-};
-
-} // namespace
-
 TEST(DeferredLifecycleTest, SceneUpdateDispatchesLateUpdateAfterAllUpdates) {
     Engine::Scene scene("LateUpdateScene");
     std::vector<std::string> executionOrder;

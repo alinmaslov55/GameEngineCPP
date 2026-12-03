@@ -3,8 +3,6 @@
 
 #include <Engine/Scene/Component.h>
 
-#include <algorithm>
-#include <cmath>
 #include <cstdint>
 
 namespace Sandbox {
@@ -21,26 +19,9 @@ struct StatAccumulator {
     float RunAdditive = 0.0f;
     float TransientMultiplier = 1.0f;
 
-    void AddLayer(StatLayer layer, float delta) noexcept {
-        if (!std::isfinite(delta)) {
-            return;
-        }
-        if (layer == StatLayer::Permanent) {
-            PermanentAdditive += delta;
-        } else if (layer == StatLayer::Run) {
-            RunAdditive += delta;
-        }
-    }
-
-    void SetTransientMultiplier(float mult) noexcept {
-        TransientMultiplier = (std::isfinite(mult) && mult > 0.0f) ? mult : 1.0f;
-    }
-
-    [[nodiscard]] float Evaluate(float minValue = 0.01f) const noexcept {
-        const float sum = Base + PermanentAdditive + RunAdditive;
-        const float mult = (std::isfinite(TransientMultiplier) && TransientMultiplier > 0.0f) ? TransientMultiplier : 1.0f;
-        return std::max(minValue, sum * mult);
-    }
+    void AddLayer(StatLayer layer, float delta) noexcept;
+    void SetTransientMultiplier(float mult) noexcept;
+    [[nodiscard]] float Evaluate(float minValue = 0.01f) const noexcept;
 };
 
 class PlayerStatsComponent final : public Engine::Component {
@@ -56,15 +37,8 @@ public:
     float MoveSpeedMultiplier = 1.0f;
     float AttackSpeedMultiplier = 1.0f;
 
-    [[nodiscard]] float GetEffectiveMoveSpeedMultiplier() const noexcept {
-        const float legacy = (std::isfinite(MoveSpeedMultiplier) && MoveSpeedMultiplier > 0.0f) ? MoveSpeedMultiplier : 1.0f;
-        return MoveSpeed.Evaluate() * legacy;
-    }
-
-    [[nodiscard]] float GetEffectiveAttackSpeedMultiplier() const noexcept {
-        const float legacy = (std::isfinite(AttackSpeedMultiplier) && AttackSpeedMultiplier > 0.0f) ? AttackSpeedMultiplier : 1.0f;
-        return AttackSpeed.Evaluate() * legacy;
-    }
+    [[nodiscard]] float GetEffectiveMoveSpeedMultiplier() const noexcept;
+    [[nodiscard]] float GetEffectiveAttackSpeedMultiplier() const noexcept;
 
     // GAM-12 Branch & Root Synergy Stats
     float BonusDamage = 0.0f;
@@ -92,35 +66,11 @@ public:
     float QuakeRadius = 0.0f;
     float BeaconRegenRate = 0.0f;
 
-    void AddWood(int amount) noexcept {
-        if (amount > 0) {
-            Wood += amount;
-        }
-    }
-
-    void AddXP(int amount) noexcept {
-        if (amount > 0) {
-            XP += amount;
-        }
-    }
-
-    void AddRunAshes(int amount) noexcept {
-        if (amount > 0) {
-            RunAshes += amount;
-        }
-    }
-
-    void Heal(float amount) noexcept {
-        if (std::isfinite(amount) && amount > 0.0f) {
-            HP = std::min(MaxHP, HP + amount);
-        }
-    }
-
-    void TakeDamage(float amount) noexcept {
-        if (std::isfinite(amount) && amount > 0.0f) {
-            HP = std::max(0.0f, HP - amount);
-        }
-    }
+    void AddWood(int amount) noexcept;
+    void AddXP(int amount) noexcept;
+    void AddRunAshes(int amount) noexcept;
+    void Heal(float amount) noexcept;
+    void TakeDamage(float amount) noexcept;
 };
 
 } // namespace Sandbox

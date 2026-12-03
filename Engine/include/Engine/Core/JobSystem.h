@@ -2,6 +2,7 @@
 #define CORE_JOBSYSTEM_H
 
 #include "Engine/Core/JobHandle.h"
+#include "Engine/Core/QueuedJob.h"
 
 #include <algorithm>
 #include <array>
@@ -23,6 +24,7 @@
 namespace Engine {
 
 class PhysicsWorld2D;
+struct JobState;
 
 class JobSystem {
 public:
@@ -89,51 +91,15 @@ public:
 
     class JobRingBuffer {
     public:
-        JobRingBuffer() : m_Buffer(128) {}
+        JobRingBuffer();
 
-        void PushBack(QueuedJob job) {
-            if (m_Size == m_Buffer.size()) {
-                Grow();
-            }
-            const size_t mask = m_Buffer.size() - 1;
-            m_Buffer[(m_Head + m_Size) & mask] = std::move(job);
-            ++m_Size;
-        }
-
-        bool PopBack(QueuedJob& outJob) noexcept {
-            if (m_Size == 0) return false;
-            --m_Size;
-            const size_t mask = m_Buffer.size() - 1;
-            const size_t tail = (m_Head + m_Size) & mask;
-            outJob = std::move(m_Buffer[tail]);
-            m_Buffer[tail] = QueuedJob{};
-            return true;
-        }
-
-        bool PopFront(QueuedJob& outJob) noexcept {
-            if (m_Size == 0) return false;
-            const size_t mask = m_Buffer.size() - 1;
-            outJob = std::move(m_Buffer[m_Head]);
-            m_Buffer[m_Head] = QueuedJob{};
-            m_Head = (m_Head + 1) & mask;
-            --m_Size;
-            return true;
-        }
-
-        [[nodiscard]] bool Empty() const noexcept { return m_Size == 0; }
+        void PushBack(QueuedJob job);
+        bool PopBack(QueuedJob& outJob) noexcept;
+        bool PopFront(QueuedJob& outJob) noexcept;
+        [[nodiscard]] bool Empty() const noexcept;
 
     private:
-        void Grow() {
-            const size_t oldCap = m_Buffer.size();
-            const size_t newCap = oldCap * 2;
-            std::vector<QueuedJob> next(newCap);
-            const size_t oldMask = oldCap - 1;
-            for (size_t i = 0; i < m_Size; ++i) {
-                next[i] = std::move(m_Buffer[(m_Head + i) & oldMask]);
-            }
-            m_Buffer = std::move(next);
-            m_Head = 0;
-        }
+        void Grow();
 
         std::vector<QueuedJob> m_Buffer;
         size_t m_Head = 0;
@@ -142,39 +108,10 @@ public:
 
     class alignas(64) WorkerQueue {
     public:
-        void Push(QueuedJob job) {
-            std::lock_guard lock(m_Mutex);
-            m_Ring.PushBack(std::move(job));
-            m_ApproxSize.fetch_add(1, std::memory_order_release);
-        }
-
-        bool PopLocal(QueuedJob& outJob) {
-            if (m_ApproxSize.load(std::memory_order_acquire) == 0) {
-                return false;
-            }
-            std::lock_guard lock(m_Mutex);
-            if (!m_Ring.PopBack(outJob)) {
-                return false;
-            }
-            m_ApproxSize.fetch_sub(1, std::memory_order_release);
-            return true;
-        }
-
-        bool Steal(QueuedJob& outJob) {
-            if (m_ApproxSize.load(std::memory_order_acquire) == 0) {
-                return false;
-            }
-            std::lock_guard lock(m_Mutex);
-            if (!m_Ring.PopFront(outJob)) {
-                return false;
-            }
-            m_ApproxSize.fetch_sub(1, std::memory_order_release);
-            return true;
-        }
-
-        [[nodiscard]] bool Empty() const noexcept {
-            return m_ApproxSize.load(std::memory_order_acquire) == 0;
-        }
+        void Push(QueuedJob job);
+        bool PopLocal(QueuedJob& outJob);
+        bool Steal(QueuedJob& outJob);
+        [[nodiscard]] bool Empty() const noexcept;
 
     private:
         mutable std::mutex m_Mutex;
@@ -184,27 +121,9 @@ public:
 
     class alignas(64) GlobalQueue {
     public:
-        void Push(QueuedJob job) {
-            std::lock_guard lock(m_Mutex);
-            m_Ring.PushBack(std::move(job));
-            m_ApproxSize.fetch_add(1, std::memory_order_relaxed);
-        }
-
-        bool Pop(QueuedJob& outJob) {
-            if (m_ApproxSize.load(std::memory_order_relaxed) == 0) {
-                return false;
-            }
-            std::lock_guard lock(m_Mutex);
-            if (!m_Ring.PopFront(outJob)) {
-                return false;
-            }
-            m_ApproxSize.fetch_sub(1, std::memory_order_relaxed);
-            return true;
-        }
-
-        [[nodiscard]] bool Empty() const noexcept {
-            return m_ApproxSize.load(std::memory_order_relaxed) == 0;
-        }
+        void Push(QueuedJob job);
+        bool Pop(QueuedJob& outJob);
+        [[nodiscard]] bool Empty() const noexcept;
 
     private:
         mutable std::mutex m_Mutex;

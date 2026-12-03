@@ -16,6 +16,15 @@
 
 namespace {
 
+class ActiveHierarchyTracker final : public Engine::Component {
+public:
+    int enableCount = 0;
+    int disableCount = 0;
+
+    void OnEnable() override { ++enableCount; }
+    void OnDisable() override { ++disableCount; }
+};
+
 TEST(TransformHierarchyTest, LocalAndWorldMatrixComputations) {
     auto scene = std::make_shared<Engine::Scene>("TestScene");
     auto* go = scene->CreateGameObject("Root");
@@ -376,19 +385,6 @@ TEST(TransformHierarchyTest, ConcurrentGetWorldMatrixReadsAreRaceFree) {
 
     Engine::JobSystem::Shutdown();
 }
-
-namespace {
-
-class ActiveHierarchyTracker final : public Engine::Component {
-public:
-    int enableCount = 0;
-    int disableCount = 0;
-
-    void OnEnable() override { ++enableCount; }
-    void OnDisable() override { ++disableCount; }
-};
-
-} // namespace
 
 TEST(TransformHierarchyTest, ReparentingSyncsActiveInHierarchyAndRigidbody2D) {
     Engine::Scene scene("ReparentActiveScene");

@@ -95,4 +95,8 @@ glm::vec2 NoiseGenerator::DomainWarp2D(float x, float z, float amplitude) const 
     return { x + dx, z + dz };
 }
 
+uint64_t NoiseGenerator::GetSeed() const noexcept {
+    return m_Seed;
+}
+
 } // namespace Engine

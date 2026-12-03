@@ -43,6 +43,10 @@ std::shared_ptr<Scene> SceneManager::GetActiveScene() {
     return s_ActiveScene;
 }
 
+Scene* SceneManager::GetActiveSceneRaw() noexcept {
+    return s_ActiveScene.get();
+}
+
 void SceneManager::TransitionToScene(SceneFactoryFn nextSceneFactory, float fadeDurationSec) {
     if (!nextSceneFactory) {
         ENGINE_CORE_ERROR("SceneManager::TransitionToScene: Provided null nextSceneFactory");

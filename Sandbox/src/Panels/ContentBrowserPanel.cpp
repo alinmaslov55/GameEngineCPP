@@ -48,6 +48,14 @@ void ContentBrowserPanel::Refresh() {
     m_NeedsRefresh = true;
 }
 
+DioramaDropArchetype ContentBrowserPanel::GetDropArchetype() const {
+    return m_DropArchetype;
+}
+
+void ContentBrowserPanel::SetDropArchetype(DioramaDropArchetype archetype) {
+    m_DropArchetype = archetype;
+}
+
 void ContentBrowserPanel::RefreshEntries() {
     m_CachedEntries.clear();
     m_LastScannedDirectory = m_CurrentDirectory;

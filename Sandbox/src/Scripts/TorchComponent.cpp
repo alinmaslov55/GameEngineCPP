@@ -340,4 +340,20 @@ bool TorchComponent::IsShelteredBySafeLifeline(Engine::Scene& scene, Engine::Gam
     return false;
 }
 
+float TorchComponent::GetFuel01() const noexcept {
+    return (MaxFuel > 1e-4f) ? std::clamp(Fuel / MaxFuel, 0.0f, 1.0f) : 0.0f;
+}
+
+bool TorchComponent::IsAshFrenzy() const noexcept {
+    return Fuel > 0.0f && GetFuel01() <= AshFrenzyThreshold;
+}
+
+bool TorchComponent::IsDarknessDread() const noexcept {
+    return Fuel <= 0.0f;
+}
+
+float TorchComponent::GetCurrentRadius() const noexcept {
+    return m_CurrentRadius;
+}
+
 } // namespace Sandbox

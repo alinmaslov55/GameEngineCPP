@@ -25,48 +25,48 @@ public:
     void SetPerspective(float fovDegrees, float aspectRatio, float nearClip = 0.1f, float farClip = 250.0f);
     void SetAspectRatio(float aspectRatio);
 
-    [[nodiscard]] float GetFOVDegrees() const noexcept { return m_FOVDegrees; }
+    [[nodiscard]] float GetFOVDegrees() const noexcept;
     void SetFOVDegrees(float fovDegrees);
 
-    [[nodiscard]] FOVAdaptationMode GetFOVAdaptationMode() const noexcept { return m_FOVAdaptationMode; }
+    [[nodiscard]] FOVAdaptationMode GetFOVAdaptationMode() const noexcept;
     void SetFOVAdaptationMode(FOVAdaptationMode mode);
 
-    [[nodiscard]] float GetPortraitHorizontalFOVDegrees() const noexcept { return m_PortraitHorizontalFOVDegrees; }
+    [[nodiscard]] float GetPortraitHorizontalFOVDegrees() const noexcept;
     void SetPortraitHorizontalFOVDegrees(float horizontalFovDegrees);
 
     [[nodiscard]] float GetEffectiveVerticalFOVDegrees() const noexcept;
     [[nodiscard]] float GetEffectiveHorizontalFOVDegrees() const noexcept;
 
-    [[nodiscard]] float GetAspectRatio() const noexcept { return m_AspectRatio; }
-    [[nodiscard]] float GetNearClip() const noexcept { return m_NearClip; }
-    [[nodiscard]] float GetFarClip() const noexcept { return m_FarClip; }
+    [[nodiscard]] float GetAspectRatio() const noexcept;
+    [[nodiscard]] float GetNearClip() const noexcept;
+    [[nodiscard]] float GetFarClip() const noexcept;
 
-    [[nodiscard]] const glm::vec3& GetFocalPoint() const noexcept { return m_FocalPoint; }
+    [[nodiscard]] const glm::vec3& GetFocalPoint() const noexcept;
     void SetFocalPoint(const glm::vec3& focalPoint);
 
-    [[nodiscard]] float GetDistance() const noexcept { return m_Distance; }
+    [[nodiscard]] float GetDistance() const noexcept;
     void SetDistance(float distance);
 
-    [[nodiscard]] float GetPitchDegrees() const noexcept { return m_PitchDegrees; }
+    [[nodiscard]] float GetPitchDegrees() const noexcept;
     void SetPitchDegrees(float pitchDegrees);
 
-    [[nodiscard]] float GetYawDegrees() const noexcept { return m_YawDegrees; }
+    [[nodiscard]] float GetYawDegrees() const noexcept;
     void SetYawDegrees(float yawDegrees);
 
-    [[nodiscard]] const glm::vec3& GetPosition() const noexcept { FlushViewIfDirty(); return m_Position; }
-    [[nodiscard]] const glm::vec3& GetForward() const noexcept { FlushViewIfDirty(); return m_Forward; }
-    [[nodiscard]] const glm::vec3& GetRight() const noexcept { FlushViewIfDirty(); return m_Right; }
-    [[nodiscard]] const glm::vec3& GetUp() const noexcept { FlushViewIfDirty(); return m_Up; }
+    [[nodiscard]] const glm::vec3& GetPosition() const noexcept;
+    [[nodiscard]] const glm::vec3& GetForward() const noexcept;
+    [[nodiscard]] const glm::vec3& GetRight() const noexcept;
+    [[nodiscard]] const glm::vec3& GetUp() const noexcept;
 
     // Horizontal ground-plane basis vectors (Y = 0) for camera-relative movement & panning
-    [[nodiscard]] const glm::vec3& GetForwardXZ() const noexcept { FlushViewIfDirty(); return m_ForwardXZ; }
-    [[nodiscard]] const glm::vec3& GetRightXZ() const noexcept { FlushViewIfDirty(); return m_RightXZ; }
+    [[nodiscard]] const glm::vec3& GetForwardXZ() const noexcept;
+    [[nodiscard]] const glm::vec3& GetRightXZ() const noexcept;
 
-    [[nodiscard]] const glm::mat4& GetProjectionMatrix() const noexcept { return m_ProjectionMatrix; }
-    [[nodiscard]] const glm::mat4& GetViewMatrix() const noexcept { FlushViewIfDirty(); return m_ViewMatrix; }
-    [[nodiscard]] const glm::mat4& GetViewProjectionMatrix() const noexcept { FlushViewIfDirty(); return m_ViewProjectionMatrix; }
-    [[nodiscard]] const glm::mat4& GetInverseViewProjectionMatrix() const noexcept { FlushViewIfDirty(); return m_InverseViewProjectionMatrix; }
-    [[nodiscard]] const Frustum& GetFrustum() const noexcept { FlushViewIfDirty(); return m_Frustum; }
+    [[nodiscard]] const glm::mat4& GetProjectionMatrix() const noexcept;
+    [[nodiscard]] const glm::mat4& GetViewMatrix() const noexcept;
+    [[nodiscard]] const glm::mat4& GetViewProjectionMatrix() const noexcept;
+    [[nodiscard]] const glm::mat4& GetInverseViewProjectionMatrix() const noexcept;
+    [[nodiscard]] const Frustum& GetFrustum() const noexcept;
 
     // Unprojects Normalized Device Coordinates [-1, 1]^2 onto horizontal plane Y = planeY
     bool RaycastGroundPlane(const glm::vec2& ndc, float planeY, glm::vec3& outHitPoint) const;
@@ -76,11 +76,7 @@ public:
 
 private:
     void RecalculateProjection();
-    void FlushViewIfDirty() const noexcept {
-        if (m_ViewDirty) {
-            RecalculateView();
-        }
-    }
+    void FlushViewIfDirty() const noexcept;
     void RecalculateView() const noexcept;
     void UpdateDerivedMatrices() const noexcept;
 

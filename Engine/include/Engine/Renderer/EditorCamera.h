@@ -17,26 +17,26 @@ public:
     void Orbit(float deltaYawDegrees, float deltaPitchDegrees = 0.0f);
     void Reset();
 
-    const PerspectiveCamera& GetCamera() const { return m_Camera; }
-    PerspectiveCamera& GetCamera() { return m_Camera; }
+    const PerspectiveCamera& GetCamera() const;
+    PerspectiveCamera& GetCamera();
 
     // Focal point on the 3D ground plane
-    const glm::vec3& GetFocalPoint() const { return m_Camera.GetFocalPoint(); }
+    const glm::vec3& GetFocalPoint() const;
     void SetFocalPoint(const glm::vec3& focalPoint);
 
     // Position aliases for convenience / compatibility
-    const glm::vec3& GetPosition() const { return m_Camera.GetFocalPoint(); }
-    void SetPosition(const glm::vec3& focalPoint) { SetFocalPoint(focalPoint); }
+    const glm::vec3& GetPosition() const;
+    void SetPosition(const glm::vec3& focalPoint);
 
-    float GetDistance() const { return m_Camera.GetDistance(); }
+    float GetDistance() const;
     void SetDistance(float distance);
 
     // ZoomLevel aliases mapped to camera Distance for UI & test convenience
-    float GetZoomLevel() const { return m_Camera.GetDistance(); }
-    void SetZoomLevel(float distance) { SetDistance(distance); }
+    float GetZoomLevel() const;
+    void SetZoomLevel(float distance);
 
-    float GetYawDegrees() const { return m_Camera.GetYawDegrees(); }
-    float GetPitchDegrees() const { return m_Camera.GetPitchDegrees(); }
+    float GetYawDegrees() const;
+    float GetPitchDegrees() const;
 
 private:
     float m_DefaultDistance = 15.0f;

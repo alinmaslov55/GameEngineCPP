@@ -1,13 +1,13 @@
 #include "Scripts/AlphaHUDController.h"
 
-#include "Scripts/DeployableStructures.h"
+#include "Scripts/DeployableStructureComponent.h"
 #include "Scripts/HealthComponent.h"
+#include "Scripts/PlayerInteractionSensor.h"
 #include "Scripts/PlayerStatsComponent.h"
 #include "Scripts/RuneCasterComponent.h"
 #include "Scripts/RunProgressionComponent.h"
 #include "Scripts/RunSessionManager.h"
 #include "Scripts/RunTransitionService.h"
-#include "Scripts/SanctuaryHubComponents.h"
 #include "Scripts/SceneContext.h"
 #include "Scripts/TorchComponent.h"
 #include "Scripts/UIWidgetBuilder.h"
@@ -414,6 +414,50 @@ WaveDirectorComponent* AlphaHUDController::FindWaveDirector(Engine::Scene& scene
 void AlphaHUDController::CloseSummary() {
     auto* go = GetGameObject();
     m_SummaryOverlay.Close(go ? go->GetScene() : nullptr);
+}
+
+bool AlphaHUDController::IsSummaryOpen() const noexcept {
+    return m_SummaryOverlay.IsOpen();
+}
+
+Engine::UILabel* AlphaHUDController::GetSummaryLabel() const noexcept {
+    return m_SummaryOverlay.GetSummaryLabel();
+}
+
+Engine::UIPanel* AlphaHUDController::GetHealthBar() const noexcept {
+    return m_HealthBar;
+}
+
+Engine::UIPanel* AlphaHUDController::GetTorchBar() const noexcept {
+    return m_TorchBar;
+}
+
+Engine::UIPanel* AlphaHUDController::GetRuneCooldownPanel() const noexcept {
+    return m_RuneCooldownPanel;
+}
+
+Engine::UIPanel* AlphaHUDController::GetBossBar() const noexcept {
+    return m_BossBar;
+}
+
+Engine::UILabel* AlphaHUDController::GetClockLabel() const noexcept {
+    return m_ClockLabel;
+}
+
+Engine::UILabel* AlphaHUDController::GetPhaseLabel() const noexcept {
+    return m_PhaseLabel;
+}
+
+Engine::UILabel* AlphaHUDController::GetResourcesLabel() const noexcept {
+    return m_ResourcesLabel;
+}
+
+Engine::UIMinimapComponent* AlphaHUDController::GetMinimap() const noexcept {
+    return m_Minimap;
+}
+
+Engine::UIRadialWheelComponent* AlphaHUDController::GetRadialWheel() const noexcept {
+    return m_RadialWheel;
 }
 
 } // namespace Sandbox

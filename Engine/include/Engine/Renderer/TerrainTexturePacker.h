@@ -24,7 +24,7 @@ struct PackedTerrainSlice {
     std::vector<uint32_t> MipSizes;
     std::vector<glm::uvec2> MipDimensions;
 
-    [[nodiscard]] bool IsCompressed() const noexcept { return CompressedGLFormat != 0u; }
+    [[nodiscard]] bool IsCompressed() const noexcept;
 };
 
 /// @brief Pure CPU image resampling, companion-map discovery, and terrain channel-packing

@@ -1,6 +1,7 @@
 #include "Engine/Core/Application.h"
 #include "Engine/Core/Time.h"
 #include "Engine/Core/FrameProfiler.h"
+#include "Engine/Core/ScopedProfileTimer.h"
 #include "Engine/Core/Input.h"
 #include "Engine/Core/JobSystem.h"
 #include "Engine/Core/ResourceManager.h"
@@ -42,6 +43,14 @@ void ClearBackbuffer(const Window& window, const glm::vec4& color = {0.1f, 0.1f,
 } // namespace
 
 Application* Application::s_Instance = nullptr;
+
+Application& Application::Get() {
+    return *s_Instance;
+}
+
+Application* Application::TryGet() noexcept {
+    return s_Instance;
+}
 
 Application::Application() {
     s_Instance = this;
@@ -201,6 +210,24 @@ void Application::Render() {
 bool Application::IsRunning() const {
     return m_Running && !m_Window->ShouldClose();
 }
+
+Window& Application::GetWindow() {
+    return *m_Window;
+}
+
+const Window& Application::GetWindow() const {
+    return *m_Window;
+}
+
+bool Application::IsInitialized() const noexcept {
+    return m_Initialized;
+}
+
+#ifdef ENGINE_BUILD_EDITOR
+void Application::SetImGuiRenderCallback(std::function<void()> callback) {
+    m_ImGuiRenderCallback = std::move(callback);
+}
+#endif
 
 void Application::Close() {
     ENGINE_CORE_INFO("Application close requested");

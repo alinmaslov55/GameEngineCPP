@@ -22,13 +22,7 @@ struct TerrainLayer {
     float TilingScale = 0.45f; // UV repeats per world meter
     float Glossiness = 0.15f;  // Specular glossiness [0..1] packed into NormalRoughnessArray.a
 
-    [[nodiscard]] const std::string& GetDiffuseFilepath() const noexcept {
-        if (!DiffusePath.empty()) {
-            return DiffusePath;
-        }
-        static const std::string kEmpty;
-        return LayerTexture ? LayerTexture->GetFilepath() : kEmpty;
-    }
+    [[nodiscard]] const std::string& GetDiffuseFilepath() const noexcept;
 };
 
 class TerrainComponent final : public Component {
@@ -53,20 +47,20 @@ public:
                      uint32_t splatHeight = 128);
     ~TerrainComponent() override = default;
 
-    float GetWidth() const { return m_Width; }
+    float GetWidth() const;
     void SetWidth(float width);
 
-    float GetDepth() const { return m_Depth; }
+    float GetDepth() const;
     void SetDepth(float depth);
 
-    uint32_t GetSplatWidth() const { return m_SplatWidth; }
-    uint32_t GetSplatHeight() const { return m_SplatHeight; }
+    uint32_t GetSplatWidth() const;
+    uint32_t GetSplatHeight() const;
     void ResizeSplatmap(uint32_t newWidth, uint32_t newHeight);
 
-    float GetBlendSharpness() const { return m_BlendSharpness; }
+    float GetBlendSharpness() const;
     void SetBlendSharpness(float sharpness);
 
-    float GetEdgeDarkening() const { return m_EdgeDarkening; }
+    float GetEdgeDarkening() const;
     void SetEdgeDarkening(float darkening);
 
     void SetLayerTexture(uint32_t layerIndex, const std::shared_ptr<Texture>& texture);
@@ -77,7 +71,7 @@ public:
     void SetLayerGlossiness(uint32_t layerIndex, float glossiness);
     const TerrainLayer& GetLayer(uint32_t layerIndex) const;
     TerrainLayer& GetLayer(uint32_t layerIndex);
-    const std::array<TerrainLayer, MaxLayers>& GetLayers() const { return m_Layers; }
+    const std::array<TerrainLayer, MaxLayers>& GetLayers() const;
 
     // Splatmap CPU manipulation (headless-safe; sum of all 8 weights == 255 invariant)
     void FillLayer(uint32_t layerIndex);
@@ -102,9 +96,7 @@ public:
                             float radius,
                             float strength = 1.0f,
                             const glm::vec3& terrainOrigin = glm::vec3(0.0f),
-                            const glm::vec3& terrainScale = glm::vec3(1.0f)) {
-        PaintWorldBrush(centerXZ.x, centerXZ.y, terrainOrigin, terrainScale, layerIdx, radius, 0.65f, strength);
-    }
+                            const glm::vec3& terrainScale = glm::vec3(1.0f));
 
     // CPU surface query API
     [[nodiscard]] SurfaceSample SampleSurfaceAtXZ(float worldX,
@@ -122,14 +114,14 @@ public:
                            float falloff = 0.65f,
                            float strength = 1.0f);
 
-    const std::vector<uint8_t>& GetSplatData() const { return m_SplatData; }
-    const std::vector<uint8_t>& GetSplatData1() const { return m_SplatData1; }
+    const std::vector<uint8_t>& GetSplatData() const;
+    const std::vector<uint8_t>& GetSplatData1() const;
 
-    const std::string& GetSplatmapPath() const { return m_SplatmapPath; }
-    void SetSplatmapPath(const std::string& path) { m_SplatmapPath = path; }
+    const std::string& GetSplatmapPath() const;
+    void SetSplatmapPath(const std::string& path);
 
-    bool HasUnsavedMemoryEdits() const { return m_HasUnsavedMemoryEdits; }
-    void ClearUnsavedMemoryEdits() { m_HasUnsavedMemoryEdits = false; }
+    bool HasUnsavedMemoryEdits() const;
+    void ClearUnsavedMemoryEdits();
 
     bool SaveSplatmapToPNG(const std::string& resolvedFilepath);
     bool LoadSplatmapFromPNG(const std::string& resolvedFilepath);

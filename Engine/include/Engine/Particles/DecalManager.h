@@ -38,11 +38,11 @@ public:
     void ClearInChunk(int32_t cx, int32_t cz, float chunkSize);
     void Clear() noexcept;
 
-    [[nodiscard]] uint32_t GetActiveCount() const noexcept { return m_Count; }
-    [[nodiscard]] uint32_t GetCapacity() const noexcept { return m_Capacity; }
+    [[nodiscard]] uint32_t GetActiveCount() const noexcept;
+    [[nodiscard]] uint32_t GetCapacity() const noexcept;
     [[nodiscard]] const GroundDecal& GetActiveDecal(uint32_t logicalIndex) const noexcept;
-    [[nodiscard]] uint32_t GetLastRenderedCount() const noexcept { return m_LastRenderedCount; }
-    [[nodiscard]] uint32_t GetLastCulledCount() const noexcept { return m_LastCulledCount; }
+    [[nodiscard]] uint32_t GetLastRenderedCount() const noexcept;
+    [[nodiscard]] uint32_t GetLastCulledCount() const noexcept;
 
     [[nodiscard]] static float ComputeEffectiveAlpha(const GroundDecal& decal) noexcept;
 

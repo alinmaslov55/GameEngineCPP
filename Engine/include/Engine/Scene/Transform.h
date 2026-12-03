@@ -26,37 +26,22 @@ public:
     Transform(Transform&&) = delete;
     Transform& operator=(Transform&&) = delete;
 
-    void SnapshotPrevious() noexcept {
-        prevPosition = position;
-        prevRotation = rotation;
-    }
+    void SnapshotPrevious() noexcept;
 
-    [[nodiscard]] glm::vec3 GetInterpolatedPosition(float alpha) const noexcept {
-        return glm::mix(prevPosition, position, glm::clamp(alpha, 0.0f, 1.0f));
-    }
+    [[nodiscard]] glm::vec3 GetInterpolatedPosition(float alpha) const noexcept;
 
-    [[nodiscard]] glm::vec3 GetInterpolatedRotation(float alpha) const noexcept {
-        return glm::mix(prevRotation, rotation, glm::clamp(alpha, 0.0f, 1.0f));
-    }
+    [[nodiscard]] glm::vec3 GetInterpolatedRotation(float alpha) const noexcept;
 
-    void Translate(const glm::vec3& translation) {
-        position += translation;
-        SetDirty();
-        NotifySpatialTransformChanged();
-    }
+    void Translate(const glm::vec3& translation);
 
-    void Rotate(const glm::vec3& eulerAngles) {
-        rotation += eulerAngles;
-        SetDirty();
-        NotifySpatialTransformChanged();
-    }
+    void Rotate(const glm::vec3& eulerAngles);
 
     // Hierarchy management (intrusive sibling list: m_FirstChild -> m_NextSibling)
     bool SetParent(Transform* newParent, bool keepWorldTransform = true);
-    [[nodiscard]] Transform* GetParent() const noexcept { return m_Parent; }
-    [[nodiscard]] Transform* GetFirstChild() const noexcept { return m_FirstChild; }
-    [[nodiscard]] Transform* GetNextSibling() const noexcept { return m_NextSibling; }
-    [[nodiscard]] bool HasChildren() const noexcept { return m_FirstChild != nullptr; }
+    [[nodiscard]] Transform* GetParent() const noexcept;
+    [[nodiscard]] Transform* GetFirstChild() const noexcept;
+    [[nodiscard]] Transform* GetNextSibling() const noexcept;
+    [[nodiscard]] bool HasChildren() const noexcept;
     [[nodiscard]] std::vector<Transform*> GetChildren() const;
     [[nodiscard]] bool IsDescendantOf(const Transform* ancestor) const noexcept;
 
@@ -94,7 +79,7 @@ public:
 
     // Matrices and world coordinate queries
     [[nodiscard]] glm::mat4 GetLocalMatrix() const noexcept;
-    [[nodiscard]] const glm::mat4& GetTransformMatrix() const noexcept { return GetWorldMatrix(); }
+    [[nodiscard]] const glm::mat4& GetTransformMatrix() const noexcept;
     [[nodiscard]] const glm::mat4& GetWorldMatrix() const noexcept;
     void UpdateWorldMatrixFromParent() const noexcept;
 

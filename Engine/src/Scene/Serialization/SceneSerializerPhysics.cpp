@@ -7,43 +7,8 @@
 
 namespace Engine::Serialization {
 
-void SerializeRigidbody2D(const GameObject* go, json& compsJson) {
-    auto* rb2d = go->GetComponent<Rigidbody2D>();
-    if (!rb2d) return;
-
-    glm::vec2 linearVel = rb2d->InitialLinearVelocityXZ;
-    float verticalVel = rb2d->VerticalVelocity;
-    if (rb2d->IsStasisFrozen()) {
-        linearVel = rb2d->GetStasisCachedVelocityXZ();
-        verticalVel = rb2d->GetStasisCachedVerticalVelocity();
-    } else if (rb2d->RuntimeBody.IsValid()) {
-        linearVel = rb2d->GetVelocityXZ();
-    }
-
-    compsJson["Rigidbody2D"] = {
-        {"Enabled", rb2d->IsEnabled()},
-        {"BodyType", static_cast<int>(rb2d->Type)},
-        {"FixedRotation", rb2d->FixedRotation},
-        {"LinearDamping", rb2d->LinearDamping},
-        {"UseTerrainFriction", rb2d->UseTerrainFriction},
-        {"AngularDamping", rb2d->AngularDamping},
-        {"GravityScaleY", rb2d->GravityScaleY},
-        {"MassMultiplier", rb2d->MassMultiplier},
-        {"IsBullet", rb2d->IsBullet},
-        {"UseGravityY", rb2d->UseGravityY},
-        {"GravityY", rb2d->GravityY},
-        {"GroundLevelY", rb2d->GroundLevelY},
-        {"GroundRestitutionY", rb2d->GroundRestitutionY},
-        {"AirborneClearanceHeight", rb2d->AirborneClearanceHeight},
-        {"EnableAirbornePassThrough", rb2d->EnableAirbornePassThrough},
-        {"AirbornePassThroughMask", rb2d->AirbornePassThroughMask},
-        {"InitialLinearVelocityXZ", ToJson(linearVel)},
-        {"VerticalVelocity", verticalVel},
-        {"IsStasisFrozen", rb2d->IsStasisFrozen()}
-    };
-}
-
 namespace {
+
 json SerializeSingleBoxCollider2D(const BoxCollider2D* collider) {
     return {
         {"Enabled", collider->IsEnabled()},
@@ -93,7 +58,94 @@ json SerializeSingleCapsuleCollider2D(const CapsuleCollider2D* collider) {
         {"GroupIndex", collider->GroupIndex}
     };
 }
+
+void DeserializeSingleBoxCollider2D(GameObject* go, const json& bcJson) {
+    if (!bcJson.is_object()) return;
+    auto* collider = go->AddComponent<BoxCollider2D>();
+    collider->SetEnabled(bcJson.value("Enabled", true));
+    if (bcJson.contains("Size"))   collider->size = AsVec2(bcJson["Size"], collider->size);
+    if (bcJson.contains("Offset")) collider->offset = AsVec2(bcJson["Offset"], collider->offset);
+    collider->Density = bcJson.value("Density", 1.0f);
+    collider->Friction = bcJson.value("Friction", 0.5f);
+    collider->Restitution = bcJson.value("Restitution", 0.0f);
+    collider->RestitutionThreshold = bcJson.value("RestitutionThreshold", 0.5f);
+    collider->IsSensor = bcJson.value("IsSensor", false);
+    collider->EnableHitEvents = bcJson.value("EnableHitEvents", true);
+    collider->CategoryBits = bcJson.value("CategoryBits", PhysicsLayer::Default);
+    collider->MaskBits = bcJson.value("MaskBits", PhysicsLayer::All);
+    collider->GroupIndex = bcJson.value("GroupIndex", 0);
+}
+
+void DeserializeSingleCircleCollider2D(GameObject* go, const json& ccJson) {
+    if (!ccJson.is_object()) return;
+    auto* collider = go->AddComponent<CircleCollider2D>();
+    collider->SetEnabled(ccJson.value("Enabled", true));
+    collider->Radius = ccJson.value("Radius", 0.45f);
+    if (ccJson.contains("OffsetXZ")) collider->OffsetXZ = AsVec2(ccJson["OffsetXZ"], collider->OffsetXZ);
+    collider->Density = ccJson.value("Density", 1.0f);
+    collider->Friction = ccJson.value("Friction", 0.5f);
+    collider->Restitution = ccJson.value("Restitution", 0.15f);
+    collider->IsSensor = ccJson.value("IsSensor", false);
+    collider->EnableHitEvents = ccJson.value("EnableHitEvents", true);
+    collider->CategoryBits = ccJson.value("CategoryBits", PhysicsLayer::Default);
+    collider->MaskBits = ccJson.value("MaskBits", PhysicsLayer::All);
+    collider->GroupIndex = ccJson.value("GroupIndex", 0);
+}
+
+void DeserializeSingleCapsuleCollider2D(GameObject* go, const json& capJson) {
+    if (!capJson.is_object()) return;
+    auto* collider = go->AddComponent<CapsuleCollider2D>();
+    collider->SetEnabled(capJson.value("Enabled", true));
+    if (capJson.contains("Center1")) collider->Center1 = AsVec2(capJson["Center1"], collider->Center1);
+    if (capJson.contains("Center2")) collider->Center2 = AsVec2(capJson["Center2"], collider->Center2);
+    collider->Radius = capJson.value("Radius", 0.35f);
+    collider->Density = capJson.value("Density", 1.0f);
+    collider->Friction = capJson.value("Friction", 0.5f);
+    collider->Restitution = capJson.value("Restitution", 0.15f);
+    collider->IsSensor = capJson.value("IsSensor", false);
+    collider->EnableHitEvents = capJson.value("EnableHitEvents", true);
+    collider->CategoryBits = capJson.value("CategoryBits", PhysicsLayer::Default);
+    collider->MaskBits = capJson.value("MaskBits", PhysicsLayer::All);
+    collider->GroupIndex = capJson.value("GroupIndex", 0);
+}
+
 } // namespace
+
+void SerializeRigidbody2D(const GameObject* go, json& compsJson) {
+    auto* rb2d = go->GetComponent<Rigidbody2D>();
+    if (!rb2d) return;
+
+    glm::vec2 linearVel = rb2d->InitialLinearVelocityXZ;
+    float verticalVel = rb2d->VerticalVelocity;
+    if (rb2d->IsStasisFrozen()) {
+        linearVel = rb2d->GetStasisCachedVelocityXZ();
+        verticalVel = rb2d->GetStasisCachedVerticalVelocity();
+    } else if (rb2d->RuntimeBody.IsValid()) {
+        linearVel = rb2d->GetVelocityXZ();
+    }
+
+    compsJson["Rigidbody2D"] = {
+        {"Enabled", rb2d->IsEnabled()},
+        {"BodyType", static_cast<int>(rb2d->Type)},
+        {"FixedRotation", rb2d->FixedRotation},
+        {"LinearDamping", rb2d->LinearDamping},
+        {"UseTerrainFriction", rb2d->UseTerrainFriction},
+        {"AngularDamping", rb2d->AngularDamping},
+        {"GravityScaleY", rb2d->GravityScaleY},
+        {"MassMultiplier", rb2d->MassMultiplier},
+        {"IsBullet", rb2d->IsBullet},
+        {"UseGravityY", rb2d->UseGravityY},
+        {"GravityY", rb2d->GravityY},
+        {"GroundLevelY", rb2d->GroundLevelY},
+        {"GroundRestitutionY", rb2d->GroundRestitutionY},
+        {"AirborneClearanceHeight", rb2d->AirborneClearanceHeight},
+        {"EnableAirbornePassThrough", rb2d->EnableAirbornePassThrough},
+        {"AirbornePassThroughMask", rb2d->AirbornePassThroughMask},
+        {"InitialLinearVelocityXZ", ToJson(linearVel)},
+        {"VerticalVelocity", verticalVel},
+        {"IsStasisFrozen", rb2d->IsStasisFrozen()}
+    };
+}
 
 void SerializeBoxCollider2D(const GameObject* go, json& compsJson) {
     auto colliders = go->GetComponents<BoxCollider2D>();
@@ -168,58 +220,6 @@ void DeserializeRigidbody2D(GameObject* go, const json& rbJson, const std::strin
         rb2d->SetStasisFrozen(true);
     }
 }
-
-namespace {
-void DeserializeSingleBoxCollider2D(GameObject* go, const json& bcJson) {
-    if (!bcJson.is_object()) return;
-    auto* collider = go->AddComponent<BoxCollider2D>();
-    collider->SetEnabled(bcJson.value("Enabled", true));
-    if (bcJson.contains("Size"))   collider->size = AsVec2(bcJson["Size"], collider->size);
-    if (bcJson.contains("Offset")) collider->offset = AsVec2(bcJson["Offset"], collider->offset);
-    collider->Density = bcJson.value("Density", 1.0f);
-    collider->Friction = bcJson.value("Friction", 0.5f);
-    collider->Restitution = bcJson.value("Restitution", 0.0f);
-    collider->RestitutionThreshold = bcJson.value("RestitutionThreshold", 0.5f);
-    collider->IsSensor = bcJson.value("IsSensor", false);
-    collider->EnableHitEvents = bcJson.value("EnableHitEvents", true);
-    collider->CategoryBits = bcJson.value("CategoryBits", PhysicsLayer::Default);
-    collider->MaskBits = bcJson.value("MaskBits", PhysicsLayer::All);
-    collider->GroupIndex = bcJson.value("GroupIndex", 0);
-}
-
-void DeserializeSingleCircleCollider2D(GameObject* go, const json& ccJson) {
-    if (!ccJson.is_object()) return;
-    auto* collider = go->AddComponent<CircleCollider2D>();
-    collider->SetEnabled(ccJson.value("Enabled", true));
-    collider->Radius = ccJson.value("Radius", 0.45f);
-    if (ccJson.contains("OffsetXZ")) collider->OffsetXZ = AsVec2(ccJson["OffsetXZ"], collider->OffsetXZ);
-    collider->Density = ccJson.value("Density", 1.0f);
-    collider->Friction = ccJson.value("Friction", 0.5f);
-    collider->Restitution = ccJson.value("Restitution", 0.15f);
-    collider->IsSensor = ccJson.value("IsSensor", false);
-    collider->EnableHitEvents = ccJson.value("EnableHitEvents", true);
-    collider->CategoryBits = ccJson.value("CategoryBits", PhysicsLayer::Default);
-    collider->MaskBits = ccJson.value("MaskBits", PhysicsLayer::All);
-    collider->GroupIndex = ccJson.value("GroupIndex", 0);
-}
-
-void DeserializeSingleCapsuleCollider2D(GameObject* go, const json& capJson) {
-    if (!capJson.is_object()) return;
-    auto* collider = go->AddComponent<CapsuleCollider2D>();
-    collider->SetEnabled(capJson.value("Enabled", true));
-    if (capJson.contains("Center1")) collider->Center1 = AsVec2(capJson["Center1"], collider->Center1);
-    if (capJson.contains("Center2")) collider->Center2 = AsVec2(capJson["Center2"], collider->Center2);
-    collider->Radius = capJson.value("Radius", 0.35f);
-    collider->Density = capJson.value("Density", 1.0f);
-    collider->Friction = capJson.value("Friction", 0.5f);
-    collider->Restitution = capJson.value("Restitution", 0.15f);
-    collider->IsSensor = capJson.value("IsSensor", false);
-    collider->EnableHitEvents = capJson.value("EnableHitEvents", true);
-    collider->CategoryBits = capJson.value("CategoryBits", PhysicsLayer::Default);
-    collider->MaskBits = capJson.value("MaskBits", PhysicsLayer::All);
-    collider->GroupIndex = capJson.value("GroupIndex", 0);
-}
-} // namespace
 
 void DeserializeBoxCollider2D(GameObject* go, const json& bcJson, const std::string&) {
     if (bcJson.is_array()) {

@@ -39,10 +39,10 @@ public:
         SetSubData(data.data(), static_cast<uint32_t>(data.size_bytes()), offset);
     }
 
-    [[nodiscard]] uint32_t GetCapacity() const noexcept { return m_Capacity; }
+    [[nodiscard]] uint32_t GetCapacity() const noexcept;
 
-    [[nodiscard]] const BufferLayout& GetLayout() const noexcept { return m_Layout; }
-    void SetLayout(const BufferLayout& layout) { m_Layout = layout; }
+    [[nodiscard]] const BufferLayout& GetLayout() const noexcept;
+    void SetLayout(const BufferLayout& layout);
 
 private:
     uint32_t m_RendererID{0};

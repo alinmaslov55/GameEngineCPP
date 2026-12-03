@@ -41,6 +41,26 @@ void Time::Init() {
     ENGINE_CORE_INFO("Time system initialized");
 }
 
+float Time::GetDeltaTime() noexcept {
+    return s_DeltaTime;
+}
+
+float Time::GetUnscaledDeltaTime() noexcept {
+    return s_UnscaledDeltaTime;
+}
+
+float Time::GetTotalTime() noexcept {
+    return s_TotalTime;
+}
+
+float Time::GetUnscaledTotalTime() noexcept {
+    return s_UnscaledTotalTime;
+}
+
+uint64_t Time::GetFrameCount() noexcept {
+    return s_FrameCount;
+}
+
 void Time::SetTimeScale(float scale) noexcept {
     if (!std::isfinite(scale)) {
         ENGINE_CORE_WARN("Time::SetTimeScale ignored non-finite scale {}", scale);
@@ -58,6 +78,17 @@ void Time::SetTimeScale(float scale) noexcept {
     }
 }
 
+float Time::GetTimeScale() noexcept {
+    if (s_TimeScale == 0.0f) {
+        return 0.0f;
+    }
+    return (s_HitStopTimer > 0.0f) ? s_HitStopTimeScale : s_TimeScale;
+}
+
+float Time::GetBaseTimeScale() noexcept {
+    return s_TimeScale;
+}
+
 void Time::SetFixedDeltaTime(float fixedDt) noexcept {
     if (!std::isfinite(fixedDt) || fixedDt <= 0.0001f) {
         ENGINE_CORE_WARN("Time::SetFixedDeltaTime ignored invalid value {}", fixedDt);
@@ -65,6 +96,10 @@ void Time::SetFixedDeltaTime(float fixedDt) noexcept {
     }
     s_FixedDeltaTime = fixedDt;
     ENGINE_CORE_DEBUG("Time::SetFixedDeltaTime set to {:.5f}s", fixedDt);
+}
+
+float Time::GetFixedDeltaTime() noexcept {
+    return s_FixedDeltaTime;
 }
 
 void Time::TriggerHitStop(float unscaledDurationSeconds, float hitScale) noexcept {
@@ -87,6 +122,10 @@ void Time::TriggerHitStop(float unscaledDurationSeconds, float hitScale) noexcep
     }
     ENGINE_CORE_DEBUG("Time::TriggerHitStop active for {:.3f}s at scale {:.3f}",
                       s_HitStopTimer, s_HitStopTimeScale);
+}
+
+bool Time::IsInHitStop() noexcept {
+    return s_HitStopTimer > 0.0f;
 }
 
 void Time::SetMockDeltaTime(float dt) noexcept {

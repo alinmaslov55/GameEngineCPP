@@ -46,17 +46,17 @@ public:
     bool ReloadFromDisk();
 
     // Async loading support: queries whether image data has been decoded and uploaded to OpenGL
-    [[nodiscard]] bool IsLoaded() const noexcept { return m_IsLoaded; }
+    [[nodiscard]] bool IsLoaded() const noexcept;
 
     // Anisotropic filtering queries
-    [[nodiscard]] bool HasMipmaps() const noexcept { return m_HasMipmaps; }
-    [[nodiscard]] float GetAnisotropy() const noexcept { return m_Anisotropy; }
+    [[nodiscard]] bool HasMipmaps() const noexcept;
+    [[nodiscard]] float GetAnisotropy() const noexcept;
     [[nodiscard]] static float GetMaxSupportedAnisotropy() noexcept;
 
     // Compressed Texture queries
-    [[nodiscard]] bool IsCompressed() const noexcept { return m_IsCompressed; }
-    [[nodiscard]] uint32_t GetMipCount() const noexcept { return m_MipCount; }
-    [[nodiscard]] uint32_t GetCompressedFormat() const noexcept { return m_CompressedGLFormat; }
+    [[nodiscard]] bool IsCompressed() const noexcept;
+    [[nodiscard]] uint32_t GetMipCount() const noexcept;
+    [[nodiscard]] uint32_t GetCompressedFormat() const noexcept;
 
     [[nodiscard]] static bool IsDDS(const std::string& filepath) noexcept;
     [[nodiscard]] static bool IsDDS(const void* data, size_t sizeBytes) noexcept;
@@ -71,11 +71,11 @@ public:
     // Creates an immediate 1x1 neutral white placeholder texture for async loading
     static std::shared_ptr<Texture> CreatePlaceholder(const std::string& filepath);
 
-    [[nodiscard]] int GetWidth() const noexcept { return m_Width; }
-    [[nodiscard]] int GetHeight() const noexcept { return m_Height; }
-    [[nodiscard]] bool IsWrapRepeat() const noexcept { return m_RepeatWrap; }
-    [[nodiscard]] uint32_t GetRendererID() const noexcept { return m_RendererID; }
-    [[nodiscard]] const std::string& GetFilepath() const noexcept { return m_Filepath; }
+    [[nodiscard]] int GetWidth() const noexcept;
+    [[nodiscard]] int GetHeight() const noexcept;
+    [[nodiscard]] bool IsWrapRepeat() const noexcept;
+    [[nodiscard]] uint32_t GetRendererID() const noexcept;
+    [[nodiscard]] const std::string& GetFilepath() const noexcept;
 
 private:
     uint32_t m_RendererID = 0;

@@ -50,6 +50,35 @@ public:
     }
 };
 
+class ReentrantStopTriggerComponent : public Engine::Component {
+public:
+    Engine::Scene* TargetScene = nullptr;
+    Engine::GameObject* BystanderToDestroy = nullptr;
+    uint32_t TriggerCount = 0;
+
+    void OnTriggerEnter2D(Engine::GameObject* /*other*/) override {
+        ++TriggerCount;
+        if (TargetScene) {
+            if (BystanderToDestroy) {
+                TargetScene->DestroyGameObject(BystanderToDestroy);
+            }
+            TargetScene->OnRuntimeStop();
+        }
+    }
+};
+
+struct StopAndRestartOnTrigger : public Engine::Component {
+    Engine::Scene* scene = nullptr;
+    int triggerCalls = 0;
+    void OnTriggerEnter2D(Engine::GameObject*) override {
+        ++triggerCalls;
+        if (scene) {
+            scene->OnRuntimeStop();
+            scene->OnRuntimeStart();
+        }
+    }
+};
+
 } // namespace
 
 class ContactAndSensorEventTest : public ::testing::Test {
@@ -562,25 +591,6 @@ TEST_F(ContactAndSensorEventTest, DeduplicatedHitAndBeginEventsViaBinarySearch) 
     scene.OnRuntimeStop();
 }
 
-namespace {
-class ReentrantStopTriggerComponent : public Engine::Component {
-public:
-    Engine::Scene* TargetScene = nullptr;
-    Engine::GameObject* BystanderToDestroy = nullptr;
-    uint32_t TriggerCount = 0;
-
-    void OnTriggerEnter2D(Engine::GameObject* /*other*/) override {
-        ++TriggerCount;
-        if (TargetScene) {
-            if (BystanderToDestroy) {
-                TargetScene->DestroyGameObject(BystanderToDestroy);
-            }
-            TargetScene->OnRuntimeStop();
-        }
-    }
-};
-} // namespace
-
 TEST_F(ContactAndSensorEventTest, TriggerEnter_DestroyColliderAndStopRuntime_NoUAF) {
     Engine::Scene scene("ReentrantStopTriggerScene");
 
@@ -653,20 +663,6 @@ TEST_F(ContactAndSensorEventTest, TriggerEnter_SkipsPendingDestroyEntities) {
     EXPECT_EQ(recv->TriggerEnterCount, 0u);
     scene.OnRuntimeStop();
 }
-
-namespace {
-struct StopAndRestartOnTrigger : public Engine::Component {
-    Engine::Scene* scene = nullptr;
-    int triggerCalls = 0;
-    void OnTriggerEnter2D(Engine::GameObject*) override {
-        ++triggerCalls;
-        if (scene) {
-            scene->OnRuntimeStop();
-            scene->OnRuntimeStart();
-        }
-    }
-};
-} // namespace
 
 TEST_F(ContactAndSensorEventTest, TriggerRestartInCallbackKeepsWorldIdSafeAndAccumulatorNonNegative) {
     Engine::Scene scene("RestartInTriggerScene");

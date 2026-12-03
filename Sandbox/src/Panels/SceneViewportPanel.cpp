@@ -548,4 +548,28 @@ void SceneViewportPanel::OnImGuiRender(const std::shared_ptr<Engine::Framebuffer
     ImGui::PopStyleVar();
 }
 
+void SceneViewportPanel::SetAspectMode(Engine::ViewportAspectMode mode) noexcept {
+    m_AspectMode = mode;
+}
+
+Engine::ViewportAspectMode SceneViewportPanel::GetAspectMode() const noexcept {
+    return m_AspectMode;
+}
+
+void SceneViewportPanel::SetShowSafeArea(bool show) noexcept {
+    m_ShowSafeArea = show;
+}
+
+bool SceneViewportPanel::IsShowingSafeArea() const noexcept {
+    return m_ShowSafeArea;
+}
+
+const glm::vec2& SceneViewportPanel::GetViewportSize() const noexcept {
+    return m_ViewportSize;
+}
+
+const glm::vec2& SceneViewportPanel::GetViewportOffset() const noexcept {
+    return m_ViewportOffset;
+}
+
 } // namespace Sandbox

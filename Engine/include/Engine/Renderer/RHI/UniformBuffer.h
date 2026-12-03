@@ -18,9 +18,9 @@ public:
 
     void SetData(const void* data, uint32_t size, uint32_t offset = 0) const;
 
-    [[nodiscard]] uint32_t GetRendererID() const noexcept { return m_RendererID; }
-    [[nodiscard]] uint32_t GetSize() const noexcept { return m_Size; }
-    [[nodiscard]] uint32_t GetBindingPoint() const noexcept { return m_BindingPoint; }
+    [[nodiscard]] uint32_t GetRendererID() const noexcept;
+    [[nodiscard]] uint32_t GetSize() const noexcept;
+    [[nodiscard]] uint32_t GetBindingPoint() const noexcept;
 
 private:
     uint32_t m_RendererID = 0;

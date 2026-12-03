@@ -4,7 +4,7 @@
 #include "Engine/Scene/Component.h"
 #include "Engine/Physics/Collision2DInfo.h"
 #include "Engine/Physics/PhysicsLayer.h"
-#include "Engine/Physics/PhysicsHandles.h"
+#include "Engine/Physics/BodyHandle.h"
 #include <glm/glm.hpp>
 
 namespace Engine {
@@ -44,63 +44,46 @@ public:
     bool EnableAirbornePassThrough = true;  // If true, clears AirbornePassThroughMask when airborne
     uint64_t AirbornePassThroughMask = PhysicsLayer::DefaultAirborneExcluded; // Layers bypassed mid-air
 
-    [[nodiscard]] bool IsAirbornePassThroughActive() const noexcept { return m_AirbornePassThroughActive; }
-    void SetAirbornePassThroughActive(bool active) noexcept { m_AirbornePassThroughActive = active; }
+    [[nodiscard]] bool IsAirbornePassThroughActive() const noexcept;
+    void SetAirbornePassThroughActive(bool active) noexcept;
 
     Rigidbody2D() = default;
 
-    void LaunchVertical(float upwardImpulseVelocity) noexcept {
-        if (!std::isfinite(upwardImpulseVelocity)) {
-            return;
-        }
-        if (m_IsStasisFrozen) {
-            m_StasisCachedVerticalVelocity = upwardImpulseVelocity;
-        } else {
-            VerticalVelocity = upwardImpulseVelocity;
-        }
-    }
+    void LaunchVertical(float upwardImpulseVelocity) noexcept;
 
-    [[nodiscard]] bool IsAirborne(float currentY) const noexcept {
-        return currentY > (GroundLevelY + 1e-3f) || VerticalVelocity > 0.0f;
-    }
+    [[nodiscard]] bool IsAirborne(float currentY) const noexcept;
 
     [[nodiscard]] bool IsAirborne() const noexcept;
-    [[nodiscard]] bool IsGrounded(float currentY) const noexcept { return !IsAirborne(currentY); }
-    [[nodiscard]] bool IsGrounded() const noexcept { return !IsAirborne(); }
+    [[nodiscard]] bool IsGrounded(float currentY) const noexcept;
+    [[nodiscard]] bool IsGrounded() const noexcept;
 
     // Kinetic manipulation APIs
     void ApplyImpulseXZ(const glm::vec2& impulseXZ, bool wake = true);
-    void ApplyImpulseXZ(float ix, float iz, bool wake = true) { ApplyImpulseXZ(glm::vec2{ ix, iz }, wake); }
+    void ApplyImpulseXZ(float ix, float iz, bool wake = true);
     void ApplyForceXZ(const glm::vec2& forceXZ, bool wake = true);
-    void ApplyForceXZ(float fx, float fz, bool wake = true) { ApplyForceXZ(glm::vec2{ fx, fz }, wake); }
+    void ApplyForceXZ(float fx, float fz, bool wake = true);
     void SetVelocityXZ(const glm::vec2& velocityXZ);
-    void SetVelocityXZ(float vx, float vz) { SetVelocityXZ(glm::vec2{ vx, vz }); }
+    void SetVelocityXZ(float vx, float vz);
     [[nodiscard]] glm::vec2 GetVelocityXZ() const noexcept;
     void SetPositionXZ(const glm::vec2& worldXZ);
-    void SetPositionXZ(float x, float z) { SetPositionXZ(glm::vec2{ x, z }); }
+    void SetPositionXZ(float x, float z);
 
     void SetLinearDampingRuntime(float damping);
     [[nodiscard]] float GetLinearDamping() const noexcept;
     void SetAngularDampingRuntime(float damping);
     [[nodiscard]] float GetAngularDamping() const noexcept;
     void SetMassMultiplier(float multiplier);
-    [[nodiscard]] float GetMassMultiplier() const noexcept { return MassMultiplier; }
+    [[nodiscard]] float GetMassMultiplier() const noexcept;
     [[nodiscard]] float GetMass() const noexcept;
-    void SetBaseMass(float baseMass) noexcept { m_BaseMass = baseMass; }
-    [[nodiscard]] float GetBaseMass() const noexcept { return m_BaseMass; }
+    void SetBaseMass(float baseMass) noexcept;
+    [[nodiscard]] float GetBaseMass() const noexcept;
     void ApplyMassMultiplierToBody();
     void RefreshMassFromShapes();
-    void ResetRuntimeState() noexcept {
-        RuntimeBody.Reset();
-        m_BaseMass = 0.0f;
-        m_AppliedMassMultiplier = 1.0f;
-        m_LastAppliedLinearDamping = -1.0f;
-        m_InitialVelocityApplied = false;
-    }
+    void ResetRuntimeState() noexcept;
     void SetBullet(bool bullet);
     [[nodiscard]] bool GetBullet() const noexcept;
-    [[nodiscard]] float GetLastAppliedLinearDamping() const noexcept { return m_LastAppliedLinearDamping; }
-    void SetLastAppliedLinearDamping(float damping) noexcept { m_LastAppliedLinearDamping = damping; }
+    [[nodiscard]] float GetLastAppliedLinearDamping() const noexcept;
+    void SetLastAppliedLinearDamping(float damping) noexcept;
 
     // Component lifecycle hooks
     void OnEnable() override;
@@ -110,20 +93,20 @@ public:
     void OnPoolRelease() override;
 
     // Backward-compatible aliases for PHY-01
-    void SetLinearVelocityXZ(const glm::vec2& velocityXZ) noexcept { SetVelocityXZ(velocityXZ); }
-    void SetLinearVelocityXZ(float vx, float vz) noexcept { SetVelocityXZ(glm::vec2{ vx, vz }); }
-    [[nodiscard]] glm::vec2 GetLinearVelocityXZ() const noexcept { return GetVelocityXZ(); }
-    void ApplyLinearImpulseXZ(const glm::vec2& impulseXZ, bool wake = true) noexcept { ApplyImpulseXZ(impulseXZ, wake); }
-    void ApplyLinearImpulseXZ(float ix, float iz, bool wake = true) noexcept { ApplyImpulseXZ(glm::vec2{ ix, iz }, wake); }
+    void SetLinearVelocityXZ(const glm::vec2& velocityXZ) noexcept;
+    void SetLinearVelocityXZ(float vx, float vz) noexcept;
+    [[nodiscard]] glm::vec2 GetLinearVelocityXZ() const noexcept;
+    void ApplyLinearImpulseXZ(const glm::vec2& impulseXZ, bool wake = true) noexcept;
+    void ApplyLinearImpulseXZ(float ix, float iz, bool wake = true) noexcept;
 
     // Chronos Stasis
     void SetStasisFrozen(bool frozen);
-    [[nodiscard]] bool IsStasisFrozen() const noexcept { return m_IsStasisFrozen; }
-    [[nodiscard]] const glm::vec2& GetQueuedStasisImpulseXZ() const noexcept { return m_QueuedStasisImpulseXZ; }
-    [[nodiscard]] const glm::vec2& GetStasisCachedVelocityXZ() const noexcept { return m_StasisCachedVelocityXZ; }
-    void SetStasisCachedVelocityXZ(const glm::vec2& vel) noexcept { m_StasisCachedVelocityXZ = vel; }
-    [[nodiscard]] float GetStasisCachedVerticalVelocity() const noexcept { return m_StasisCachedVerticalVelocity; }
-    void SetStasisCachedVerticalVelocity(float v) noexcept { m_StasisCachedVerticalVelocity = v; }
+    [[nodiscard]] bool IsStasisFrozen() const noexcept;
+    [[nodiscard]] const glm::vec2& GetQueuedStasisImpulseXZ() const noexcept;
+    [[nodiscard]] const glm::vec2& GetStasisCachedVelocityXZ() const noexcept;
+    void SetStasisCachedVelocityXZ(const glm::vec2& vel) noexcept;
+    [[nodiscard]] float GetStasisCachedVerticalVelocity() const noexcept;
+    void SetStasisCachedVerticalVelocity(float v) noexcept;
 
 private:
     friend class PhysicsWorld2D;

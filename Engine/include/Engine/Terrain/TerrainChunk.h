@@ -22,15 +22,7 @@ struct ChunkCoord {
 };
 
 struct ChunkCoordHash {
-    [[nodiscard]] size_t operator()(const ChunkCoord& coord) const noexcept {
-        const uint64_t packed = (static_cast<uint64_t>(static_cast<uint32_t>(coord.cx)) << 32) |
-                                 static_cast<uint64_t>(static_cast<uint32_t>(coord.cz));
-        uint64_t z = packed + 0x9E3779B97F4A7C15ULL;
-        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
-        z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
-        z = z ^ (z >> 31);
-        return static_cast<size_t>(z);
-    }
+    [[nodiscard]] size_t operator()(const ChunkCoord& coord) const noexcept;
 };
 
 enum class ChunkLoadState : uint8_t {
@@ -70,7 +62,7 @@ struct TerrainChunk {
     uint32_t NextPoiSpawnIndex = 0;
     uint64_t LastAccessFrame = 0;
 
-    [[nodiscard]] bool IsGpuDirty() const noexcept { return GpuDirty0 || GpuDirty1; }
+    [[nodiscard]] bool IsGpuDirty() const noexcept;
     [[nodiscard]] glm::vec3 GetWorldOrigin(float groundY = 0.0f) const noexcept;
     [[nodiscard]] glm::u8vec4 GetSplatTexel(uint32_t px, uint32_t pz) const noexcept;
     [[nodiscard]] glm::u8vec4 GetSplatTexel1(uint32_t px, uint32_t pz) const noexcept;
@@ -81,14 +73,10 @@ struct TerrainChunk {
     const std::shared_ptr<Texture>& SyncGpuSplatTexture();
     std::pair<std::shared_ptr<Texture>, std::shared_ptr<Texture>> SyncGpuSplatTextures();
 
-    [[nodiscard]] const std::vector<uint8_t>& GetSplatData() const noexcept { return SplatData; }
-    [[nodiscard]] const std::vector<uint8_t>& GetSplatData1() const noexcept { return SplatData1; }
-    [[nodiscard]] bool IsResident() const noexcept {
-        return State == ChunkLoadState::ReadyForGpuUpload || State == ChunkLoadState::Resident;
-    }
-    [[nodiscard]] bool HasGpuTexture() const noexcept {
-        return GpuSplatTexture != nullptr && GpuSplatTexture->GetRendererID() != 0;
-    }
+    [[nodiscard]] const std::vector<uint8_t>& GetSplatData() const noexcept;
+    [[nodiscard]] const std::vector<uint8_t>& GetSplatData1() const noexcept;
+    [[nodiscard]] bool IsResident() const noexcept;
+    [[nodiscard]] bool HasGpuTexture() const noexcept;
 };
 
 } // namespace Engine

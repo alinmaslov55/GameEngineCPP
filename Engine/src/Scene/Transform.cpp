@@ -180,6 +180,47 @@ std::vector<Transform*> Transform::GetChildren() const {
     return result;
 }
 
+Transform* Transform::GetParent() const noexcept {
+    return m_Parent;
+}
+
+Transform* Transform::GetFirstChild() const noexcept {
+    return m_FirstChild;
+}
+
+Transform* Transform::GetNextSibling() const noexcept {
+    return m_NextSibling;
+}
+
+bool Transform::HasChildren() const noexcept {
+    return m_FirstChild != nullptr;
+}
+
+void Transform::SnapshotPrevious() noexcept {
+    prevPosition = position;
+    prevRotation = rotation;
+}
+
+glm::vec3 Transform::GetInterpolatedPosition(float alpha) const noexcept {
+    return glm::mix(prevPosition, position, glm::clamp(alpha, 0.0f, 1.0f));
+}
+
+glm::vec3 Transform::GetInterpolatedRotation(float alpha) const noexcept {
+    return glm::mix(prevRotation, rotation, glm::clamp(alpha, 0.0f, 1.0f));
+}
+
+void Transform::Translate(const glm::vec3& translation) {
+    position += translation;
+    SetDirty();
+    NotifySpatialTransformChanged();
+}
+
+void Transform::Rotate(const glm::vec3& eulerAngles) {
+    rotation += eulerAngles;
+    SetDirty();
+    NotifySpatialTransformChanged();
+}
+
 bool Transform::IsDescendantOf(const Transform* ancestor) const noexcept {
     if (!ancestor) return false;
     for (const Transform* curr = m_Parent; curr != nullptr; curr = curr->m_Parent) {
@@ -285,6 +326,10 @@ void Transform::UpdateWorldMatrixFromParent() const noexcept {
     const glm::mat4 localMatrix = GetLocalMatrix();
     m_CachedWorldMatrix = m_Parent ? (m_Parent->m_CachedWorldMatrix * localMatrix) : localMatrix;
     m_WorldDirty = false;
+}
+
+const glm::mat4& Transform::GetTransformMatrix() const noexcept {
+    return GetWorldMatrix();
 }
 
 const glm::mat4& Transform::GetWorldMatrix() const noexcept {

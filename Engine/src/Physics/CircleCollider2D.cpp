@@ -11,6 +11,17 @@ namespace Engine {
 
 using namespace PhysicsDetail;
 
+CircleCollider2D::CircleCollider2D() {
+    Restitution = 0.15f;
+}
+
+CircleCollider2D::CircleCollider2D(float radius, bool isSensor, const glm::vec2& offsetXZ,
+                                   uint64_t categoryBits, uint64_t maskBits, int32_t groupIndex)
+    : Collider2D(isSensor, categoryBits, maskBits, groupIndex),
+      Radius(radius), OffsetXZ(offsetXZ) {
+    Restitution = 0.15f;
+}
+
 void CircleCollider2D::BuildShapeDefAndCreate(BodyHandle body, const Transform& transform, GameObject* go) {
     b2BodyId bodyId = ToB2(body);
     const glm::vec3 worldScale = transform.GetWorldScale();

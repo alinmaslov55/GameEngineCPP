@@ -67,4 +67,8 @@ void IndexBuffer::Unbind() const {
     // triggers GL_INVALID_OPERATION on strict OpenGL 4.1 Core contexts.
 }
 
+uint32_t IndexBuffer::GetCount() const noexcept {
+    return m_Count;
+}
+
 } // namespace Engine

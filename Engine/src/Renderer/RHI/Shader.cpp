@@ -8,10 +8,35 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <vector>
 #include <utility>
 
 namespace Engine {
+
+size_t Shader::StringHash::operator()(std::string_view sv) const noexcept {
+    return std::hash<std::string_view>{}(sv);
+}
+
+bool Shader::IsValid() const noexcept {
+    return m_RendererID != 0;
+}
+
+const std::string& Shader::GetName() const noexcept {
+    return m_Name;
+}
+
+const std::string& Shader::GetFilePath() const noexcept {
+    return m_FilePath;
+}
+
+uint32_t Shader::GetRendererID() const noexcept {
+    return m_RendererID;
+}
+
+bool Shader::HasUniform(std::string_view name) const {
+    return GetUniformLocation(name) != -1;
+}
 
 std::string Shader::ReadFile(const std::string& filepath) {
     std::string result;

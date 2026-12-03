@@ -54,12 +54,12 @@ public:
     void EndFrame() noexcept;
     void Reset() noexcept;
 
-    void SetCounters(const ProfileCounters& counters) noexcept { m_Counters = counters; }
-    [[nodiscard]] const ProfileCounters& GetCounters() const noexcept { return m_Counters; }
+    void SetCounters(const ProfileCounters& counters) noexcept;
+    [[nodiscard]] const ProfileCounters& GetCounters() const noexcept;
 
     [[nodiscard]] ProfileSummary GetSummary(ProfileCategory cat) const noexcept;
     [[nodiscard]] size_t CopyChronologicalHistory(ProfileCategory cat, float* outDst, size_t maxCount) const noexcept;
-    [[nodiscard]] uint64_t GetRecordedFrameCount() const noexcept { return m_RecordedFrames; }
+    [[nodiscard]] uint64_t GetRecordedFrameCount() const noexcept;
 
     bool WriteCsv(const std::string& filePath) const;
 
@@ -75,30 +75,6 @@ private:
     bool m_FrameActive = false;
 };
 
-class ScopedProfileTimer {
-public:
-    explicit ScopedProfileTimer(ProfileCategory category) noexcept
-        : m_Category(category)
-        , m_Start(std::chrono::steady_clock::now()) {}
-
-    ~ScopedProfileTimer() noexcept {
-        const auto end = std::chrono::steady_clock::now();
-        const float ms = std::chrono::duration<float, std::milli>(end - m_Start).count();
-        FrameProfiler::Get().RecordMs(m_Category, ms);
-    }
-
-    ScopedProfileTimer(const ScopedProfileTimer&) = delete;
-    ScopedProfileTimer& operator=(const ScopedProfileTimer&) = delete;
-
-private:
-    ProfileCategory m_Category;
-    std::chrono::steady_clock::time_point m_Start;
-};
-
 } // namespace Engine
-
-#define ENGINE_PROFILE_CONCAT_INNER(a, b) a##b
-#define ENGINE_PROFILE_CONCAT(a, b) ENGINE_PROFILE_CONCAT_INNER(a, b)
-#define ENGINE_PROFILE_SCOPE(cat) ::Engine::ScopedProfileTimer ENGINE_PROFILE_CONCAT(_profTimer_, __LINE__)(cat)
 
 #endif // CORE_FRAMEPROFILER_H

@@ -1,17 +1,16 @@
 #include "Engine/Core/JobSystem.h"
+#include "Engine/Core/JobState.h"
 #include "Engine/Utils/Logger.h"
 #include <exception>
 
 namespace Engine {
 
-static thread_local int32_t t_WorkerIndex = -1;
-static thread_local uint32_t t_StealCursor = 0;
-
-std::unique_ptr<JobSystem> JobSystem::s_Instance = nullptr;
-std::atomic<JobSystem*> JobSystem::s_ActiveInstance{ nullptr };
-static std::mutex s_LifecycleMutex;
-
 namespace {
+
+thread_local int32_t t_WorkerIndex = -1;
+thread_local uint32_t t_StealCursor = 0;
+
+std::mutex s_LifecycleMutex;
 
 constexpr size_t kMaxPooledJobStates = 256;
 std::mutex s_JobStatePoolMutex;
@@ -34,6 +33,114 @@ void RecycleJobState(JobState* state) noexcept {
 
 } // namespace
 
+std::unique_ptr<JobSystem> JobSystem::s_Instance = nullptr;
+std::atomic<JobSystem*> JobSystem::s_ActiveInstance{ nullptr };
+
+JobSystem::JobRingBuffer::JobRingBuffer()
+    : m_Buffer(128) {
+}
+
+void JobSystem::JobRingBuffer::PushBack(QueuedJob job) {
+    if (m_Size == m_Buffer.size()) {
+        Grow();
+    }
+    const size_t mask = m_Buffer.size() - 1;
+    m_Buffer[(m_Head + m_Size) & mask] = std::move(job);
+    ++m_Size;
+}
+
+bool JobSystem::JobRingBuffer::PopBack(QueuedJob& outJob) noexcept {
+    if (m_Size == 0) return false;
+    --m_Size;
+    const size_t mask = m_Buffer.size() - 1;
+    const size_t tail = (m_Head + m_Size) & mask;
+    outJob = std::move(m_Buffer[tail]);
+    m_Buffer[tail] = QueuedJob{};
+    return true;
+}
+
+bool JobSystem::JobRingBuffer::PopFront(QueuedJob& outJob) noexcept {
+    if (m_Size == 0) return false;
+    const size_t mask = m_Buffer.size() - 1;
+    outJob = std::move(m_Buffer[m_Head]);
+    m_Buffer[m_Head] = QueuedJob{};
+    m_Head = (m_Head + 1) & mask;
+    --m_Size;
+    return true;
+}
+
+bool JobSystem::JobRingBuffer::Empty() const noexcept {
+    return m_Size == 0;
+}
+
+void JobSystem::JobRingBuffer::Grow() {
+    const size_t oldCap = m_Buffer.size();
+    const size_t newCap = oldCap * 2;
+    std::vector<QueuedJob> next(newCap);
+    const size_t oldMask = oldCap - 1;
+    for (size_t i = 0; i < m_Size; ++i) {
+        next[i] = std::move(m_Buffer[(m_Head + i) & oldMask]);
+    }
+    m_Buffer = std::move(next);
+    m_Head = 0;
+}
+
+void JobSystem::WorkerQueue::Push(QueuedJob job) {
+    std::lock_guard lock(m_Mutex);
+    m_Ring.PushBack(std::move(job));
+    m_ApproxSize.fetch_add(1, std::memory_order_release);
+}
+
+bool JobSystem::WorkerQueue::PopLocal(QueuedJob& outJob) {
+    if (m_ApproxSize.load(std::memory_order_acquire) == 0) {
+        return false;
+    }
+    std::lock_guard lock(m_Mutex);
+    if (!m_Ring.PopBack(outJob)) {
+        return false;
+    }
+    m_ApproxSize.fetch_sub(1, std::memory_order_release);
+    return true;
+}
+
+bool JobSystem::WorkerQueue::Steal(QueuedJob& outJob) {
+    if (m_ApproxSize.load(std::memory_order_acquire) == 0) {
+        return false;
+    }
+    std::lock_guard lock(m_Mutex);
+    if (!m_Ring.PopFront(outJob)) {
+        return false;
+    }
+    m_ApproxSize.fetch_sub(1, std::memory_order_release);
+    return true;
+}
+
+bool JobSystem::WorkerQueue::Empty() const noexcept {
+    return m_ApproxSize.load(std::memory_order_acquire) == 0;
+}
+
+void JobSystem::GlobalQueue::Push(QueuedJob job) {
+    std::lock_guard lock(m_Mutex);
+    m_Ring.PushBack(std::move(job));
+    m_ApproxSize.fetch_add(1, std::memory_order_relaxed);
+}
+
+bool JobSystem::GlobalQueue::Pop(QueuedJob& outJob) {
+    if (m_ApproxSize.load(std::memory_order_relaxed) == 0) {
+        return false;
+    }
+    std::lock_guard lock(m_Mutex);
+    if (!m_Ring.PopFront(outJob)) {
+        return false;
+    }
+    m_ApproxSize.fetch_sub(1, std::memory_order_relaxed);
+    return true;
+}
+
+bool JobSystem::GlobalQueue::Empty() const noexcept {
+    return m_ApproxSize.load(std::memory_order_relaxed) == 0;
+}
+
 std::shared_ptr<JobState> JobSystem::AcquireJobState() {
     JobState* raw = nullptr;
     {
@@ -47,20 +154,6 @@ std::shared_ptr<JobState> JobSystem::AcquireJobState() {
         raw = new JobState();
     }
     return std::shared_ptr<JobState>(raw, &RecycleJobState);
-}
-
-void JobHandle::Wait() const {
-    if (!m_State) return;
-
-    while (!m_State->isFinished.load(std::memory_order_acquire)) {
-        if (!JobSystem::ExecuteOneJob()) {
-            m_State->isFinished.wait(false, std::memory_order_acquire);
-        }
-    }
-}
-
-JobHandle JobHandle::Then(std::function<void()> nextJob) const {
-    return JobSystem::DispatchAfter(*this, std::move(nextJob));
 }
 
 JobSystem::JobSystem(uint32_t workerCount)
@@ -308,14 +401,6 @@ void JobSystem::Wait(const JobHandle& handle) {
 void JobSystem::WaitAll(const std::vector<JobHandle>& handles) {
     for (const auto& handle : handles) {
         handle.Wait();
-    }
-}
-
-void QueuedJob::Execute() {
-    if (callback) {
-        callback(userData);
-    } else if (retainedState) {
-        JobSystem::ExecuteJobState(retainedState);
     }
 }
 

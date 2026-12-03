@@ -2,14 +2,11 @@
 #define AUDIO_AUDIOMANAGER_H
 
 #include <SDL3/SDL.h>
-#include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <glm/glm.hpp>
 #include <memory>
 #include <span>
-#include <vector>
 
 namespace Engine {
 
@@ -45,34 +42,16 @@ namespace SpatialAudio {
 
 /// @brief Computes distance attenuation using smooth quadratic roll-off:
 /// atten = clamp(1.0 - (dist - minD) / (maxD - minD), 0.0, 1.0)^2
-[[nodiscard]] inline float CalculateDistanceAttenuation(
+[[nodiscard]] float CalculateDistanceAttenuation(
     float distanceXZ,
     float minDistance,
-    float maxDistance) noexcept
-{
-    if (maxDistance <= minDistance) {
-        return 0.0f;
-    }
-    if (distanceXZ <= minDistance) {
-        return 1.0f;
-    }
-    if (distanceXZ >= maxDistance) {
-        return 0.0f;
-    }
-    const float t = (distanceXZ - minDistance) / (maxDistance - minDistance);
-    const float factor = 1.0f - std::clamp(t, 0.0f, 1.0f);
-    return factor * factor;
-}
+    float maxDistance) noexcept;
 
 /// @brief Computes stereo pan in [-0.85, +0.85] from source offset relative to listener's right vector:
 /// pan = clamp(dot(toSourceXZ, listenerRightXZ) / 10.0f, -0.85f, +0.85f)
-[[nodiscard]] inline float CalculateStereoPan(
+[[nodiscard]] float CalculateStereoPan(
     const glm::vec2& toSourceXZ,
-    const glm::vec2& listenerRightXZ) noexcept
-{
-    const float rightComponent = glm::dot(toSourceXZ, listenerRightXZ);
-    return std::clamp(rightComponent / 10.0f, -0.85f, 0.85f);
-}
+    const glm::vec2& listenerRightXZ) noexcept;
 
 struct PanGains {
     float Left = 0.70710678f;
@@ -81,15 +60,7 @@ struct PanGains {
 
 /// @brief Constant-power stereo pan law: L = cos(theta), R = sin(theta) where theta = (pan + 1) * pi / 4.
 /// Satisfies L^2 + R^2 == 1.0f for all pan in [-1.0, +1.0].
-[[nodiscard]] inline PanGains CalculateConstantPowerGains(float pan) noexcept {
-    const float clampedPan = std::clamp(pan, -1.0f, 1.0f);
-    constexpr float kPiOver4 = 0.7853981633974483f; // pi / 4
-    const float theta = (clampedPan + 1.0f) * kPiOver4;
-    return PanGains{
-        .Left = std::cos(theta),
-        .Right = std::sin(theta)
-    };
-}
+[[nodiscard]] PanGains CalculateConstantPowerGains(float pan) noexcept;
 
 } // namespace SpatialAudio
 

@@ -55,10 +55,10 @@ public:
     void Update(float deltaTime) override;
     void Reset() noexcept;
 
-    void OnPoolAcquire() override { Reset(); }
-    void OnPoolRelease() override { Reset(); }
+    void OnPoolAcquire() override;
+    void OnPoolRelease() override;
 
-    void SetRandomSeed(uint32_t seed) noexcept { m_RngState = (seed == 0u ? 0x853c49e6u : seed); }
+    void SetRandomSeed(uint32_t seed) noexcept;
 
     // Visuals, orientation & flipbook configuration
     std::shared_ptr<Texture> ParticleTexture = nullptr;
@@ -102,14 +102,14 @@ public:
         bool active = false;
     };
 
-    [[nodiscard]] const std::vector<Particle>& GetParticles() const noexcept { return m_ParticlePool; }
-    [[nodiscard]] uint32_t GetActiveParticleCount() const noexcept { return m_ActiveParticleCount; }
+    [[nodiscard]] const std::vector<Particle>& GetParticles() const noexcept;
+    [[nodiscard]] uint32_t GetActiveParticleCount() const noexcept;
 
-    [[nodiscard]] bool HasValidBounds() const noexcept { return m_HasValidBounds; }
-    [[nodiscard]] const glm::vec3& GetBoundsMin() const noexcept { return m_BoundsMin; }
-    [[nodiscard]] const glm::vec3& GetBoundsMax() const noexcept { return m_BoundsMax; }
-    [[nodiscard]] const glm::vec3& GetBoundsCenter() const noexcept { return m_BoundsCenter; }
-    [[nodiscard]] float GetBoundsRadius() const noexcept { return m_BoundsRadius; }
+    [[nodiscard]] bool HasValidBounds() const noexcept;
+    [[nodiscard]] const glm::vec3& GetBoundsMin() const noexcept;
+    [[nodiscard]] const glm::vec3& GetBoundsMax() const noexcept;
+    [[nodiscard]] const glm::vec3& GetBoundsCenter() const noexcept;
+    [[nodiscard]] float GetBoundsRadius() const noexcept;
 
     // Zero-allocation pure helpers shared between Renderer2D worker threads and unit tests
     [[nodiscard]] static uint32_t ComputeFlipbookFrameIndex(

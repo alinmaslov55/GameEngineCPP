@@ -3,10 +3,8 @@
 
 #include <Engine/Data/GameplayDefinitions.h>
 #include <Engine/Scene/Component.h>
-#include <glm/glm.hpp>
+#include <glm/vec2.hpp>
 
-#include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -19,8 +17,6 @@ class GameObject;
 namespace Sandbox {
 
 class IWeaponBehavior;
-
-class IWeaponArchetype;
 
 class WeaponController final : public Engine::Component {
 public:
@@ -36,23 +32,15 @@ public:
     void Awake() override;
     bool EquipWeapon(std::string_view weaponId);
 
-    [[nodiscard]] const Engine::WeaponDefinition& GetEquippedWeapon() const noexcept { return m_Weapon; }
-    [[nodiscard]] SwingPhase GetSwingPhase() const noexcept { return m_Phase; }
-    [[nodiscard]] bool IsAttackBuffered() const noexcept { return m_AttackBuffered; }
-    [[nodiscard]] uint32_t GetLastHitCount() const noexcept { return m_LastHitCount; }
-    [[nodiscard]] int GetFrenzyStacks() const noexcept { return m_FrenzyStacks; }
+    [[nodiscard]] const Engine::WeaponDefinition& GetEquippedWeapon() const noexcept;
+    [[nodiscard]] SwingPhase GetSwingPhase() const noexcept;
+    [[nodiscard]] bool IsAttackBuffered() const noexcept;
+    [[nodiscard]] uint32_t GetLastHitCount() const noexcept;
+    [[nodiscard]] int GetFrenzyStacks() const noexcept;
 
-    void AddSwingArcBonus(float extraDeg) noexcept {
-        if (std::isfinite(extraDeg) && extraDeg > 0.0f) {
-            m_Weapon.SwingArcDeg = std::min(360.0f, m_Weapon.SwingArcDeg + extraDeg);
-        }
-    }
-
-    void SetAimOverrideXZ(const glm::vec2& aimXZ) noexcept {
-        m_HasAimOverride = true;
-        m_AimOverrideXZ = aimXZ;
-    }
-    void ClearAimOverrideXZ() noexcept { m_HasAimOverride = false; }
+    void AddSwingArcBonus(float extraDeg) noexcept;
+    void SetAimOverrideXZ(const glm::vec2& aimXZ) noexcept;
+    void ClearAimOverrideXZ() noexcept;
 
     bool RequestAttack();
     void Update(float deltaTime) override;

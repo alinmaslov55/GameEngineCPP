@@ -2,8 +2,7 @@
 #define PHYSICS_PHYSICSWORLD2D_H
 
 #include "Engine/Physics/Box2DTask.h"
-#include "Engine/Physics/PhysicsHandles.h"
-#include "Engine/Core/ThreadAffinity.h"
+#include "Engine/Physics/BodyHandle.h"
 #include <box2d/types.h>
 #include <array>
 #include <atomic>
@@ -55,10 +54,10 @@ public:
     void UpdateRuntime(float deltaTime);
     void UpdateNonRuntime(float deltaTime);
 
-    [[nodiscard]] bool IsRuntimeRunning() const noexcept { return m_IsRuntimeRunning; }
-    [[nodiscard]] uint32_t GetPhysicsWorldId() const noexcept { return m_PhysicsWorldId; }
-    [[nodiscard]] float GetPhysicsAlpha() const noexcept { return m_PhysicsAlpha; }
-    void ResetPhysicsAccumulator() noexcept { m_PhysicsAccumulator = 0.0f; m_PhysicsAlpha = 0.0f; }
+    [[nodiscard]] bool IsRuntimeRunning() const noexcept;
+    [[nodiscard]] uint32_t GetPhysicsWorldId() const noexcept;
+    [[nodiscard]] float GetPhysicsAlpha() const noexcept;
+    void ResetPhysicsAccumulator() noexcept;
 
     // Body registration & synchronization
     void RegisterRuntimeBody(GameObject* go);
@@ -68,8 +67,8 @@ public:
     void UnregisterTilemap(BodyHandle tilemapBody);
     void DisableRuntimeBody(GameObject* go);
     void MarkPhysicsDirty(GameObject* go);
-    [[nodiscard]] size_t GetPendingPhysicsSyncCount() const noexcept { return m_PendingPhysicsSync.size(); }
-    [[nodiscard]] size_t GetRegisteredPhysicsBodyCount() const noexcept { return m_PhysicsBodies.size(); }
+    [[nodiscard]] size_t GetPendingPhysicsSyncCount() const noexcept;
+    [[nodiscard]] size_t GetRegisteredPhysicsBodyCount() const noexcept;
 
     // Spatial queries (PHY-05)
     void OverlapCircleXZ(glm::vec2 centerXZ, float radius, uint64_t maskBits, std::vector<GameObject*>& outHits) const;
@@ -77,37 +76,21 @@ public:
     bool RaycastClosestXZ(glm::vec2 startXZ, glm::vec2 endXZ, uint64_t maskBits, RaycastHitXZ& outHit) const;
 
     // Task and spatial grid diagnostics
-    [[nodiscard]] uint64_t GetBox2DParallelTasksDispatched() const noexcept {
-        return m_Box2DParallelTasksDispatched.load(std::memory_order_relaxed);
-    }
-    [[nodiscard]] uint64_t GetBox2DSerialTasksExecuted() const noexcept {
-        return m_Box2DSerialTasksExecuted.load(std::memory_order_relaxed);
-    }
-    [[nodiscard]] uint64_t GetBox2DTotalTasks() const noexcept {
-        return GetBox2DParallelTasksDispatched() + GetBox2DSerialTasksExecuted();
-    }
-    [[nodiscard]] const Box2DTask* GetBox2DTaskSlots() const noexcept { return m_Box2DTasks.data(); }
-    [[nodiscard]] size_t GetBox2DTaskSlotCount() const noexcept { return kMaxBox2DTasks; }
+    [[nodiscard]] uint64_t GetBox2DParallelTasksDispatched() const noexcept;
+    [[nodiscard]] uint64_t GetBox2DSerialTasksExecuted() const noexcept;
+    [[nodiscard]] uint64_t GetBox2DTotalTasks() const noexcept;
+    [[nodiscard]] const Box2DTask* GetBox2DTaskSlots() const noexcept;
+    [[nodiscard]] size_t GetBox2DTaskSlotCount() const noexcept;
 
-    void InvalidateSpatialGrid() noexcept { m_StaticCollidersDirty = true; }
-    [[nodiscard]] bool IsSpatialGridDirty() const noexcept { return m_StaticCollidersDirty; }
-    [[nodiscard]] size_t GetStaticGridCellCount() const noexcept { return m_StaticGrid.size(); }
-    [[nodiscard]] size_t GetStaticColliderCount() const noexcept { return m_StaticColliders.size(); }
-    [[nodiscard]] size_t GetContactedPairsScratchCapacity() const noexcept { return m_ContactedPairsScratch.capacity(); }
+    void InvalidateSpatialGrid() noexcept;
+    [[nodiscard]] bool IsSpatialGridDirty() const noexcept;
+    [[nodiscard]] size_t GetStaticGridCellCount() const noexcept;
+    [[nodiscard]] size_t GetStaticColliderCount() const noexcept;
+    [[nodiscard]] size_t GetContactedPairsScratchCapacity() const noexcept;
 
     // Debug owner-thread affinity enforcement
-    void AssertMainThreadAffinity([[maybe_unused]] const char* operation) const noexcept {
-#ifndef NDEBUG
-        Detail::AssertThreadAffinity(m_OwnerThreadId, operation);
-#endif
-    }
-    [[nodiscard]] bool IsOnOwnerThread() const noexcept {
-#ifndef NDEBUG
-        return std::this_thread::get_id() == m_OwnerThreadId;
-#else
-        return true;
-#endif
-    }
+    void AssertMainThreadAffinity(const char* operation) const noexcept;
+    [[nodiscard]] bool IsOnOwnerThread() const noexcept;
 
 private:
     static void* Box2DEnqueueTask(b2TaskCallback* task, int itemCount, int minRange, void* taskContext, void* userContext);

@@ -6,6 +6,14 @@
 
 namespace Engine {
 
+size_t EntityPoolManager::TransparentStringHash::operator()(std::string_view sv) const noexcept {
+    return std::hash<std::string_view>{}(sv);
+}
+
+size_t EntityPoolManager::TransparentStringHash::operator()(const std::string& s) const noexcept {
+    return std::hash<std::string_view>{}(s);
+}
+
 EntityPoolManager::EntityPoolManager(Scene* scene)
     : m_Scene(scene) {
     m_TempChildrenScratch.reserve(64);
@@ -255,6 +263,10 @@ size_t EntityPoolManager::GetPoolTotalCount(std::string_view poolKey) const noex
 size_t EntityPoolManager::GetPoolTotalCount(PoolHandle handle) const noexcept {
     if (handle >= m_Pools.size()) return 0;
     return m_Pools[handle].allInstances.size();
+}
+
+size_t EntityPoolManager::GetTempChildrenScratchCapacity() const noexcept {
+    return m_TempChildrenScratch.capacity();
 }
 
 void EntityPoolManager::ClearPool(std::string_view poolKey) {

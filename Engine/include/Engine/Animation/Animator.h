@@ -3,11 +3,11 @@
 
 #include "Engine/Scene/Component.h"
 #include "Engine/Animation/AnimationClip.h"
-#include <algorithm>
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <vector>
-#include <utility>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <unordered_map>
@@ -25,9 +25,7 @@ public:
 
     struct TransparentStringHash {
         using is_transparent = void;
-        [[nodiscard]] size_t operator()(std::string_view sv) const noexcept {
-            return std::hash<std::string_view>{}(sv);
-        }
+        [[nodiscard]] size_t operator()(std::string_view sv) const noexcept;
     };
     using ClipMap = std::unordered_map<std::string, std::shared_ptr<AnimationClip>, TransparentStringHash, std::equal_to<>>;
 
@@ -35,9 +33,9 @@ public:
     ~Animator() override = default;
 
     void AddClip(const std::shared_ptr<AnimationClip>& clip);
-    [[nodiscard]] const ClipMap& GetClips() const noexcept { return m_Clips; }
+    [[nodiscard]] const ClipMap& GetClips() const noexcept;
     [[nodiscard]] std::shared_ptr<AnimationClip> GetClip(std::string_view name) const;
-    [[nodiscard]] std::shared_ptr<AnimationClip> GetCurrentClip() const noexcept { return m_CurrentClip; }
+    [[nodiscard]] std::shared_ptr<AnimationClip> GetCurrentClip() const noexcept;
 
     // Direct playback (backward compatible)
     void Play(std::string_view clipName);
@@ -46,33 +44,33 @@ public:
     // Live editor preview & scrubbing
     void SetCurrentFrameIndex(uint32_t frameIndex);
     void ScrubToFrame(uint32_t frameIndex, bool triggerEvents = false);
-    [[nodiscard]] bool IsPreviewPlaying() const noexcept { return m_IsPreviewPlaying; }
+    [[nodiscard]] bool IsPreviewPlaying() const noexcept;
     void SetPreviewPlaying(bool playing);
 
     // Directional configuration & speed scaling
-    void SetDirectionalScheme(DirectionalScheme scheme) noexcept { m_DirectionalScheme = scheme; }
-    [[nodiscard]] DirectionalScheme GetDirectionalScheme() const noexcept { return m_DirectionalScheme; }
+    void SetDirectionalScheme(DirectionalScheme scheme) noexcept;
+    [[nodiscard]] DirectionalScheme GetDirectionalScheme() const noexcept;
 
-    void SetPlaybackSpeed(float speedMultiplier) noexcept { m_PlaybackSpeed = std::max(0.0f, speedMultiplier); }
-    [[nodiscard]] float GetPlaybackSpeed() const noexcept { return m_PlaybackSpeed; }
+    void SetPlaybackSpeed(float speedMultiplier) noexcept;
+    [[nodiscard]] float GetPlaybackSpeed() const noexcept;
 
-    void SetHysteresisDegrees(float degrees) noexcept { m_HysteresisDegrees = std::clamp(degrees, 0.0f, 45.0f); }
-    [[nodiscard]] float GetHysteresisDegrees() const noexcept { return m_HysteresisDegrees; }
+    void SetHysteresisDegrees(float degrees) noexcept;
+    [[nodiscard]] float GetHysteresisDegrees() const noexcept;
 
     // Multi-directional state machine
     void PlayState(std::string_view stateName, const glm::vec2& facingXZ, bool forceRestart = false);
     void PlayOneShot(std::string_view stateName, const glm::vec2& facingXZ,
                      std::string_view fallbackLoopState = "Idle", int priority = 10);
-    [[nodiscard]] bool IsOneShotPlaying() const noexcept { return m_IsOneShotPlaying; }
-    [[nodiscard]] int GetCurrentOneShotPriority() const noexcept { return m_IsOneShotPlaying ? m_OneShotPriority : 0; }
+    [[nodiscard]] bool IsOneShotPlaying() const noexcept;
+    [[nodiscard]] int GetCurrentOneShotPriority() const noexcept;
 
-    [[nodiscard]] const std::string& GetCurrentStateName() const noexcept { return m_CurrentBaseState; }
-    [[nodiscard]] const std::string& GetCurrentClipName() const noexcept { return m_CurrentClipName; }
-    [[nodiscard]] FacingDirection GetCurrentFacingDirection() const noexcept { return m_CurrentFacingDirection; }
-    void SetCurrentFacingDirection(FacingDirection dir) noexcept { m_CurrentFacingDirection = dir; }
-    [[nodiscard]] uint32_t GetCurrentFrameIndex() const noexcept { return m_CurrentFrameIndex; }
-    [[nodiscard]] float GetCurrentTime() const noexcept { return m_CurrentTime; }
-    [[nodiscard]] bool GetCurrentFlipX() const noexcept { return m_CurrentFlipX; }
+    [[nodiscard]] const std::string& GetCurrentStateName() const noexcept;
+    [[nodiscard]] const std::string& GetCurrentClipName() const noexcept;
+    [[nodiscard]] FacingDirection GetCurrentFacingDirection() const noexcept;
+    void SetCurrentFacingDirection(FacingDirection dir) noexcept;
+    [[nodiscard]] uint32_t GetCurrentFrameIndex() const noexcept;
+    [[nodiscard]] float GetCurrentTime() const noexcept;
+    [[nodiscard]] bool GetCurrentFlipX() const noexcept;
     void SetCurrentFlipX(bool flipX);
 
     // Animation event listener API
@@ -82,12 +80,10 @@ public:
     [[nodiscard]] size_t GetEventListenerCount() const noexcept;
 
     // Returns local socket offset mirrored horizontally if the standee is flipped
-    [[nodiscard]] glm::vec2 GetEventSocketOffset(const AnimationEvent& ev) const noexcept {
-        return m_CurrentFlipX ? glm::vec2(-ev.SocketOffset.x, ev.SocketOffset.y) : ev.SocketOffset;
-    }
+    [[nodiscard]] glm::vec2 GetEventSocketOffset(const AnimationEvent& ev) const noexcept;
 
-    void OnPoolAcquire() override { ResetState(); }
-    void OnPoolRelease() override { ResetState(); }
+    void OnPoolAcquire() override;
+    void OnPoolRelease() override;
     void Update(float deltaTime) override;
     [[nodiscard]] bool UpdateTimeStepParallel(float deltaTime);
 

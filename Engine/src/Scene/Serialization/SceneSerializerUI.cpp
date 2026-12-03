@@ -11,9 +11,149 @@
 #include "Engine/Utils/Logger.h"
 
 #include <algorithm>
+#include <filesystem>
+#include <mutex>
 #include <unordered_map>
 
 namespace Engine::Serialization {
+
+namespace {
+
+void DeserializeSingleUIPanel(GameObject* go, const json& panelJson) {
+    if (!panelJson.is_object()) return;
+    glm::vec2 pos = panelJson.contains("Position") ? AsVec2(panelJson["Position"]) : glm::vec2(0.0f);
+    glm::vec2 sz  = panelJson.contains("Size") ? AsVec2(panelJson["Size"]) : glm::vec2(100.0f, 100.0f);
+    glm::vec4 col = panelJson.contains("Color") ? AsVec4(panelJson["Color"], glm::vec4(1.0f)) : glm::vec4(1.0f);
+    auto* panel = go->AddComponent<UIPanel>(pos, sz, col);
+    panel->SetEnabled(panelJson.value("Enabled", true));
+    if (panelJson.contains("TexturePath") && panelJson["TexturePath"].is_string()) {
+        std::string texPath = panelJson["TexturePath"].get<std::string>();
+        if (!texPath.empty()) {
+            panel->texture = ResourceManager::Load<Texture>(texPath);
+        }
+    }
+    panel->useRectTransform = panelJson.value("UseRectTransform", false);
+    if (panelJson.contains("RectTransform")) {
+        const auto& rtJson = panelJson["RectTransform"];
+        panel->rectTransform.Anchor = static_cast<UIAnchor>(rtJson.value("Anchor", 0));
+        panel->rectTransform.PortraitAnchorOverride = static_cast<UIAnchor>(rtJson.value("PortraitAnchorOverride", 0));
+        panel->rectTransform.UsePortraitOverride = rtJson.value("UsePortraitOverride", false);
+        if (rtJson.contains("Pivot")) panel->rectTransform.Pivot = AsVec2(rtJson["Pivot"], panel->rectTransform.Pivot);
+        if (rtJson.contains("AnchoredOffset")) panel->rectTransform.AnchoredOffset = AsVec2(rtJson["AnchoredOffset"], panel->rectTransform.AnchoredOffset);
+        if (rtJson.contains("Size")) panel->rectTransform.Size = AsVec2(rtJson["Size"], panel->rectTransform.Size);
+        panel->rectTransform.ZOrder = rtJson.value("ZOrder", 0);
+        panel->rectTransform.IgnoreSafeArea = rtJson.value("IgnoreSafeArea", false);
+    }
+    panel->renderMode = static_cast<UIRenderMode>(panelJson.value("RenderMode", 0));
+    if (panelJson.contains("NineSliceBordersPx")) {
+        panel->nineSliceBordersPx = AsVec4(panelJson["NineSliceBordersPx"], panel->nineSliceBordersPx);
+    }
+    panel->fillAmount = panelJson.value("FillAmount", 1.0f);
+    panel->invertFill = panelJson.value("InvertFill", false);
+}
+
+void DeserializeSingleUILabel(GameObject* go, const json& labelJson) {
+    if (!labelJson.is_object()) return;
+    std::string text = labelJson.value("Text", "");
+    glm::vec2 pos = labelJson.contains("Position") ? AsVec2(labelJson["Position"]) : glm::vec2(0.0f);
+
+    std::shared_ptr<Font> font = nullptr;
+    if (labelJson.contains("Font") && labelJson["Font"].is_object()) {
+        const auto& fontJson = labelJson["Font"];
+        std::string bmFontPath;
+        if (fontJson.contains("BMFontPath") && fontJson["BMFontPath"].is_string()) {
+            bmFontPath = ResourceManager::ResolvePath(fontJson["BMFontPath"].get<std::string>());
+        }
+        std::string atlasPath;
+        if (fontJson.contains("AtlasTexturePath") && fontJson["AtlasTexturePath"].is_string()) {
+            atlasPath = ResourceManager::ResolvePath(fontJson["AtlasTexturePath"].get<std::string>());
+        }
+
+        static std::mutex s_FontCacheMutex;
+        static std::unordered_map<std::string, std::weak_ptr<Font>> s_FontCache;
+
+        const std::string& cacheKey = !bmFontPath.empty() ? bmFontPath : atlasPath;
+
+        if (!cacheKey.empty()) {
+            std::lock_guard<std::mutex> lock(s_FontCacheMutex);
+            auto it = s_FontCache.find(cacheKey);
+            if (it != s_FontCache.end()) {
+                font = it->second.lock();
+                if (!font) {
+                    s_FontCache.erase(it);
+                }
+            }
+        }
+
+        if (!font && !bmFontPath.empty() && std::filesystem::exists(bmFontPath)) {
+            font = Font::LoadBMFont(bmFontPath);
+            if (font && !cacheKey.empty()) {
+                std::lock_guard<std::mutex> lock(s_FontCacheMutex);
+                s_FontCache[cacheKey] = font;
+            }
+        }
+
+        if (!font) {
+            font = std::make_shared<Font>();
+            if (!atlasPath.empty()) {
+                font->atlasTexture = ResourceManager::Load<Texture>(atlasPath);
+            }
+            if (fontJson.contains("Characters") && fontJson["Characters"].is_array()) {
+                for (const auto& chJson : fontJson["Characters"]) {
+                    std::string chStr = chJson.value("Char", "");
+                    if (chStr.empty()) continue;
+
+                    Character ch{};
+                    if (chJson.contains("SubTexture")) {
+                        ch.subTexture = DeserializeSubTexture(chJson["SubTexture"]);
+                    }
+                    if (chJson.contains("Size")) {
+                        ch.size = AsVec2(chJson["Size"]);
+                    }
+                    if (chJson.contains("Bearing")) {
+                        ch.bearing = AsVec2(chJson["Bearing"]);
+                    }
+                    ch.advance = chJson.value("Advance", 0.0f);
+                    font->AddCharacter(chStr[0], ch);
+                }
+            }
+            if (!cacheKey.empty()) {
+                std::lock_guard<std::mutex> lock(s_FontCacheMutex);
+                s_FontCache[cacheKey] = font;
+            }
+        }
+    }
+
+    auto* label = go->AddComponent<UILabel>(text, font, pos);
+    label->SetEnabled(labelJson.value("Enabled", true));
+    label->scale = labelJson.value("Scale", 1.0f);
+    if (labelJson.contains("Color")) {
+        label->color = AsVec4(labelJson["Color"], label->color);
+    }
+    label->alignment = static_cast<TextAlignH>(labelJson.value("Alignment", 0));
+    label->maxWrapWidth = labelJson.value("MaxWrapWidth", 0.0f);
+    label->dropShadow = labelJson.value("DropShadow", true);
+    if (labelJson.contains("ShadowOffset")) {
+        label->shadowOffset = AsVec2(labelJson["ShadowOffset"], label->shadowOffset);
+    }
+    if (labelJson.contains("ShadowColor")) {
+        label->shadowColor = AsVec4(labelJson["ShadowColor"], label->shadowColor);
+    }
+    label->useRectTransform = labelJson.value("UseRectTransform", false);
+    if (labelJson.contains("RectTransform")) {
+        const auto& rtJson = labelJson["RectTransform"];
+        label->rectTransform.Anchor = static_cast<UIAnchor>(rtJson.value("Anchor", 0));
+        label->rectTransform.PortraitAnchorOverride = static_cast<UIAnchor>(rtJson.value("PortraitAnchorOverride", 0));
+        label->rectTransform.UsePortraitOverride = rtJson.value("UsePortraitOverride", false);
+        if (rtJson.contains("Pivot")) label->rectTransform.Pivot = AsVec2(rtJson["Pivot"], label->rectTransform.Pivot);
+        if (rtJson.contains("AnchoredOffset")) label->rectTransform.AnchoredOffset = AsVec2(rtJson["AnchoredOffset"], label->rectTransform.AnchoredOffset);
+        if (rtJson.contains("Size")) label->rectTransform.Size = AsVec2(rtJson["Size"], label->rectTransform.Size);
+        label->rectTransform.ZOrder = rtJson.value("ZOrder", 0);
+        label->rectTransform.IgnoreSafeArea = rtJson.value("IgnoreSafeArea", false);
+    }
+}
+
+} // namespace
 
 void SerializeUIPanels(const GameObject* go, json& compsJson) {
     auto uiPanels = go->GetComponents<UIPanel>();
@@ -219,146 +359,6 @@ void SerializeUILabels(const GameObject* go, json& compsJson) {
     }
     compsJson["UILabels"] = std::move(labelsJson);
 }
-
-
-namespace {
-void DeserializeSingleUIPanel(GameObject* go, const json& panelJson) {
-    if (!panelJson.is_object()) return;
-    glm::vec2 pos = panelJson.contains("Position") ? AsVec2(panelJson["Position"]) : glm::vec2(0.0f);
-    glm::vec2 sz  = panelJson.contains("Size") ? AsVec2(panelJson["Size"]) : glm::vec2(100.0f, 100.0f);
-    glm::vec4 col = panelJson.contains("Color") ? AsVec4(panelJson["Color"], glm::vec4(1.0f)) : glm::vec4(1.0f);
-    auto* panel = go->AddComponent<UIPanel>(pos, sz, col);
-    panel->SetEnabled(panelJson.value("Enabled", true));
-    if (panelJson.contains("TexturePath") && panelJson["TexturePath"].is_string()) {
-        std::string texPath = panelJson["TexturePath"].get<std::string>();
-        if (!texPath.empty()) {
-            panel->texture = ResourceManager::Load<Texture>(texPath);
-        }
-    }
-    panel->useRectTransform = panelJson.value("UseRectTransform", false);
-    if (panelJson.contains("RectTransform")) {
-        const auto& rtJson = panelJson["RectTransform"];
-        panel->rectTransform.Anchor = static_cast<UIAnchor>(rtJson.value("Anchor", 0));
-        panel->rectTransform.PortraitAnchorOverride = static_cast<UIAnchor>(rtJson.value("PortraitAnchorOverride", 0));
-        panel->rectTransform.UsePortraitOverride = rtJson.value("UsePortraitOverride", false);
-        if (rtJson.contains("Pivot")) panel->rectTransform.Pivot = AsVec2(rtJson["Pivot"], panel->rectTransform.Pivot);
-        if (rtJson.contains("AnchoredOffset")) panel->rectTransform.AnchoredOffset = AsVec2(rtJson["AnchoredOffset"], panel->rectTransform.AnchoredOffset);
-        if (rtJson.contains("Size")) panel->rectTransform.Size = AsVec2(rtJson["Size"], panel->rectTransform.Size);
-        panel->rectTransform.ZOrder = rtJson.value("ZOrder", 0);
-        panel->rectTransform.IgnoreSafeArea = rtJson.value("IgnoreSafeArea", false);
-    }
-    panel->renderMode = static_cast<UIRenderMode>(panelJson.value("RenderMode", 0));
-    if (panelJson.contains("NineSliceBordersPx")) {
-        panel->nineSliceBordersPx = AsVec4(panelJson["NineSliceBordersPx"], panel->nineSliceBordersPx);
-    }
-    panel->fillAmount = panelJson.value("FillAmount", 1.0f);
-    panel->invertFill = panelJson.value("InvertFill", false);
-}
-
-
-void DeserializeSingleUILabel(GameObject* go, const json& labelJson) {
-    if (!labelJson.is_object()) return;
-    std::string text = labelJson.value("Text", "");
-    glm::vec2 pos = labelJson.contains("Position") ? AsVec2(labelJson["Position"]) : glm::vec2(0.0f);
-
-    std::shared_ptr<Font> font = nullptr;
-    if (labelJson.contains("Font") && labelJson["Font"].is_object()) {
-        const auto& fontJson = labelJson["Font"];
-        std::string bmFontPath;
-        if (fontJson.contains("BMFontPath") && fontJson["BMFontPath"].is_string()) {
-            bmFontPath = ResourceManager::ResolvePath(fontJson["BMFontPath"].get<std::string>());
-        }
-        std::string atlasPath;
-        if (fontJson.contains("AtlasTexturePath") && fontJson["AtlasTexturePath"].is_string()) {
-            atlasPath = ResourceManager::ResolvePath(fontJson["AtlasTexturePath"].get<std::string>());
-        }
-
-        static std::mutex s_FontCacheMutex;
-        static std::unordered_map<std::string, std::weak_ptr<Font>> s_FontCache;
-
-        const std::string& cacheKey = !bmFontPath.empty() ? bmFontPath : atlasPath;
-
-        if (!cacheKey.empty()) {
-            std::lock_guard<std::mutex> lock(s_FontCacheMutex);
-            auto it = s_FontCache.find(cacheKey);
-            if (it != s_FontCache.end()) {
-                font = it->second.lock();
-                if (!font) {
-                    s_FontCache.erase(it);
-                }
-            }
-        }
-
-        if (!font && !bmFontPath.empty() && std::filesystem::exists(bmFontPath)) {
-            font = Font::LoadBMFont(bmFontPath);
-            if (font && !cacheKey.empty()) {
-                std::lock_guard<std::mutex> lock(s_FontCacheMutex);
-                s_FontCache[cacheKey] = font;
-            }
-        }
-
-        if (!font) {
-            font = std::make_shared<Font>();
-            if (!atlasPath.empty()) {
-                font->atlasTexture = ResourceManager::Load<Texture>(atlasPath);
-            }
-            if (fontJson.contains("Characters") && fontJson["Characters"].is_array()) {
-                for (const auto& chJson : fontJson["Characters"]) {
-                    std::string chStr = chJson.value("Char", "");
-                    if (chStr.empty()) continue;
-
-                    Character ch{};
-                    if (chJson.contains("SubTexture")) {
-                        ch.subTexture = DeserializeSubTexture(chJson["SubTexture"]);
-                    }
-                    if (chJson.contains("Size")) {
-                        ch.size = AsVec2(chJson["Size"]);
-                    }
-                    if (chJson.contains("Bearing")) {
-                        ch.bearing = AsVec2(chJson["Bearing"]);
-                    }
-                    ch.advance = chJson.value("Advance", 0.0f);
-                    font->AddCharacter(chStr[0], ch);
-                }
-            }
-            if (!cacheKey.empty()) {
-                std::lock_guard<std::mutex> lock(s_FontCacheMutex);
-                s_FontCache[cacheKey] = font;
-            }
-        }
-    }
-
-    auto* label = go->AddComponent<UILabel>(text, font, pos);
-    label->SetEnabled(labelJson.value("Enabled", true));
-    label->scale = labelJson.value("Scale", 1.0f);
-    if (labelJson.contains("Color")) {
-        label->color = AsVec4(labelJson["Color"], label->color);
-    }
-    label->alignment = static_cast<TextAlignH>(labelJson.value("Alignment", 0));
-    label->maxWrapWidth = labelJson.value("MaxWrapWidth", 0.0f);
-    label->dropShadow = labelJson.value("DropShadow", true);
-    if (labelJson.contains("ShadowOffset")) {
-        label->shadowOffset = AsVec2(labelJson["ShadowOffset"], label->shadowOffset);
-    }
-    if (labelJson.contains("ShadowColor")) {
-        label->shadowColor = AsVec4(labelJson["ShadowColor"], label->shadowColor);
-    }
-    label->useRectTransform = labelJson.value("UseRectTransform", false);
-    if (labelJson.contains("RectTransform")) {
-        const auto& rtJson = labelJson["RectTransform"];
-        label->rectTransform.Anchor = static_cast<UIAnchor>(rtJson.value("Anchor", 0));
-        label->rectTransform.PortraitAnchorOverride = static_cast<UIAnchor>(rtJson.value("PortraitAnchorOverride", 0));
-        label->rectTransform.UsePortraitOverride = rtJson.value("UsePortraitOverride", false);
-        if (rtJson.contains("Pivot")) label->rectTransform.Pivot = AsVec2(rtJson["Pivot"], label->rectTransform.Pivot);
-        if (rtJson.contains("AnchoredOffset")) label->rectTransform.AnchoredOffset = AsVec2(rtJson["AnchoredOffset"], label->rectTransform.AnchoredOffset);
-        if (rtJson.contains("Size")) label->rectTransform.Size = AsVec2(rtJson["Size"], label->rectTransform.Size);
-        label->rectTransform.ZOrder = rtJson.value("ZOrder", 0);
-        label->rectTransform.IgnoreSafeArea = rtJson.value("IgnoreSafeArea", false);
-    }
-}
-
-
-} // namespace
 
 void DeserializeUIButtonComponent(GameObject* go, const json& j, const std::string&) {
     if (!j.is_object()) return;

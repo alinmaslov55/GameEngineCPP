@@ -5,6 +5,20 @@
 
 namespace Engine {
 
+size_t ChunkCoordHash::operator()(const ChunkCoord& coord) const noexcept {
+    const uint64_t packed = (static_cast<uint64_t>(static_cast<uint32_t>(coord.cx)) << 32) |
+                             static_cast<uint64_t>(static_cast<uint32_t>(coord.cz));
+    uint64_t z = packed + 0x9E3779B97F4A7C15ULL;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    z = z ^ (z >> 31);
+    return static_cast<size_t>(z);
+}
+
+bool TerrainChunk::IsGpuDirty() const noexcept {
+    return GpuDirty0 || GpuDirty1;
+}
+
 glm::vec3 TerrainChunk::GetWorldOrigin(float groundY) const noexcept {
     return {
         static_cast<float>(Coord.cx) * ChunkSizeMeters,
@@ -95,6 +109,22 @@ const std::shared_ptr<Texture>& TerrainChunk::SyncGpuSplatTexture() {
 std::pair<std::shared_ptr<Texture>, std::shared_ptr<Texture>> TerrainChunk::SyncGpuSplatTextures() {
     SyncGpuSplatTexture();
     return { GpuSplatTexture, GpuSplatTexture1 };
+}
+
+const std::vector<uint8_t>& TerrainChunk::GetSplatData() const noexcept {
+    return SplatData;
+}
+
+const std::vector<uint8_t>& TerrainChunk::GetSplatData1() const noexcept {
+    return SplatData1;
+}
+
+bool TerrainChunk::IsResident() const noexcept {
+    return State == ChunkLoadState::ReadyForGpuUpload || State == ChunkLoadState::Resident;
+}
+
+bool TerrainChunk::HasGpuTexture() const noexcept {
+    return GpuSplatTexture != nullptr && GpuSplatTexture->GetRendererID() != 0;
 }
 
 } // namespace Engine

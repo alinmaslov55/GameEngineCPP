@@ -13,8 +13,11 @@
 #include <glm/gtx/compatibility.hpp>
 
 namespace Engine {
+
+namespace {
+
 // Fast 32-bit Xorshift PRNG (lock-free, zero syscalls)
-static inline uint32_t FastRandomUint(uint32_t& state) noexcept {
+inline uint32_t FastRandomUint(uint32_t& state) noexcept {
     state ^= state << 13;
     state ^= state >> 17;
     state ^= state << 5;
@@ -22,9 +25,11 @@ static inline uint32_t FastRandomUint(uint32_t& state) noexcept {
 }
 
 // Returns float in [-1.0, 1.0]
-static inline float FastRandomFloat(uint32_t& state) noexcept {
+inline float FastRandomFloat(uint32_t& state) noexcept {
     return static_cast<float>(FastRandomUint(state)) * (1.0f / 4294967296.0f) * 2.0f - 1.0f;
 }
+
+} // namespace
 
 ParticleSystem::ParticleSystem(uint32_t maxParticles)
     : m_PoolIndex(0) {
@@ -251,6 +256,46 @@ void ParticleSystem::Reset() noexcept {
     m_BoundsMax = glm::vec3(0.0f);
     m_BoundsCenter = glm::vec3(0.0f);
     m_BoundsRadius = 0.0f;
+}
+
+void ParticleSystem::OnPoolAcquire() {
+    Reset();
+}
+
+void ParticleSystem::OnPoolRelease() {
+    Reset();
+}
+
+void ParticleSystem::SetRandomSeed(uint32_t seed) noexcept {
+    m_RngState = (seed == 0u ? 0x853c49e6u : seed);
+}
+
+const std::vector<ParticleSystem::Particle>& ParticleSystem::GetParticles() const noexcept {
+    return m_ParticlePool;
+}
+
+uint32_t ParticleSystem::GetActiveParticleCount() const noexcept {
+    return m_ActiveParticleCount;
+}
+
+bool ParticleSystem::HasValidBounds() const noexcept {
+    return m_HasValidBounds;
+}
+
+const glm::vec3& ParticleSystem::GetBoundsMin() const noexcept {
+    return m_BoundsMin;
+}
+
+const glm::vec3& ParticleSystem::GetBoundsMax() const noexcept {
+    return m_BoundsMax;
+}
+
+const glm::vec3& ParticleSystem::GetBoundsCenter() const noexcept {
+    return m_BoundsCenter;
+}
+
+float ParticleSystem::GetBoundsRadius() const noexcept {
+    return m_BoundsRadius;
 }
 
 uint32_t ParticleSystem::ComputeFlipbookFrameIndex(

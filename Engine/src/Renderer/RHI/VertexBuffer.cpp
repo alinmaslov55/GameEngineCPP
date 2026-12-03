@@ -94,4 +94,16 @@ void VertexBuffer::Orphan() {
     glBufferData(GL_ARRAY_BUFFER, m_Capacity, nullptr, GL_DYNAMIC_DRAW);
 }
 
+uint32_t VertexBuffer::GetCapacity() const noexcept {
+    return m_Capacity;
+}
+
+const BufferLayout& VertexBuffer::GetLayout() const noexcept {
+    return m_Layout;
+}
+
+void VertexBuffer::SetLayout(const BufferLayout& layout) {
+    m_Layout = layout;
+}
+
 } // namespace Engine

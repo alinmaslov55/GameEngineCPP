@@ -121,7 +121,44 @@ std::string ProbeCompanionSuffix(const std::filesystem::path& diffusePath,
     return "";
 }
 
+void BuildUniformCompressedMipChain(uint32_t width,
+                                    uint32_t height,
+                                    uint32_t mipCount,
+                                    uint32_t compressedGLFormat,
+                                    const uint8_t block16[16],
+                                    PackedTerrainSlice& outSlice) {
+    outSlice = PackedTerrainSlice{};
+    outSlice.Width = std::max(1u, width);
+    outSlice.Height = std::max(1u, height);
+    outSlice.MipCount = std::max(1u, mipCount);
+    outSlice.CompressedGLFormat = compressedGLFormat;
+
+    uint32_t curW = outSlice.Width;
+    uint32_t curH = outSlice.Height;
+    size_t totalBytes = 0;
+    for (uint32_t m = 0; m < outSlice.MipCount; ++m) {
+        const uint32_t blocksX = std::max(1u, (curW + 3u) / 4u);
+        const uint32_t blocksY = std::max(1u, (curH + 3u) / 4u);
+        const uint32_t mipSize = blocksX * blocksY * 16u;
+        outSlice.MipOffsets.push_back(static_cast<uint32_t>(totalBytes));
+        outSlice.MipSizes.push_back(mipSize);
+        outSlice.MipDimensions.emplace_back(curW, curH);
+        totalBytes += mipSize;
+        curW = std::max(1u, curW / 2u);
+        curH = std::max(1u, curH / 2u);
+    }
+
+    outSlice.Data.resize(totalBytes);
+    for (size_t offset = 0; offset < totalBytes; offset += 16u) {
+        std::memcpy(outSlice.Data.data() + offset, block16, 16u);
+    }
+}
+
 } // namespace
+
+bool PackedTerrainSlice::IsCompressed() const noexcept {
+    return CompressedGLFormat != 0u;
+}
 
 void TerrainTexturePacker::ResizeRGBA8Bilinear(const uint8_t* src,
                                                uint32_t srcW,
@@ -528,41 +565,6 @@ bool TerrainTexturePacker::LoadCompressedDDSSlice(const std::string& ddsPath, Pa
     }
     return true;
 }
-
-namespace {
-void BuildUniformCompressedMipChain(uint32_t width,
-                                    uint32_t height,
-                                    uint32_t mipCount,
-                                    uint32_t compressedGLFormat,
-                                    const uint8_t block16[16],
-                                    PackedTerrainSlice& outSlice) {
-    outSlice = PackedTerrainSlice{};
-    outSlice.Width = std::max(1u, width);
-    outSlice.Height = std::max(1u, height);
-    outSlice.MipCount = std::max(1u, mipCount);
-    outSlice.CompressedGLFormat = compressedGLFormat;
-
-    uint32_t curW = outSlice.Width;
-    uint32_t curH = outSlice.Height;
-    size_t totalBytes = 0;
-    for (uint32_t m = 0; m < outSlice.MipCount; ++m) {
-        const uint32_t blocksX = std::max(1u, (curW + 3u) / 4u);
-        const uint32_t blocksY = std::max(1u, (curH + 3u) / 4u);
-        const uint32_t mipSize = blocksX * blocksY * 16u;
-        outSlice.MipOffsets.push_back(static_cast<uint32_t>(totalBytes));
-        outSlice.MipSizes.push_back(mipSize);
-        outSlice.MipDimensions.emplace_back(curW, curH);
-        totalBytes += mipSize;
-        curW = std::max(1u, curW / 2u);
-        curH = std::max(1u, curH / 2u);
-    }
-
-    outSlice.Data.resize(totalBytes);
-    for (size_t offset = 0; offset < totalBytes; offset += 16u) {
-        std::memcpy(outSlice.Data.data() + offset, block16, 16u);
-    }
-}
-} // namespace
 
 void TerrainTexturePacker::BuildSolidBC7MipChain(uint32_t width,
                                                  uint32_t height,

@@ -8,6 +8,15 @@
 
 namespace Engine {
 
+size_t FireCellCoordHash::operator()(const FireCellCoord& c) const noexcept {
+    uint64_t packed = (static_cast<uint64_t>(static_cast<uint32_t>(c.x)) << 32) |
+                       static_cast<uint64_t>(static_cast<uint32_t>(c.z));
+    packed ^= packed >> 33;
+    packed *= 0xff51afd7ed558ccdULL;
+    packed ^= packed >> 33;
+    return static_cast<size_t>(packed);
+}
+
 TerrainFireGrid::~TerrainFireGrid() {
     Clear();
 }
@@ -269,6 +278,46 @@ bool TerrainFireGrid::IsBurningAtXZ(float worldX, float worldZ) const noexcept {
         return false;
     }
     return m_ActiveCells.contains(WorldToCoord(worldX, worldZ));
+}
+
+size_t TerrainFireGrid::GetActiveFireCount() const noexcept {
+    return m_ActiveCells.size();
+}
+
+size_t TerrainFireGrid::GetActiveVisualClusterCount() const noexcept {
+    return m_SuperCellVisuals.size();
+}
+
+const std::unordered_map<FireCellCoord, ActiveFireCell, FireCellCoordHash>& TerrainFireGrid::GetActiveCells() const noexcept {
+    return m_ActiveCells;
+}
+
+FireCellCoord TerrainFireGrid::WorldToCoord(float x, float z) noexcept {
+    return {
+        static_cast<int32_t>(std::floor(x / CellSize)),
+        static_cast<int32_t>(std::floor(z / CellSize))
+    };
+}
+
+glm::vec2 TerrainFireGrid::CoordToWorldCenter(FireCellCoord coord) noexcept {
+    return {
+        (static_cast<float>(coord.x) + 0.5f) * CellSize,
+        (static_cast<float>(coord.z) + 0.5f) * CellSize
+    };
+}
+
+FireCellCoord TerrainFireGrid::SimToSuperCoord(FireCellCoord coord) noexcept {
+    auto floorDiv = [](int32_t v) noexcept -> int32_t {
+        return (v >= 0) ? (v / VisualClusterCells) : ((v - (VisualClusterCells - 1)) / VisualClusterCells);
+    };
+    return { floorDiv(coord.x), floorDiv(coord.z) };
+}
+
+glm::vec2 TerrainFireGrid::SuperCoordToWorldCenter(FireCellCoord superCoord) noexcept {
+    return {
+        (static_cast<float>(superCoord.x) + 0.5f) * VisualSuperCellSize,
+        (static_cast<float>(superCoord.z) + 0.5f) * VisualSuperCellSize
+    };
 }
 
 void TerrainFireGrid::Update(float dt) {

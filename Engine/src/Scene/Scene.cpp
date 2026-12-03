@@ -2,6 +2,7 @@
 #include "Engine/Core/JobSystem.h"
 #include "Engine/Core/Time.h"
 #include "Engine/Core/FrameProfiler.h"
+#include "Engine/Core/ScopedProfileTimer.h"
 #include "Engine/Animation/Animator.h"
 #include "Engine/Particles/DecalManager.h"
 #include "Engine/Particles/ParticleSystem.h"
@@ -32,11 +33,184 @@
 
 namespace Engine {
 
+namespace {
+
+std::atomic<uint64_t> s_NextSceneInstanceId{ 1 };
+
+void RegisterPhaseEntry(std::vector<Component*>& list, uint32_t& indexField, Component* comp) noexcept {
+    if (indexField == Component::kInvalidPhaseIndex) {
+        indexField = static_cast<uint32_t>(list.size());
+        list.push_back(comp);
+    }
+}
+
+template <typename IndexMap, typename IndexMember>
+void RemoveFromPhaseList(std::vector<Component*>& list, IndexMap& indexMap, IndexMember indexMember,
+                         Component* comp, uint32_t& indexField, bool isIterating, bool& hasHoles) noexcept {
+    const uint32_t idx = indexField;
+    if (idx != Component::kInvalidPhaseIndex && idx < list.size() && list[idx] == comp) {
+        if (isIterating) {
+            list[idx] = nullptr;
+            hasHoles = true;
+        } else {
+            Component* back = list.back();
+            list[idx] = back;
+            if (back && back != comp) {
+                if (auto it = indexMap.find(back); it != indexMap.end()) {
+                    it->second.*indexMember = idx;
+                }
+            }
+            list.pop_back();
+        }
+    }
+    indexField = Component::kInvalidPhaseIndex;
+}
+
+} // namespace
+
 // Verify cache alignment and layout identity between Scene::Box2DTask and PhysicsWorld2D::Box2DTask
 static_assert(sizeof(Scene::Box2DTask) == sizeof(PhysicsWorld2D::Box2DTask), "Scene::Box2DTask and PhysicsWorld2D::Box2DTask must match in size");
 static_assert(alignof(Scene::Box2DTask) == alignof(PhysicsWorld2D::Box2DTask), "Scene::Box2DTask and PhysicsWorld2D::Box2DTask must match in alignment");
 
-static std::atomic<uint64_t> s_NextSceneInstanceId{ 1 };
+uint64_t Scene::GetInstanceId() const noexcept {
+    return m_InstanceId;
+}
+
+size_t Scene::GetEntityUUIDMapCount() const noexcept {
+    return m_EntityUUIDMap.size();
+}
+
+size_t Scene::GetTempChildrenScratchCapacity() const noexcept {
+    return m_TempChildrenScratch.capacity();
+}
+
+const std::vector<std::unique_ptr<GameObject>>& Scene::GetGameObjects() const noexcept {
+    return m_GameObjects;
+}
+
+const std::vector<std::unique_ptr<GameObject>>& Scene::GetPendingSpawnGameObjects() const noexcept {
+    return m_PendingSpawnQueue;
+}
+
+bool Scene::IsIteratingEntities() const noexcept {
+    return m_IterationDepth > 0;
+}
+
+void Scene::SetIsIteratingEntities(bool iterating) noexcept {
+    m_IterationDepth = iterating ? 1 : 0;
+}
+
+uint32_t Scene::GetIterationDepth() const noexcept {
+    return m_IterationDepth;
+}
+
+void Scene::BeginIteration() noexcept {
+    ++m_IterationDepth;
+}
+
+Scene::ScopedIterationGuard::ScopedIterationGuard(Scene& scene) noexcept
+    : m_Scene(scene) {
+    m_Scene.BeginIteration();
+}
+
+Scene::ScopedIterationGuard::~ScopedIterationGuard() {
+    m_Scene.EndIteration();
+}
+
+Scene::ScopedDeferPhysicsRegistration::ScopedDeferPhysicsRegistration(Scene& scene) noexcept
+    : m_Scene(scene), m_PreviousState(scene.m_DeferPhysicsRegistration) {
+    m_Scene.m_DeferPhysicsRegistration = true;
+}
+
+Scene::ScopedDeferPhysicsRegistration::~ScopedDeferPhysicsRegistration() noexcept {
+    m_Scene.m_DeferPhysicsRegistration = m_PreviousState;
+}
+
+bool Scene::IsPhysicsRegistrationDeferred() const noexcept {
+    return m_DeferPhysicsRegistration;
+}
+
+uint64_t Scene::GetFrameTick() const noexcept {
+    return m_FrameTick;
+}
+
+void Scene::InvalidateTerrainCache() noexcept {
+    m_TerrainCacheDirty = true;
+}
+
+bool Scene::IsTerrainCacheDirty() const noexcept {
+    return m_TerrainCacheDirty;
+}
+
+void Scene::InvalidateCameraCache() noexcept {
+    m_CameraCacheDirty = true;
+}
+
+TerrainFireGrid* Scene::GetFiniteFireGrid() noexcept {
+    return m_FiniteFireGrid.get();
+}
+
+const TerrainFireGrid* Scene::GetFiniteFireGrid() const noexcept {
+    return m_FiniteFireGrid.get();
+}
+
+const std::vector<GameObject*>& Scene::GetFixedUpdateEntities() const noexcept {
+    return m_FixedUpdateEntities;
+}
+
+const std::vector<GameObject*>& Scene::GetPointLightEntities() const noexcept {
+    return m_PointLightEntities;
+}
+
+void Scene::InvalidateLightSnapshot() noexcept {
+    m_LightSnapshotDirty = true;
+}
+
+bool Scene::HasValidLightSnapshot() const noexcept {
+    return !m_LightSnapshotDirty && m_FrameTick > 0;
+}
+
+float Scene::GetLightSnapshotTime() const noexcept {
+    return m_LightSnapshotTime;
+}
+
+const std::vector<PackedPointLight>& Scene::GetPackedLights() const noexcept {
+    return m_PackedLights;
+}
+
+const std::unordered_map<uint64_t, std::vector<uint32_t>>& Scene::GetLightGrid() const noexcept {
+    return m_LightGrid;
+}
+
+size_t Scene::GetUpdatePhaseCount() const noexcept {
+    return m_UpdateComponents.size();
+}
+
+size_t Scene::GetLateUpdatePhaseCount() const noexcept {
+    return m_LateUpdateComponents.size();
+}
+
+const std::string& Scene::GetName() const noexcept {
+    return m_Name;
+}
+
+void Scene::SetName(const std::string& name) {
+    m_Name = name;
+}
+
+void Scene::AssertMainThreadAffinity([[maybe_unused]] const char* operation) const noexcept {
+#ifndef NDEBUG
+    Detail::AssertThreadAffinity(m_OwnerThreadId, operation);
+#endif
+}
+
+bool Scene::IsOnOwnerThread() const noexcept {
+#ifndef NDEBUG
+    return std::this_thread::get_id() == m_OwnerThreadId;
+#else
+    return true;
+#endif
+}
 
 Scene::Scene(const std::string& name)
     : m_Name(name),
@@ -1113,37 +1287,6 @@ void Scene::UnregisterFixedUpdateEntity(GameObject* go) {
     }
     go->m_FixedUpdateIndex = GameObject::kInvalidRegistryIndex;
 }
-
-namespace {
-void RegisterPhaseEntry(std::vector<Component*>& list, uint32_t& indexField, Component* comp) noexcept {
-    if (indexField == Component::kInvalidPhaseIndex) {
-        indexField = static_cast<uint32_t>(list.size());
-        list.push_back(comp);
-    }
-}
-
-template <typename IndexMap, typename IndexMember>
-void RemoveFromPhaseList(std::vector<Component*>& list, IndexMap& indexMap, IndexMember indexMember,
-                         Component* comp, uint32_t& indexField, bool isIterating, bool& hasHoles) noexcept {
-    const uint32_t idx = indexField;
-    if (idx != Component::kInvalidPhaseIndex && idx < list.size() && list[idx] == comp) {
-        if (isIterating) {
-            list[idx] = nullptr;
-            hasHoles = true;
-        } else {
-            Component* back = list.back();
-            list[idx] = back;
-            if (back && back != comp) {
-                if (auto it = indexMap.find(back); it != indexMap.end()) {
-                    it->second.*indexMember = idx;
-                }
-            }
-            list.pop_back();
-        }
-    }
-    indexField = Component::kInvalidPhaseIndex;
-}
-} // namespace
 
 void Scene::SyncComponentPhases(Component* comp) noexcept {
     if (!comp) return;

@@ -262,4 +262,104 @@ bool PerspectiveCamera::GetGroundPlaneVisibleAABB(float planeY, glm::vec2& outMi
     return false;
 }
 
+float PerspectiveCamera::GetFOVDegrees() const noexcept {
+    return m_FOVDegrees;
+}
+
+FOVAdaptationMode PerspectiveCamera::GetFOVAdaptationMode() const noexcept {
+    return m_FOVAdaptationMode;
+}
+
+float PerspectiveCamera::GetPortraitHorizontalFOVDegrees() const noexcept {
+    return m_PortraitHorizontalFOVDegrees;
+}
+
+float PerspectiveCamera::GetAspectRatio() const noexcept {
+    return m_AspectRatio;
+}
+
+float PerspectiveCamera::GetNearClip() const noexcept {
+    return m_NearClip;
+}
+
+float PerspectiveCamera::GetFarClip() const noexcept {
+    return m_FarClip;
+}
+
+const glm::vec3& PerspectiveCamera::GetFocalPoint() const noexcept {
+    return m_FocalPoint;
+}
+
+float PerspectiveCamera::GetDistance() const noexcept {
+    return m_Distance;
+}
+
+float PerspectiveCamera::GetPitchDegrees() const noexcept {
+    return m_PitchDegrees;
+}
+
+float PerspectiveCamera::GetYawDegrees() const noexcept {
+    return m_YawDegrees;
+}
+
+const glm::vec3& PerspectiveCamera::GetPosition() const noexcept {
+    FlushViewIfDirty();
+    return m_Position;
+}
+
+const glm::vec3& PerspectiveCamera::GetForward() const noexcept {
+    FlushViewIfDirty();
+    return m_Forward;
+}
+
+const glm::vec3& PerspectiveCamera::GetRight() const noexcept {
+    FlushViewIfDirty();
+    return m_Right;
+}
+
+const glm::vec3& PerspectiveCamera::GetUp() const noexcept {
+    FlushViewIfDirty();
+    return m_Up;
+}
+
+const glm::vec3& PerspectiveCamera::GetForwardXZ() const noexcept {
+    FlushViewIfDirty();
+    return m_ForwardXZ;
+}
+
+const glm::vec3& PerspectiveCamera::GetRightXZ() const noexcept {
+    FlushViewIfDirty();
+    return m_RightXZ;
+}
+
+const glm::mat4& PerspectiveCamera::GetProjectionMatrix() const noexcept {
+    return m_ProjectionMatrix;
+}
+
+const glm::mat4& PerspectiveCamera::GetViewMatrix() const noexcept {
+    FlushViewIfDirty();
+    return m_ViewMatrix;
+}
+
+const glm::mat4& PerspectiveCamera::GetViewProjectionMatrix() const noexcept {
+    FlushViewIfDirty();
+    return m_ViewProjectionMatrix;
+}
+
+const glm::mat4& PerspectiveCamera::GetInverseViewProjectionMatrix() const noexcept {
+    FlushViewIfDirty();
+    return m_InverseViewProjectionMatrix;
+}
+
+const Frustum& PerspectiveCamera::GetFrustum() const noexcept {
+    FlushViewIfDirty();
+    return m_Frustum;
+}
+
+void PerspectiveCamera::FlushViewIfDirty() const noexcept {
+    if (m_ViewDirty) {
+        RecalculateView();
+    }
+}
+
 } // namespace Engine

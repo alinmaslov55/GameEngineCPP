@@ -15,6 +15,29 @@ namespace Engine {
 
 using namespace PhysicsDetail;
 
+bool Rigidbody2D::IsAirbornePassThroughActive() const noexcept {
+    return m_AirbornePassThroughActive;
+}
+
+void Rigidbody2D::SetAirbornePassThroughActive(bool active) noexcept {
+    m_AirbornePassThroughActive = active;
+}
+
+void Rigidbody2D::LaunchVertical(float upwardImpulseVelocity) noexcept {
+    if (!std::isfinite(upwardImpulseVelocity)) {
+        return;
+    }
+    if (m_IsStasisFrozen) {
+        m_StasisCachedVerticalVelocity = upwardImpulseVelocity;
+    } else {
+        VerticalVelocity = upwardImpulseVelocity;
+    }
+}
+
+bool Rigidbody2D::IsAirborne(float currentY) const noexcept {
+    return currentY > (GroundLevelY + 1e-3f) || VerticalVelocity > 0.0f;
+}
+
 bool Rigidbody2D::IsAirborne() const noexcept {
     float currentY = GroundLevelY;
     if (auto* go = GetGameObject()) {
@@ -23,6 +46,14 @@ bool Rigidbody2D::IsAirborne() const noexcept {
         }
     }
     return IsAirborne(currentY);
+}
+
+bool Rigidbody2D::IsGrounded(float currentY) const noexcept {
+    return !IsAirborne(currentY);
+}
+
+bool Rigidbody2D::IsGrounded() const noexcept {
+    return !IsAirborne();
 }
 
 void Rigidbody2D::ApplyImpulseXZ(const glm::vec2& impulseXZ, bool wake) {
@@ -52,6 +83,10 @@ void Rigidbody2D::ApplyImpulseXZ(const glm::vec2& impulseXZ, bool wake) {
     }
 }
 
+void Rigidbody2D::ApplyImpulseXZ(float ix, float iz, bool wake) {
+    ApplyImpulseXZ(glm::vec2{ ix, iz }, wake);
+}
+
 void Rigidbody2D::ApplyForceXZ(const glm::vec2& forceXZ, bool wake) {
     AssertPhysicsOwnerThread(this, "Rigidbody2D::ApplyForceXZ");
     if (!std::isfinite(forceXZ.x) || !std::isfinite(forceXZ.y)) {
@@ -74,6 +109,10 @@ void Rigidbody2D::ApplyForceXZ(const glm::vec2& forceXZ, bool wake) {
     }
 }
 
+void Rigidbody2D::ApplyForceXZ(float fx, float fz, bool wake) {
+    ApplyForceXZ(glm::vec2{ fx, fz }, wake);
+}
+
 void Rigidbody2D::SetVelocityXZ(const glm::vec2& velocityXZ) {
     AssertPhysicsOwnerThread(this, "Rigidbody2D::SetVelocityXZ");
     if (!std::isfinite(velocityXZ.x) || !std::isfinite(velocityXZ.y)) {
@@ -92,6 +131,10 @@ void Rigidbody2D::SetVelocityXZ(const glm::vec2& velocityXZ) {
         }
     }
     InitialLinearVelocityXZ = velocityXZ;
+}
+
+void Rigidbody2D::SetVelocityXZ(float vx, float vz) {
+    SetVelocityXZ(glm::vec2{ vx, vz });
 }
 
 glm::vec2 Rigidbody2D::GetVelocityXZ() const noexcept {
@@ -207,6 +250,10 @@ void Rigidbody2D::SetPositionXZ(const glm::vec2& worldXZ) {
     }
 }
 
+void Rigidbody2D::SetPositionXZ(float x, float z) {
+    SetPositionXZ(glm::vec2{ x, z });
+}
+
 void Rigidbody2D::SetLinearDampingRuntime(float damping) {
     AssertPhysicsOwnerThread(this, "Rigidbody2D::SetLinearDampingRuntime");
     if (!std::isfinite(damping) || damping < 0.0f) {
@@ -265,6 +312,26 @@ void Rigidbody2D::SetMassMultiplier(float multiplier) {
     }
     MassMultiplier = multiplier;
     ApplyMassMultiplierToBody();
+}
+
+float Rigidbody2D::GetMassMultiplier() const noexcept {
+    return MassMultiplier;
+}
+
+void Rigidbody2D::SetBaseMass(float baseMass) noexcept {
+    m_BaseMass = baseMass;
+}
+
+float Rigidbody2D::GetBaseMass() const noexcept {
+    return m_BaseMass;
+}
+
+void Rigidbody2D::ResetRuntimeState() noexcept {
+    RuntimeBody.Reset();
+    m_BaseMass = 0.0f;
+    m_AppliedMassMultiplier = 1.0f;
+    m_LastAppliedLinearDamping = -1.0f;
+    m_InitialVelocityApplied = false;
 }
 
 void Rigidbody2D::ApplyMassMultiplierToBody() {
@@ -350,6 +417,58 @@ bool Rigidbody2D::GetBullet() const noexcept {
         }
     }
     return IsBullet;
+}
+
+float Rigidbody2D::GetLastAppliedLinearDamping() const noexcept {
+    return m_LastAppliedLinearDamping;
+}
+
+void Rigidbody2D::SetLastAppliedLinearDamping(float damping) noexcept {
+    m_LastAppliedLinearDamping = damping;
+}
+
+void Rigidbody2D::SetLinearVelocityXZ(const glm::vec2& velocityXZ) noexcept {
+    SetVelocityXZ(velocityXZ);
+}
+
+void Rigidbody2D::SetLinearVelocityXZ(float vx, float vz) noexcept {
+    SetVelocityXZ(glm::vec2{ vx, vz });
+}
+
+glm::vec2 Rigidbody2D::GetLinearVelocityXZ() const noexcept {
+    return GetVelocityXZ();
+}
+
+void Rigidbody2D::ApplyLinearImpulseXZ(const glm::vec2& impulseXZ, bool wake) noexcept {
+    ApplyImpulseXZ(impulseXZ, wake);
+}
+
+void Rigidbody2D::ApplyLinearImpulseXZ(float ix, float iz, bool wake) noexcept {
+    ApplyImpulseXZ(glm::vec2{ ix, iz }, wake);
+}
+
+bool Rigidbody2D::IsStasisFrozen() const noexcept {
+    return m_IsStasisFrozen;
+}
+
+const glm::vec2& Rigidbody2D::GetQueuedStasisImpulseXZ() const noexcept {
+    return m_QueuedStasisImpulseXZ;
+}
+
+const glm::vec2& Rigidbody2D::GetStasisCachedVelocityXZ() const noexcept {
+    return m_StasisCachedVelocityXZ;
+}
+
+void Rigidbody2D::SetStasisCachedVelocityXZ(const glm::vec2& vel) noexcept {
+    m_StasisCachedVelocityXZ = vel;
+}
+
+float Rigidbody2D::GetStasisCachedVerticalVelocity() const noexcept {
+    return m_StasisCachedVerticalVelocity;
+}
+
+void Rigidbody2D::SetStasisCachedVerticalVelocity(float v) noexcept {
+    m_StasisCachedVerticalVelocity = v;
 }
 
 void Rigidbody2D::OnEnable() {

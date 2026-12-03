@@ -27,6 +27,14 @@ std::array<int8_t, 256> BuildBase64DecodeTable() {
 }
 } // namespace
 
+const std::string& TerrainLayer::GetDiffuseFilepath() const noexcept {
+    if (!DiffusePath.empty()) {
+        return DiffusePath;
+    }
+    static const std::string kEmpty;
+    return LayerTexture ? LayerTexture->GetFilepath() : kEmpty;
+}
+
 TerrainComponent::TerrainComponent(float width,
                                    float depth,
                                    uint32_t splatWidth,
@@ -46,14 +54,30 @@ TerrainComponent::TerrainComponent(float width,
                       m_Width, m_Depth, m_SplatWidth, m_SplatHeight);
 }
 
+float TerrainComponent::GetWidth() const {
+    return m_Width;
+}
+
 void TerrainComponent::SetWidth(float width) {
     if (!std::isfinite(width)) return;
     m_Width = std::max(width, 0.5f);
 }
 
+float TerrainComponent::GetDepth() const {
+    return m_Depth;
+}
+
 void TerrainComponent::SetDepth(float depth) {
     if (!std::isfinite(depth)) return;
     m_Depth = std::max(depth, 0.5f);
+}
+
+uint32_t TerrainComponent::GetSplatWidth() const {
+    return m_SplatWidth;
+}
+
+uint32_t TerrainComponent::GetSplatHeight() const {
+    return m_SplatHeight;
 }
 
 void TerrainComponent::ResizeSplatmap(uint32_t newWidth, uint32_t newHeight) {
@@ -96,9 +120,17 @@ void TerrainComponent::ResizeSplatmap(uint32_t newWidth, uint32_t newHeight) {
     MarkDirtyRect(0, 0, m_SplatWidth - 1u, m_SplatHeight - 1u, true);
 }
 
+float TerrainComponent::GetBlendSharpness() const {
+    return m_BlendSharpness;
+}
+
 void TerrainComponent::SetBlendSharpness(float sharpness) {
     if (!std::isfinite(sharpness)) return;
     m_BlendSharpness = std::clamp(sharpness, 0.0f, 1.0f);
+}
+
+float TerrainComponent::GetEdgeDarkening() const {
+    return m_EdgeDarkening;
 }
 
 void TerrainComponent::SetEdgeDarkening(float darkening) {
@@ -142,6 +174,10 @@ const TerrainLayer& TerrainComponent::GetLayer(uint32_t layerIndex) const {
 
 TerrainLayer& TerrainComponent::GetLayer(uint32_t layerIndex) {
     return m_Layers[std::min(layerIndex, MaxLayers - 1u)];
+}
+
+const std::array<TerrainLayer, TerrainComponent::MaxLayers>& TerrainComponent::GetLayers() const {
+    return m_Layers;
 }
 
 std::array<uint8_t, TerrainComponent::MaxLayers> TerrainComponent::NormalizeWeights8(
@@ -431,6 +467,15 @@ void TerrainComponent::PaintWorldBrush(float worldX,
                            maxZ)) {
         MarkDirtyRect(minX, minZ, maxX, maxZ, true);
     }
+}
+
+void TerrainComponent::PaintMaterialWorld(const glm::vec2& centerXZ,
+                                          uint32_t layerIdx,
+                                          float radius,
+                                          float strength,
+                                          const glm::vec3& terrainOrigin,
+                                          const glm::vec3& terrainScale) {
+    PaintWorldBrush(centerXZ.x, centerXZ.y, terrainOrigin, terrainScale, layerIdx, radius, 0.65f, strength);
 }
 
 void TerrainComponent::PaintWorldSegment(const glm::vec2& startXZ,
@@ -836,6 +881,30 @@ const std::shared_ptr<Texture>& TerrainComponent::SyncGpuSplatTexture() {
 std::pair<std::shared_ptr<Texture>, std::shared_ptr<Texture>> TerrainComponent::SyncGpuSplatTextures() {
     SyncGpuSplatTexture();
     return { m_GpuSplatTexture, m_GpuSplatTexture1 };
+}
+
+const std::vector<uint8_t>& TerrainComponent::GetSplatData() const {
+    return m_SplatData;
+}
+
+const std::vector<uint8_t>& TerrainComponent::GetSplatData1() const {
+    return m_SplatData1;
+}
+
+const std::string& TerrainComponent::GetSplatmapPath() const {
+    return m_SplatmapPath;
+}
+
+void TerrainComponent::SetSplatmapPath(const std::string& path) {
+    m_SplatmapPath = path;
+}
+
+bool TerrainComponent::HasUnsavedMemoryEdits() const {
+    return m_HasUnsavedMemoryEdits;
+}
+
+void TerrainComponent::ClearUnsavedMemoryEdits() {
+    m_HasUnsavedMemoryEdits = false;
 }
 
 } // namespace Engine

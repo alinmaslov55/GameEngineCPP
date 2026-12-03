@@ -12,6 +12,94 @@
 
 namespace Engine {
 
+size_t Animator::TransparentStringHash::operator()(std::string_view sv) const noexcept {
+    return std::hash<std::string_view>{}(sv);
+}
+
+const Animator::ClipMap& Animator::GetClips() const noexcept {
+    return m_Clips;
+}
+
+std::shared_ptr<AnimationClip> Animator::GetCurrentClip() const noexcept {
+    return m_CurrentClip;
+}
+
+bool Animator::IsPreviewPlaying() const noexcept {
+    return m_IsPreviewPlaying;
+}
+
+void Animator::SetDirectionalScheme(DirectionalScheme scheme) noexcept {
+    m_DirectionalScheme = scheme;
+}
+
+DirectionalScheme Animator::GetDirectionalScheme() const noexcept {
+    return m_DirectionalScheme;
+}
+
+void Animator::SetPlaybackSpeed(float speedMultiplier) noexcept {
+    m_PlaybackSpeed = std::max(0.0f, speedMultiplier);
+}
+
+float Animator::GetPlaybackSpeed() const noexcept {
+    return m_PlaybackSpeed;
+}
+
+void Animator::SetHysteresisDegrees(float degrees) noexcept {
+    m_HysteresisDegrees = std::clamp(degrees, 0.0f, 45.0f);
+}
+
+float Animator::GetHysteresisDegrees() const noexcept {
+    return m_HysteresisDegrees;
+}
+
+bool Animator::IsOneShotPlaying() const noexcept {
+    return m_IsOneShotPlaying;
+}
+
+int Animator::GetCurrentOneShotPriority() const noexcept {
+    return m_IsOneShotPlaying ? m_OneShotPriority : 0;
+}
+
+const std::string& Animator::GetCurrentStateName() const noexcept {
+    return m_CurrentBaseState;
+}
+
+const std::string& Animator::GetCurrentClipName() const noexcept {
+    return m_CurrentClipName;
+}
+
+FacingDirection Animator::GetCurrentFacingDirection() const noexcept {
+    return m_CurrentFacingDirection;
+}
+
+void Animator::SetCurrentFacingDirection(FacingDirection dir) noexcept {
+    m_CurrentFacingDirection = dir;
+}
+
+uint32_t Animator::GetCurrentFrameIndex() const noexcept {
+    return m_CurrentFrameIndex;
+}
+
+float Animator::GetCurrentTime() const noexcept {
+    return m_CurrentTime;
+}
+
+bool Animator::GetCurrentFlipX() const noexcept {
+    return m_CurrentFlipX;
+}
+
+glm::vec2 Animator::GetEventSocketOffset(const AnimationEvent& ev) const noexcept {
+    return m_CurrentFlipX ? glm::vec2(-ev.SocketOffset.x, ev.SocketOffset.y) : ev.SocketOffset;
+}
+
+void Animator::OnPoolAcquire() {
+    ResetState();
+}
+
+void Animator::OnPoolRelease() {
+    ResetState();
+}
+
 void Animator::AddClip(const std::shared_ptr<AnimationClip>& clip) {
     if (!clip) {
         ENGINE_CORE_WARN("Animator: Attempted to add null AnimationClip");

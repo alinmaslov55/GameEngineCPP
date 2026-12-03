@@ -22,7 +22,7 @@ public:
     [[nodiscard]] float Simplex2D(float x, float z) const noexcept;
     [[nodiscard]] float FBm2D(float x, float z, int octaves = 4, float lacunarity = 2.0f, float gain = 0.5f) const noexcept;
     [[nodiscard]] glm::vec2 DomainWarp2D(float x, float z, float amplitude = 6.0f) const noexcept;
-    [[nodiscard]] uint64_t GetSeed() const noexcept { return m_Seed; }
+    [[nodiscard]] uint64_t GetSeed() const noexcept;
 
 private:
     uint64_t m_Seed = 42ULL;

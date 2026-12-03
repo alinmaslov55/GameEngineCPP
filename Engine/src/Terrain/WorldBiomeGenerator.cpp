@@ -147,35 +147,19 @@ bool IsInsideExclusionZone(const glm::vec2& posXZ,
 
 } // namespace
 
-glm::u8vec4 BiomeSample::ToSplatRGBA8() const noexcept {
-    // Canonical 4-layer mapping:
-    // R: Grass (BlackwoodThickets), G: Ash (AshBarrens), B: Tar (TarBogs), A: Chalk (ChalkHighlands)
-    const float r = Weights[static_cast<size_t>(BiomeType::BlackwoodThickets)];
-    const float g = Weights[static_cast<size_t>(BiomeType::AshBarrens)];
-    const float b = Weights[static_cast<size_t>(BiomeType::TarBogs)];
-    const float a = Weights[static_cast<size_t>(BiomeType::ChalkHighlands)] +
-                    Weights[static_cast<size_t>(BiomeType::SanctuaryCobble)];
-    return TerrainComponent::NormalizeWeights(r, g, b, a);
-}
-
-std::array<uint8_t, 8> BiomeSample::ToSplat8() const noexcept {
-    // 1-to-1 canonical TER-03 mapping:
-    // 0: Grass (BlackwoodThickets), 1: Ash (AshBarrens), 2: Tar (TarBogs),
-    // 3: Chalk (ChalkHighlands), 4: Cobblestone (SanctuaryCobble)
-    std::array<float, TerrainComponent::MaxLayers> w{};
-    w[0] = Weights[static_cast<size_t>(BiomeType::BlackwoodThickets)];
-    w[1] = Weights[static_cast<size_t>(BiomeType::AshBarrens)];
-    w[2] = Weights[static_cast<size_t>(BiomeType::TarBogs)];
-    w[3] = Weights[static_cast<size_t>(BiomeType::ChalkHighlands)];
-    w[4] = Weights[static_cast<size_t>(BiomeType::SanctuaryCobble)];
-    return TerrainComponent::NormalizeWeights8(w, 0u);
-}
-
 WorldBiomeGenerator::WorldBiomeGenerator(WorldGenConfig config) noexcept
     : m_Config(config),
       m_Noise(config.Seed) {
     ENGINE_CORE_INFO("WorldBiomeGenerator initialized (seed={}, originSafeRadius={:.1f}m, poiApron={:.1f}m, superCell={} chunks)",
                      m_Config.Seed, m_Config.OriginSafeRadius, m_Config.PoiApronRadius, m_Config.PoiSuperCellChunks);
+}
+
+const WorldGenConfig& WorldBiomeGenerator::GetConfig() const noexcept {
+    return m_Config;
+}
+
+const NoiseGenerator& WorldBiomeGenerator::GetNoise() const noexcept {
+    return m_Noise;
 }
 
 POISpawnDesc WorldBiomeGenerator::ComputeSuperCellPOI(int32_t superX,

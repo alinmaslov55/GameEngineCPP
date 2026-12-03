@@ -8,6 +8,7 @@
 #include "Engine/Terrain/Tilemap.h"
 #include "Engine/Terrain/TerrainComponent.h"
 #include "Engine/Core/JobSystem.h"
+#include "Engine/Core/ThreadAffinity.h"
 #include "Engine/Core/Time.h"
 #include "Engine/Utils/Logger.h"
 
@@ -20,6 +21,21 @@
 #include <utility>
 
 namespace Engine {
+
+namespace {
+
+inline uint32_t ResolveBox2DWorkerSlot(uint32_t workerLimit) noexcept {
+    if (workerLimit <= 1u) {
+        return 0u;
+    }
+    const int32_t workerIdx = JobSystem::GetCurrentWorkerIndex();
+    if (workerIdx >= 0) {
+        return static_cast<uint32_t>(workerIdx) % (workerLimit - 1u);
+    }
+    return workerLimit - 1u;
+}
+
+} // namespace
 
 PhysicsWorld2D::PhysicsWorld2D(Scene* scene) noexcept
     : m_Scene(scene) {
@@ -34,6 +50,85 @@ PhysicsWorld2D::~PhysicsWorld2D() {
     if (m_IsRuntimeRunning) {
         OnRuntimeStop();
     }
+}
+
+bool PhysicsWorld2D::IsRuntimeRunning() const noexcept {
+    return m_IsRuntimeRunning;
+}
+
+uint32_t PhysicsWorld2D::GetPhysicsWorldId() const noexcept {
+    return m_PhysicsWorldId;
+}
+
+float PhysicsWorld2D::GetPhysicsAlpha() const noexcept {
+    return m_PhysicsAlpha;
+}
+
+void PhysicsWorld2D::ResetPhysicsAccumulator() noexcept {
+    m_PhysicsAccumulator = 0.0f;
+    m_PhysicsAlpha = 0.0f;
+}
+
+size_t PhysicsWorld2D::GetPendingPhysicsSyncCount() const noexcept {
+    return m_PendingPhysicsSync.size();
+}
+
+size_t PhysicsWorld2D::GetRegisteredPhysicsBodyCount() const noexcept {
+    return m_PhysicsBodies.size();
+}
+
+uint64_t PhysicsWorld2D::GetBox2DParallelTasksDispatched() const noexcept {
+    return m_Box2DParallelTasksDispatched.load(std::memory_order_relaxed);
+}
+
+uint64_t PhysicsWorld2D::GetBox2DSerialTasksExecuted() const noexcept {
+    return m_Box2DSerialTasksExecuted.load(std::memory_order_relaxed);
+}
+
+uint64_t PhysicsWorld2D::GetBox2DTotalTasks() const noexcept {
+    return GetBox2DParallelTasksDispatched() + GetBox2DSerialTasksExecuted();
+}
+
+const PhysicsWorld2D::Box2DTask* PhysicsWorld2D::GetBox2DTaskSlots() const noexcept {
+    return m_Box2DTasks.data();
+}
+
+size_t PhysicsWorld2D::GetBox2DTaskSlotCount() const noexcept {
+    return kMaxBox2DTasks;
+}
+
+void PhysicsWorld2D::InvalidateSpatialGrid() noexcept {
+    m_StaticCollidersDirty = true;
+}
+
+bool PhysicsWorld2D::IsSpatialGridDirty() const noexcept {
+    return m_StaticCollidersDirty;
+}
+
+size_t PhysicsWorld2D::GetStaticGridCellCount() const noexcept {
+    return m_StaticGrid.size();
+}
+
+size_t PhysicsWorld2D::GetStaticColliderCount() const noexcept {
+    return m_StaticColliders.size();
+}
+
+size_t PhysicsWorld2D::GetContactedPairsScratchCapacity() const noexcept {
+    return m_ContactedPairsScratch.capacity();
+}
+
+void PhysicsWorld2D::AssertMainThreadAffinity([[maybe_unused]] const char* operation) const noexcept {
+#ifndef NDEBUG
+    Detail::AssertThreadAffinity(m_OwnerThreadId, operation);
+#endif
+}
+
+bool PhysicsWorld2D::IsOnOwnerThread() const noexcept {
+#ifndef NDEBUG
+    return std::this_thread::get_id() == m_OwnerThreadId;
+#else
+    return true;
+#endif
 }
 
 void PhysicsWorld2D::MarkPhysicsDirty(GameObject* go) {
@@ -670,21 +765,6 @@ void Tilemap::OnDestroy() {
         RuntimeBody.Reset();
     }
 }
-
-namespace {
-
-inline uint32_t ResolveBox2DWorkerSlot(uint32_t workerLimit) noexcept {
-    if (workerLimit <= 1u) {
-        return 0u;
-    }
-    const int32_t workerIdx = JobSystem::GetCurrentWorkerIndex();
-    if (workerIdx >= 0) {
-        return static_cast<uint32_t>(workerIdx) % (workerLimit - 1u);
-    }
-    return workerLimit - 1u;
-}
-
-} // namespace
 
 void PhysicsWorld2D::ExecuteBox2DChunk(void* userData) noexcept {
     auto* packet = static_cast<Box2DTask::ChunkPacket*>(userData);

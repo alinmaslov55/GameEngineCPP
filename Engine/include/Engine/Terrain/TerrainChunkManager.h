@@ -63,12 +63,8 @@ public:
     [[nodiscard]] TerrainChunk* GetChunk(ChunkCoord coord) noexcept;
     [[nodiscard]] const TerrainChunk* GetChunk(ChunkCoord coord) const noexcept;
     [[nodiscard]] ChunkCoord WorldToChunk(float worldX, float worldZ) const noexcept;
-    [[nodiscard]] std::unordered_map<ChunkCoord, TerrainChunk, ChunkCoordHash>& GetChunks() noexcept {
-        return m_Chunks;
-    }
-    [[nodiscard]] const std::unordered_map<ChunkCoord, TerrainChunk, ChunkCoordHash>& GetChunks() const noexcept {
-        return m_Chunks;
-    }
+    [[nodiscard]] std::unordered_map<ChunkCoord, TerrainChunk, ChunkCoordHash>& GetChunks() noexcept;
+    [[nodiscard]] const std::unordered_map<ChunkCoord, TerrainChunk, ChunkCoordHash>& GetChunks() const noexcept;
 
     // Cross-chunk seamless splat painting (node-aligned across shared chunk borders)
     void PaintWorldBrush(float worldX,
@@ -87,9 +83,7 @@ public:
     void PaintMaterialWorld(const glm::vec2& centerXZ,
                             uint32_t layerIdx,
                             float radius,
-                            float strength = 1.0f) {
-        PaintWorldBrush(centerXZ.x, centerXZ.y, layerIdx, radius, 0.65f, strength);
-    }
+                            float strength = 1.0f);
 
     // CPU Surface Sampler & Tar/Fire Simulation (TER-04)
     [[nodiscard]] SurfaceSample SampleSurfaceAtXZ(float worldX, float worldZ) const noexcept;
@@ -98,8 +92,8 @@ public:
     void ExtinguishInBoundsXZ(const glm::vec2& minXZ, const glm::vec2& maxXZ);
     [[nodiscard]] bool IsBurningAtXZ(float worldX, float worldZ) const noexcept;
     void UpdateFire(float dt);
-    [[nodiscard]] const TerrainFireGrid& GetFireGrid() const noexcept { return m_FireGrid; }
-    [[nodiscard]] TerrainFireGrid& GetFireGrid() noexcept { return m_FireGrid; }
+    [[nodiscard]] const TerrainFireGrid& GetFireGrid() const noexcept;
+    [[nodiscard]] TerrainFireGrid& GetFireGrid() noexcept;
 
     // Inject/create a modified chunk directly (used by deserialization & tests)
     TerrainChunk& EnsureEditableChunk(ChunkCoord coord);
@@ -107,16 +101,16 @@ public:
     // Procedural Biome Generation & Prop/POI Scattering (TER-02)
     void ConfigureProceduralWorld(const WorldGenConfig& config);
     void RegenerateWorld();
-    [[nodiscard]] const WorldGenConfig& GetWorldGenConfig() const noexcept { return m_WorldGenConfig; }
-    [[nodiscard]] WorldGenConfig& GetWorldGenConfigMutable() noexcept { return m_WorldGenConfig; }
-    [[nodiscard]] const WorldBiomeGenerator* GetBiomeGenerator() const noexcept { return m_BiomeGenerator.get(); }
+    [[nodiscard]] const WorldGenConfig& GetWorldGenConfig() const noexcept;
+    [[nodiscard]] WorldGenConfig& GetWorldGenConfigMutable() noexcept;
+    [[nodiscard]] const WorldBiomeGenerator* GetBiomeGenerator() const noexcept;
     [[nodiscard]] BiomeSample SampleBiomeAtXZ(float worldX, float worldZ) const noexcept;
     void RegisterPropPrefab(ProceduralPropKind kind, const std::shared_ptr<Prefab>& prefab);
 
     // Material & blending appearance shared across all streamed chunks
-    float GetBlendSharpness() const noexcept { return m_BlendSharpness; }
+    float GetBlendSharpness() const noexcept;
     void SetBlendSharpness(float sharpness) noexcept;
-    float GetEdgeDarkening() const noexcept { return m_EdgeDarkening; }
+    float GetEdgeDarkening() const noexcept;
     void SetEdgeDarkening(float darkening) noexcept;
     void SetLayerTexture(uint32_t layerIndex, const std::shared_ptr<Texture>& texture);
     void SetLayerTexturePath(uint32_t layerIndex, const std::string& path);
@@ -126,20 +120,18 @@ public:
     void SetLayerGlossiness(uint32_t layerIndex, float glossiness) noexcept;
     const TerrainLayer& GetLayer(uint32_t layerIndex) const noexcept;
     TerrainLayer& GetLayer(uint32_t layerIndex) noexcept;
-    const std::array<TerrainLayer, TerrainComponent::MaxLayers>& GetLayers() const noexcept { return m_Layers; }
+    const std::array<TerrainLayer, TerrainComponent::MaxLayers>& GetLayers() const noexcept;
 
     // Streaming telemetry & diagnostics
     [[nodiscard]] size_t GetActiveChunkCount() const noexcept;
     [[nodiscard]] size_t GetCachedChunkCount() const noexcept;
-    [[nodiscard]] size_t GetTotalChunkCount() const noexcept { return m_Chunks.size(); }
-    [[nodiscard]] size_t GetPendingUploadCount() const noexcept { return m_GpuUploadRing.size(); }
-    [[nodiscard]] uint32_t GetLastFrameUploadCount() const noexcept { return m_LastFrameUploadCount; }
+    [[nodiscard]] size_t GetTotalChunkCount() const noexcept;
+    [[nodiscard]] size_t GetPendingUploadCount() const noexcept;
+    [[nodiscard]] uint32_t GetLastFrameUploadCount() const noexcept;
 
-    void SetOnPropSpawnedCallback(std::function<void(GameObject&)> callback) {
-        m_OnPropSpawnedCallback = std::move(callback);
-    }
-    [[nodiscard]] uint64_t GetFrameCounter() const noexcept { return m_FrameCounter; }
-    [[nodiscard]] ChunkCoord GetLastViewerChunk() const noexcept { return m_LastViewerChunk; }
+    void SetOnPropSpawnedCallback(std::function<void(GameObject&)> callback);
+    [[nodiscard]] uint64_t GetFrameCounter() const noexcept;
+    [[nodiscard]] ChunkCoord GetLastViewerChunk() const noexcept;
 
 private:
     struct GeneratedChunkPayload {

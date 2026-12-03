@@ -26,14 +26,14 @@ public:
                        TilePalettePanel& palettePanel,
                        const ContentBrowserPanel& contentBrowser);
 
-    void SetAspectMode(Engine::ViewportAspectMode mode) noexcept { m_AspectMode = mode; }
-    [[nodiscard]] Engine::ViewportAspectMode GetAspectMode() const noexcept { return m_AspectMode; }
+    void SetAspectMode(Engine::ViewportAspectMode mode) noexcept;
+    [[nodiscard]] Engine::ViewportAspectMode GetAspectMode() const noexcept;
 
-    void SetShowSafeArea(bool show) noexcept { m_ShowSafeArea = show; }
-    [[nodiscard]] bool IsShowingSafeArea() const noexcept { return m_ShowSafeArea; }
+    void SetShowSafeArea(bool show) noexcept;
+    [[nodiscard]] bool IsShowingSafeArea() const noexcept;
 
-    [[nodiscard]] const glm::vec2& GetViewportSize() const noexcept { return m_ViewportSize; }
-    [[nodiscard]] const glm::vec2& GetViewportOffset() const noexcept { return m_ViewportOffset; }
+    [[nodiscard]] const glm::vec2& GetViewportSize() const noexcept;
+    [[nodiscard]] const glm::vec2& GetViewportOffset() const noexcept;
 
 private:
     glm::vec2 m_ViewportSize = { 1280.0f, 720.0f };

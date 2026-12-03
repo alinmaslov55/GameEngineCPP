@@ -1,7 +1,10 @@
 #include "Scripts/EnemyAIController.h"
 
 #include "Scripts/CombatDamageHelper.h"
+#include "Scripts/CombatFrameCache.h"
+#include "Scripts/EnemyArchetypeRegistry.h"
 #include "Scripts/HealthComponent.h"
+#include "Scripts/IEnemyArchetype.h"
 #include "Scripts/KineticBowlingComponent.h"
 #include "Scripts/PickupComponent.h"
 #include "Scripts/PlayerStatsComponent.h"
@@ -18,6 +21,7 @@
 #include <Engine/Scene/EntityPoolManager.h>
 #include <Engine/Scene/EntityTag.h>
 #include <Engine/Scene/GameObject.h>
+#include <Engine/Scene/Prefab.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/Transform.h>
 
@@ -113,6 +117,26 @@ bool EnemyAIController::ConfigureArchetype(const std::string& enemyId) {
         go->AddComponent<KineticBowlingComponent>();
     }
     return true;
+}
+
+const Engine::EnemyDefinition& EnemyAIController::GetStats() const noexcept {
+    return m_Stats;
+}
+
+const std::string& EnemyAIController::GetConfiguredId() const noexcept {
+    return m_ConfiguredId;
+}
+
+EnemyAIState EnemyAIController::GetCurrentState() const noexcept {
+    return static_cast<EnemyAIState>(m_StateMachine.GetCurrentState());
+}
+
+bool EnemyAIController::HasLandingIndicator() const noexcept {
+    return m_LandingIndicator != nullptr;
+}
+
+const glm::vec2& EnemyAIController::GetLastLandingSpotXZ() const noexcept {
+    return m_LandingSpotXZ;
 }
 
 void EnemyAIController::Update(float deltaTime) {

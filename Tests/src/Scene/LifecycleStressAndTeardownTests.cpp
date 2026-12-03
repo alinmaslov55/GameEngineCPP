@@ -6,7 +6,8 @@
 #include "Engine/Terrain/TerrainComponent.h"
 #include "Engine/Physics/PhysicsComponents.h"
 #include "Engine/Core/Time.h"
-#include "LifecycleTestHelpers.h"
+#include "CallbackLifecycleComponent.h"
+#include "LifecycleTrackerComponent.h"
 
 #include <memory>
 #include <string>

@@ -52,17 +52,15 @@ public:
                                 const void* compressedData);
     void GenerateMipmaps();
 
-    [[nodiscard]] uint32_t GetWidth() const noexcept { return m_Width; }
-    [[nodiscard]] uint32_t GetHeight() const noexcept { return m_Height; }
-    [[nodiscard]] uint32_t GetLayers() const noexcept { return m_Layers; }
-    [[nodiscard]] uint32_t GetRendererID() const noexcept { return m_RendererID; }
-    [[nodiscard]] float GetAppliedAnisotropy() const noexcept { return m_AppliedAnisotropy; }
-    [[nodiscard]] bool IsCompressed() const noexcept { return m_CompressedGLFormat != 0u; }
-    [[nodiscard]] uint32_t GetCompressedGLFormat() const noexcept { return m_CompressedGLFormat; }
-    [[nodiscard]] uint32_t GetMipCount() const noexcept { return m_MipCount; }
-    [[nodiscard]] bool HasUploadedLayer(uint32_t layerIndex) const noexcept {
-        return layerIndex < m_UploadedLayers.size() && m_UploadedLayers[layerIndex];
-    }
+    [[nodiscard]] uint32_t GetWidth() const noexcept;
+    [[nodiscard]] uint32_t GetHeight() const noexcept;
+    [[nodiscard]] uint32_t GetLayers() const noexcept;
+    [[nodiscard]] uint32_t GetRendererID() const noexcept;
+    [[nodiscard]] float GetAppliedAnisotropy() const noexcept;
+    [[nodiscard]] bool IsCompressed() const noexcept;
+    [[nodiscard]] uint32_t GetCompressedGLFormat() const noexcept;
+    [[nodiscard]] uint32_t GetMipCount() const noexcept;
+    [[nodiscard]] bool HasUploadedLayer(uint32_t layerIndex) const noexcept;
 
     // Pure CPU image resampling & terrain channel-packing helpers (headless-safe & testable)
     static void ResizeRGBA8Bilinear(const uint8_t* src,

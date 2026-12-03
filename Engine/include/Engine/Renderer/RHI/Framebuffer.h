@@ -24,8 +24,8 @@ public:
     void Unbind();
     void Resize(uint32_t width, uint32_t height);
 
-    uint32_t GetColorAttachmentRendererID() const { return m_ColorAttachment; }
-    const FramebufferSpecification& GetSpecification() const { return m_Specification; }
+    uint32_t GetColorAttachmentRendererID() const;
+    const FramebufferSpecification& GetSpecification() const;
 
 private:
     void Release();

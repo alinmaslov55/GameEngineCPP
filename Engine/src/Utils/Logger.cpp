@@ -63,14 +63,6 @@ bool s_HasInitializedOnce = false;
 std::mutex s_LoggerMutex;
 
 void InitLocked(std::shared_ptr<spdlog::logger>& coreLogger,
-                std::shared_ptr<spdlog::logger>& clientLogger);
-} // namespace
-
-std::shared_ptr<spdlog::logger> Logger::s_CoreLogger{nullptr};
-std::shared_ptr<spdlog::logger> Logger::s_ClientLogger{nullptr};
-
-namespace {
-void InitLocked(std::shared_ptr<spdlog::logger>& coreLogger,
                 std::shared_ptr<spdlog::logger>& clientLogger) {
     if (s_Initialized && coreLogger && clientLogger) {
         return;
@@ -113,6 +105,9 @@ void InitLocked(std::shared_ptr<spdlog::logger>& coreLogger,
     s_Initialized = true;
 }
 } // namespace
+
+std::shared_ptr<spdlog::logger> Logger::s_CoreLogger{nullptr};
+std::shared_ptr<spdlog::logger> Logger::s_ClientLogger{nullptr};
 
 void Logger::Init() {
     std::lock_guard<std::mutex> lock(s_LoggerMutex);

@@ -1,14 +1,12 @@
 #ifndef SANDBOX_SCENE_CONTEXT_H
 #define SANDBOX_SCENE_CONTEXT_H
 
-#include <Engine/Core/Time.h>
-#include <Engine/Scene/EntityTag.h>
 #include <Engine/Scene/GameObject.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/Transform.h>
 #include <glm/vec2.hpp>
 
-#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <unordered_map>
 #include <vector>
@@ -45,44 +43,8 @@ public:
         std::vector<SanctuaryStationComponent*> Stations;
     };
 
-    [[nodiscard]] static Engine::GameObject* GetPlayer(Engine::Scene& scene) noexcept {
-        auto& entry = GetEntry(scene);
-        if (entry.PlayerUUID != 0) {
-            if (auto* go = scene.FindGameObjectByUUID(entry.PlayerUUID)) {
-                if (!go->IsPendingDestroy() && go->GetTag() == Engine::EntityTag::Player) {
-                    return go;
-                }
-            }
-            entry.PlayerUUID = 0;
-        }
-        if (auto* player = scene.FindFirstGameObjectWithTag(Engine::EntityTag::Player)) {
-            entry.PlayerUUID = player->GetUUID();
-            return player;
-        }
-        return nullptr;
-    }
-
-    [[nodiscard]] static bool TryGetPlayerPosXZ(Engine::Scene& scene, glm::vec2& outPosXZ) noexcept {
-        auto& entry = GetEntry(scene);
-        const uint64_t tick = scene.GetFrameTick();
-        const uint64_t timeFrame = Engine::Time::GetFrameCount();
-        if (tick > 0 && entry.HasCachedPlayerPos &&
-            entry.PlayerPosFrameTick == tick && entry.PlayerPosTimeFrame == timeFrame) {
-            outPosXZ = entry.CachedPlayerPosXZ;
-            return true;
-        }
-        if (auto* player = GetPlayer(scene); player && player->GetTransform()) {
-            const glm::vec3 p = player->GetTransform()->GetWorldPosition();
-            outPosXZ = { p.x, p.z };
-            entry.CachedPlayerPosXZ = outPosXZ;
-            entry.PlayerPosFrameTick = tick;
-            entry.PlayerPosTimeFrame = timeFrame;
-            entry.HasCachedPlayerPos = true;
-            return true;
-        }
-        entry.HasCachedPlayerPos = false;
-        return false;
-    }
+    [[nodiscard]] static Engine::GameObject* GetPlayer(Engine::Scene& scene) noexcept;
+    [[nodiscard]] static bool TryGetPlayerPosXZ(Engine::Scene& scene, glm::vec2& outPosXZ) noexcept;
 
     template <typename TTorch>
     [[nodiscard]] static TTorch* GetTorch(Engine::Scene& scene) noexcept {
@@ -147,72 +109,18 @@ public:
         return ResolveComponentScan<TRadialWheel>(scene, entry.RadialWheelUUID, entry.RadialWheelMissEntityCount);
     }
 
-    static void RegisterStation(const Engine::Scene& scene, SanctuaryStationComponent* station) {
-        if (!station) return;
-        auto& stations = GetEntry(scene).Stations;
-        if (std::find(stations.begin(), stations.end(), station) == stations.end()) {
-            stations.push_back(station);
-        }
-    }
+    static void RegisterStation(const Engine::Scene& scene, SanctuaryStationComponent* station);
+    static void UnregisterStation(const Engine::Scene& scene, SanctuaryStationComponent* station) noexcept;
+    [[nodiscard]] static const std::vector<SanctuaryStationComponent*>& GetStations(const Engine::Scene& scene) noexcept;
 
-    static void UnregisterStation(const Engine::Scene& scene, SanctuaryStationComponent* station) noexcept {
-        if (!station) return;
-        auto& reg = GetRegistry();
-        const auto it = reg.find(&scene);
-        if (it == reg.end()) return;
-        auto& stations = it->second.Stations;
-        stations.erase(std::remove(stations.begin(), stations.end(), station), stations.end());
-    }
-
-    [[nodiscard]] static const std::vector<SanctuaryStationComponent*>& GetStations(const Engine::Scene& scene) noexcept {
-        return GetEntry(scene).Stations;
-    }
-
-    static void Invalidate(const Engine::Scene& scene) noexcept {
-        if (GetLastScenePtr() == &scene) {
-            GetLastScenePtr() = nullptr;
-            GetLastEntryPtr() = nullptr;
-        }
-        GetRegistry().erase(&scene);
-    }
-
-    static void ClearAll() noexcept {
-        GetLastScenePtr() = nullptr;
-        GetLastEntryPtr() = nullptr;
-        GetRegistry().clear();
-    }
+    static void Invalidate(const Engine::Scene& scene) noexcept;
+    static void ClearAll() noexcept;
 
 private:
-    static std::unordered_map<const Engine::Scene*, CacheEntry>& GetRegistry() {
-        static std::unordered_map<const Engine::Scene*, CacheEntry> registry;
-        return registry;
-    }
-
-    static const Engine::Scene*& GetLastScenePtr() noexcept {
-        static const Engine::Scene* s_LastScene = nullptr;
-        return s_LastScene;
-    }
-
-    static CacheEntry*& GetLastEntryPtr() noexcept {
-        static CacheEntry* s_LastEntry = nullptr;
-        return s_LastEntry;
-    }
-
-    static CacheEntry& GetEntry(const Engine::Scene& scene) {
-        const uint64_t instanceId = scene.GetInstanceId();
-        if (GetLastScenePtr() == &scene && GetLastEntryPtr() != nullptr &&
-            GetLastEntryPtr()->SceneInstanceId == instanceId) {
-            return *GetLastEntryPtr();
-        }
-        CacheEntry& entry = GetRegistry()[&scene];
-        if (entry.SceneInstanceId != instanceId) {
-            entry = CacheEntry{};
-            entry.SceneInstanceId = instanceId;
-        }
-        GetLastScenePtr() = &scene;
-        GetLastEntryPtr() = &entry;
-        return entry;
-    }
+    static std::unordered_map<const Engine::Scene*, CacheEntry>& GetRegistry();
+    static const Engine::Scene*& GetLastScenePtr() noexcept;
+    static CacheEntry*& GetLastEntryPtr() noexcept;
+    static CacheEntry& GetEntry(const Engine::Scene& scene);
 
     template <typename TComp>
     static TComp* ValidateComponent(Engine::Scene& scene, uint64_t& cachedUUID) noexcept {

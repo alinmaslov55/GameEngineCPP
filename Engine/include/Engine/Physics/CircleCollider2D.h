@@ -8,15 +8,9 @@ namespace Engine {
 
 class CircleCollider2D final : public Collider2D {
 public:
-    CircleCollider2D() {
-        Restitution = 0.15f;
-    }
+    CircleCollider2D();
     CircleCollider2D(float radius, bool isSensor = false, const glm::vec2& offsetXZ = { 0.0f, 0.0f },
-                     uint64_t categoryBits = PhysicsLayer::Default, uint64_t maskBits = PhysicsLayer::All, int32_t groupIndex = 0)
-        : Collider2D(isSensor, categoryBits, maskBits, groupIndex),
-          Radius(radius), OffsetXZ(offsetXZ) {
-        Restitution = 0.15f;
-    }
+                     uint64_t categoryBits = PhysicsLayer::Default, uint64_t maskBits = PhysicsLayer::All, int32_t groupIndex = 0);
 
     float Radius = 0.45f;
     glm::vec2 OffsetXZ{ 0.0f, 0.0f };

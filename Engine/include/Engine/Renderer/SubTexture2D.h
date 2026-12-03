@@ -12,9 +12,9 @@ class SubTexture2D {
 public:
     SubTexture2D(const std::shared_ptr<Texture>& texture, const glm::vec2& min, const glm::vec2& max);
 
-    const std::shared_ptr<Texture>& GetTexture() const { return m_Texture; }
-    const glm::vec2& GetMin() const { return m_Min; }
-    const glm::vec2& GetMax() const { return m_Max; }
+    const std::shared_ptr<Texture>& GetTexture() const;
+    const glm::vec2& GetMin() const;
+    const glm::vec2& GetMax() const;
 
     /**
      * @brief Factory method to calculate UV bounds from grid coordinates

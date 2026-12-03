@@ -10,8 +10,40 @@
 
 namespace Sandbox {
 
+GroundPaintMode TilePalettePanel::GetPaintMode() const {
+    return m_PaintMode;
+}
+
+void TilePalettePanel::SetPaintMode(GroundPaintMode mode) {
+    m_PaintMode = mode;
+}
+
+uint32_t TilePalettePanel::GetSelectedSplatLayer() const {
+    return m_SelectedSplatLayer;
+}
+
+float TilePalettePanel::GetBrushRadius() const {
+    return m_BrushRadius;
+}
+
 void TilePalettePanel::SetBrushRadius(float radius) {
     m_BrushRadius = std::clamp(radius, 0.20f, 6.0f);
+}
+
+float TilePalettePanel::GetBrushFalloff() const {
+    return m_BrushFalloff;
+}
+
+float TilePalettePanel::GetBrushStrength() const {
+    return m_BrushStrength;
+}
+
+uint32_t TilePalettePanel::GetSelectedTileID() const {
+    return m_SelectedTileID;
+}
+
+bool TilePalettePanel::IsSelectedTileWalkable() const {
+    return m_SelectedTileWalkable;
 }
 
 Engine::GameObject* TilePalettePanel::ResolveTargetTerrainEntity(const std::shared_ptr<Engine::Scene>& activeScene,

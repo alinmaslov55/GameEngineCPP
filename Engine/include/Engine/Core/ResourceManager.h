@@ -1,6 +1,7 @@
 #ifndef CORE_RESOURCEMANAGER_H
 #define CORE_RESOURCEMANAGER_H
 
+#include "Engine/Core/AssetCache.h"
 #include "Engine/Utils/Logger.h"
 #include "Engine/Renderer/Texture.h"
 #include <concepts>
@@ -16,19 +17,6 @@
 namespace Engine {
 
 class AudioClip;
-
-struct TransparentAssetHash {
-    using is_transparent = void;
-    size_t operator()(std::string_view sv) const noexcept { return std::hash<std::string_view>{}(sv); }
-    size_t operator()(const std::string& s) const noexcept { return std::hash<std::string_view>{}(s); }
-};
-
-// Internal templated cache to hold specific asset types
-template<typename T>
-struct AssetCache {
-    inline static std::shared_mutex mutex;
-    inline static std::unordered_map<std::string, std::shared_ptr<T>, TransparentAssetHash, std::equal_to<>> data;
-};
 
 class ResourceManager {
 public:
@@ -185,21 +173,10 @@ public:
 };
 
 template<>
-[[nodiscard]] inline std::shared_ptr<Texture> ResourceManager::Load<Texture>(std::string_view filepath) {
-    if (IsAsyncTextureLoadingEnabled()) {
-        return LoadTextureAsync(filepath);
-    }
-    return LoadTexture(filepath);
-}
+[[nodiscard]] std::shared_ptr<Texture> ResourceManager::Load<Texture>(std::string_view filepath);
 
 template<>
-inline void ResourceManager::ClearType<Texture>() {
-    WaitForPendingUploads();
-    std::unique_lock lock(AssetCache<Texture>::mutex);
-    auto& cache = AssetCache<Texture>::data;
-    ENGINE_CORE_INFO("ResourceManager: Cleared Texture cache (freed {} entries)", cache.size());
-    cache.clear();
-}
+void ResourceManager::ClearType<Texture>();
 
 } // namespace Engine
 

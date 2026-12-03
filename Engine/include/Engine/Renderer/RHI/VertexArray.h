@@ -22,11 +22,11 @@ public:
     void AddVertexBuffer(const std::shared_ptr<VertexBuffer>& vertexBuffer);
     void SetIndexBuffer(const std::shared_ptr<IndexBuffer>& indexBuffer);
 
-    const std::vector<std::shared_ptr<VertexBuffer>>& GetVertexBuffers() const { return m_VertexBuffers; }
-    const std::shared_ptr<IndexBuffer>& GetIndexBuffer() const { return m_IndexBuffer; }
+    const std::vector<std::shared_ptr<VertexBuffer>>& GetVertexBuffers() const;
+    const std::shared_ptr<IndexBuffer>& GetIndexBuffer() const;
 
-    uint32_t GetRendererID() const { return m_RendererID; }
-    [[nodiscard]] uint32_t GetAttributeCount() const noexcept { return m_VertexBufferIndex; }
+    uint32_t GetRendererID() const;
+    [[nodiscard]] uint32_t GetAttributeCount() const noexcept;
 
 private:
     uint32_t m_RendererID{0};

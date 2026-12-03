@@ -77,4 +77,44 @@ void EditorCamera::SetDistance(float distance) {
     m_Camera.SetDistance(std::clamp(distance, 3.0f, 60.0f));
 }
 
+const PerspectiveCamera& EditorCamera::GetCamera() const {
+    return m_Camera;
+}
+
+PerspectiveCamera& EditorCamera::GetCamera() {
+    return m_Camera;
+}
+
+const glm::vec3& EditorCamera::GetFocalPoint() const {
+    return m_Camera.GetFocalPoint();
+}
+
+const glm::vec3& EditorCamera::GetPosition() const {
+    return m_Camera.GetFocalPoint();
+}
+
+void EditorCamera::SetPosition(const glm::vec3& focalPoint) {
+    SetFocalPoint(focalPoint);
+}
+
+float EditorCamera::GetDistance() const {
+    return m_Camera.GetDistance();
+}
+
+float EditorCamera::GetZoomLevel() const {
+    return m_Camera.GetDistance();
+}
+
+void EditorCamera::SetZoomLevel(float distance) {
+    SetDistance(distance);
+}
+
+float EditorCamera::GetYawDegrees() const {
+    return m_Camera.GetYawDegrees();
+}
+
+float EditorCamera::GetPitchDegrees() const {
+    return m_Camera.GetPitchDegrees();
+}
+
 } // namespace Engine

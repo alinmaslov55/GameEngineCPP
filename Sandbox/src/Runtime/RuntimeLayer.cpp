@@ -2,7 +2,7 @@
 
 #include "Scene/AlphaRunScene.h"
 #include "Scene/DemoScene.h"
-#include "Scene/SceneBootstrapper.h"
+#include "Scene/SceneBootstrapRegistry.h"
 #include "Scripts/SceneContext.h"
 
 #include <Engine/Core/Application.h>
@@ -107,6 +107,10 @@ void RuntimeLayer::OnUpdate(float deltaTime) {
     // 3. Render Directly to the OS Window Backbuffer (No Offscreen Framebuffer)
     Engine::Renderer2D::ResetStats();
     Engine::SceneManager::Render(nullptr);
+}
+
+bool RuntimeLayer::HasStartupFailed() const {
+    return m_StartupFailed;
 }
 
 } // namespace Sandbox

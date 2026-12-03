@@ -19,7 +19,7 @@ public:
     void OnDetach() override;
     void OnUpdate(float deltaTime) override;
 
-    bool HasStartupFailed() const { return m_StartupFailed; }
+    bool HasStartupFailed() const;
 
 private:
     std::string m_StartupScenePath;

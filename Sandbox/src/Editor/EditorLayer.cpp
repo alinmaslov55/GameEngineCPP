@@ -3,7 +3,7 @@
 
 #include "Scene/AlphaRunScene.h"
 #include "Scene/DemoScene.h"
-#include "Scene/SceneBootstrapper.h"
+#include "Scene/SceneBootstrapRegistry.h"
 
 #include <Engine/Animation/Animator.h>
 #include <Engine/Audio/AudioManager.h>

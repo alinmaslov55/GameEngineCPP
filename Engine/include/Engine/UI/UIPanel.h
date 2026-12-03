@@ -49,30 +49,18 @@ public:
 
     UIPanel() = default;
 
-    UIPanel(const UIRectTransform& rect, const glm::vec4& col, const std::shared_ptr<Texture>& tex = nullptr)
-        : rectTransform(rect), useRectTransform(true), color(col), texture(tex) {}
+    UIPanel(const UIRectTransform& rect, const glm::vec4& col, const std::shared_ptr<Texture>& tex = nullptr);
 
-    UIPanel(const glm::vec2& pos, const glm::vec2& sz, const glm::vec4& col)
-        : position(pos), size(sz), color(col), useRectTransform(false) {
-        rectTransform.Anchor = UIAnchor::BottomLeft;
-        rectTransform.Pivot = { 0.0f, 0.0f };
-        rectTransform.AnchoredOffset = pos;
-        rectTransform.Size = sz;
-        ENGINE_CORE_DEBUG("UIPanel created at ({:.1f}, {:.1f}) with size ({:.1f}, {:.1f})", pos.x, pos.y, sz.x, sz.y);
-    }
+    UIPanel(const glm::vec2& pos, const glm::vec2& sz, const glm::vec4& col);
 
-    [[nodiscard]] float BorderLeft() const noexcept { return nineSliceBordersPx.x; }
-    [[nodiscard]] float BorderRight() const noexcept { return nineSliceBordersPx.y; }
-    [[nodiscard]] float BorderTop() const noexcept { return nineSliceBordersPx.z; }
-    [[nodiscard]] float BorderBottom() const noexcept { return nineSliceBordersPx.w; }
+    [[nodiscard]] float BorderLeft() const noexcept;
+    [[nodiscard]] float BorderRight() const noexcept;
+    [[nodiscard]] float BorderTop() const noexcept;
+    [[nodiscard]] float BorderBottom() const noexcept;
 
     void GenerateQuads(const glm::vec2& resolvedPos, const glm::vec2& resolvedSize, float borderScale, std::vector<UIQuad>& outQuads) const;
 
-    [[nodiscard]] std::vector<UIQuad> GenerateQuads(const glm::vec2& resolvedPos, const glm::vec2& resolvedSize, float borderScale = 1.0f) const {
-        std::vector<UIQuad> quads;
-        GenerateQuads(resolvedPos, resolvedSize, borderScale, quads);
-        return quads;
-    }
+    [[nodiscard]] std::vector<UIQuad> GenerateQuads(const glm::vec2& resolvedPos, const glm::vec2& resolvedSize, float borderScale = 1.0f) const;
 };
 
 } // namespace Engine

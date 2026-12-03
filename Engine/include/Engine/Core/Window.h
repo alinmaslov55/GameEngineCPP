@@ -17,16 +17,16 @@ public:
     void SwapBuffers();
     void Update();
 
-    int GetWidth() const { return m_Width; }
-    int GetHeight() const { return m_Height; }
-    [[nodiscard]] int GetFramebufferWidth() const noexcept { return m_FramebufferWidth; }
-    [[nodiscard]] int GetFramebufferHeight() const noexcept { return m_FramebufferHeight; }
+    int GetWidth() const;
+    int GetHeight() const;
+    [[nodiscard]] int GetFramebufferWidth() const noexcept;
+    [[nodiscard]] int GetFramebufferHeight() const noexcept;
 
-    bool ShouldClose() const { return m_ShouldClose; }
-    bool IsInitialized() const noexcept { return m_IsInitialized; }
-    SDL_Window* GetNativeWindow() const { return m_Window; }
-    SDL_Window* GetSDLWindow() const { return m_Window; }
-    SDL_GLContext GetGLContext() const { return m_GLContext; }
+    bool ShouldClose() const;
+    bool IsInitialized() const noexcept;
+    SDL_Window* GetNativeWindow() const;
+    SDL_Window* GetSDLWindow() const;
+    SDL_GLContext GetGLContext() const;
 
     void SetFullscreen(bool fullscreen);
     [[nodiscard]] bool IsFullscreen() const noexcept;

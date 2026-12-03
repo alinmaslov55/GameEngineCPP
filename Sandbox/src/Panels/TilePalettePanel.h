@@ -21,19 +21,19 @@ public:
                        Engine::GameObject* selectedEntity,
                        bool* pOpen);
 
-    GroundPaintMode GetPaintMode() const { return m_PaintMode; }
-    void SetPaintMode(GroundPaintMode mode) { m_PaintMode = mode; }
+    GroundPaintMode GetPaintMode() const;
+    void SetPaintMode(GroundPaintMode mode);
 
     // Terrain Splatmap Brush Settings
-    uint32_t GetSelectedSplatLayer() const { return m_SelectedSplatLayer; }
-    float GetBrushRadius() const { return m_BrushRadius; }
+    uint32_t GetSelectedSplatLayer() const;
+    float GetBrushRadius() const;
     void SetBrushRadius(float radius);
-    float GetBrushFalloff() const { return m_BrushFalloff; }
-    float GetBrushStrength() const { return m_BrushStrength; }
+    float GetBrushFalloff() const;
+    float GetBrushStrength() const;
 
     // Discrete Tilemap Brush Settings
-    uint32_t GetSelectedTileID() const { return m_SelectedTileID; }
-    bool IsSelectedTileWalkable() const { return m_SelectedTileWalkable; }
+    uint32_t GetSelectedTileID() const;
+    bool IsSelectedTileWalkable() const;
 
     static Engine::GameObject* ResolveTargetTerrainEntity(const std::shared_ptr<Engine::Scene>& activeScene,
                                                           Engine::GameObject* selectedEntity);

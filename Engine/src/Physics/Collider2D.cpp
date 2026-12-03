@@ -13,6 +13,9 @@ namespace Engine {
 
 using namespace PhysicsDetail;
 
+Collider2D::Collider2D(bool isSensor, uint64_t categoryBits, uint64_t maskBits, int32_t groupIndex)
+    : IsSensor(isSensor), CategoryBits(categoryBits), MaskBits(maskBits), GroupIndex(groupIndex) {}
+
 void Collider2D::OnEnable() {
     AssertPhysicsOwnerThread(this, "Collider2D::OnEnable");
     auto* go = GetGameObject();

@@ -164,6 +164,42 @@ void Window::Update() {
     SwapBuffers();
 }
 
+int Window::GetWidth() const {
+    return m_Width;
+}
+
+int Window::GetHeight() const {
+    return m_Height;
+}
+
+int Window::GetFramebufferWidth() const noexcept {
+    return m_FramebufferWidth;
+}
+
+int Window::GetFramebufferHeight() const noexcept {
+    return m_FramebufferHeight;
+}
+
+bool Window::ShouldClose() const {
+    return m_ShouldClose;
+}
+
+bool Window::IsInitialized() const noexcept {
+    return m_IsInitialized;
+}
+
+SDL_Window* Window::GetNativeWindow() const {
+    return m_Window;
+}
+
+SDL_Window* Window::GetSDLWindow() const {
+    return m_Window;
+}
+
+SDL_GLContext Window::GetGLContext() const {
+    return m_GLContext;
+}
+
 void Window::SetFullscreen(bool fullscreen) {
     m_IsFullscreen = fullscreen;
     if (m_Window) {

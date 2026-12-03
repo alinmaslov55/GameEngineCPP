@@ -1,9 +1,38 @@
 #include "Engine/UI/UIPanel.h"
+#include "Engine/Utils/Logger.h"
 #include <algorithm>
 #include <cmath>
 #include <numbers>
 
 namespace Engine {
+
+UIPanel::UIPanel(const UIRectTransform& rect, const glm::vec4& col, const std::shared_ptr<Texture>& tex)
+    : rectTransform(rect), useRectTransform(true), color(col), texture(tex) {}
+
+UIPanel::UIPanel(const glm::vec2& pos, const glm::vec2& sz, const glm::vec4& col)
+    : position(pos), size(sz), color(col), useRectTransform(false) {
+    rectTransform.Anchor = UIAnchor::BottomLeft;
+    rectTransform.Pivot = { 0.0f, 0.0f };
+    rectTransform.AnchoredOffset = pos;
+    rectTransform.Size = sz;
+    ENGINE_CORE_DEBUG("UIPanel created at ({:.1f}, {:.1f}) with size ({:.1f}, {:.1f})", pos.x, pos.y, sz.x, sz.y);
+}
+
+float UIPanel::BorderLeft() const noexcept {
+    return nineSliceBordersPx.x;
+}
+
+float UIPanel::BorderRight() const noexcept {
+    return nineSliceBordersPx.y;
+}
+
+float UIPanel::BorderTop() const noexcept {
+    return nineSliceBordersPx.z;
+}
+
+float UIPanel::BorderBottom() const noexcept {
+    return nineSliceBordersPx.w;
+}
 
 void UIPanel::GenerateQuads(const glm::vec2& resolvedPos, const glm::vec2& resolvedSize, float borderScale, std::vector<UIQuad>& outQuads) const {
     if (resolvedSize.x <= 0.0f || resolvedSize.y <= 0.0f) {
@@ -269,6 +298,12 @@ void UIPanel::GenerateQuads(const glm::vec2& resolvedPos, const glm::vec2& resol
     }
 
     return;
+}
+
+std::vector<UIQuad> UIPanel::GenerateQuads(const glm::vec2& resolvedPos, const glm::vec2& resolvedSize, float borderScale) const {
+    std::vector<UIQuad> quads;
+    GenerateQuads(resolvedPos, resolvedSize, borderScale, quads);
+    return quads;
 }
 
 } // namespace Engine

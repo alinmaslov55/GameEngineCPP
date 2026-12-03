@@ -201,9 +201,25 @@ void DecalManager::Clear() noexcept {
     m_LastCulledCount = 0u;
 }
 
+uint32_t DecalManager::GetActiveCount() const noexcept {
+    return m_Count;
+}
+
+uint32_t DecalManager::GetCapacity() const noexcept {
+    return m_Capacity;
+}
+
 const GroundDecal& DecalManager::GetActiveDecal(uint32_t logicalIndex) const noexcept {
     assert(logicalIndex < m_Count && "DecalManager::GetActiveDecal index out of bounds");
     return m_Decals[(m_Head + logicalIndex) % m_Capacity];
+}
+
+uint32_t DecalManager::GetLastRenderedCount() const noexcept {
+    return m_LastRenderedCount;
+}
+
+uint32_t DecalManager::GetLastCulledCount() const noexcept {
+    return m_LastCulledCount;
 }
 
 float DecalManager::ComputeEffectiveAlpha(const GroundDecal& decal) noexcept {

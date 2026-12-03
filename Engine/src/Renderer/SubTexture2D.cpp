@@ -32,4 +32,17 @@ std::shared_ptr<SubTexture2D> SubTexture2D::CreateFromCoords(
 
     return std::make_shared<SubTexture2D>(texture, glm::vec2{minX, minY}, glm::vec2{maxX, maxY});
 }
+
+const std::shared_ptr<Texture>& SubTexture2D::GetTexture() const {
+    return m_Texture;
+}
+
+const glm::vec2& SubTexture2D::GetMin() const {
+    return m_Min;
+}
+
+const glm::vec2& SubTexture2D::GetMax() const {
+    return m_Max;
+}
+
 } // namespace Engine

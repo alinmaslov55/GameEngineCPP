@@ -4,10 +4,8 @@
 #include <Engine/Scene/Component.h>
 #include <glm/glm.hpp>
 
-#include <algorithm>
 #include <cstdint>
 #include <memory>
-#include <vector>
 
 namespace Engine {
 class AudioClip;
@@ -56,21 +54,10 @@ public:
 
     void Awake() override;
 
-    [[nodiscard]] float GetFuel01() const noexcept {
-        return (MaxFuel > 1e-4f) ? std::clamp(Fuel / MaxFuel, 0.0f, 1.0f) : 0.0f;
-    }
-
-    [[nodiscard]] bool IsAshFrenzy() const noexcept {
-        return Fuel > 0.0f && GetFuel01() <= AshFrenzyThreshold;
-    }
-
-    [[nodiscard]] bool IsDarknessDread() const noexcept {
-        return Fuel <= 0.0f;
-    }
-
-    [[nodiscard]] float GetCurrentRadius() const noexcept {
-        return m_CurrentRadius;
-    }
+    [[nodiscard]] float GetFuel01() const noexcept;
+    [[nodiscard]] bool IsAshFrenzy() const noexcept;
+    [[nodiscard]] bool IsDarknessDread() const noexcept;
+    [[nodiscard]] float GetCurrentRadius() const noexcept;
 
     bool StokeTorch();
     void Update(float deltaTime) override;

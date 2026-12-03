@@ -69,21 +69,21 @@ public:
     void ResetToTarget(const glm::vec3& targetPosition) noexcept;
 
     // --- State Queries ---
-    [[nodiscard]] float GetTrauma() const noexcept { return m_Trauma; }
-    [[nodiscard]] glm::vec2 GetShakeOffsetXZ() const noexcept { return m_ShakeOffsetXZ; }
-    [[nodiscard]] const glm::vec3& GetSmoothedFocalPoint() const noexcept { return m_SmoothedFocalPoint; }
-    [[nodiscard]] const glm::vec3& GetLogicalTargetPoint() const noexcept { return m_LogicalTargetPoint; }
-    [[nodiscard]] const glm::vec2& GetSmoothedAimOffset() const noexcept { return m_SmoothedAimOffset; }
-    [[nodiscard]] const glm::vec2& GetTargetAimDirection() const noexcept { return m_TargetAimDirection; }
-    [[nodiscard]] float GetCurrentDistance() const noexcept { return m_CurrentDistance; }
-    [[nodiscard]] float GetTargetZoomFactor() const noexcept { return m_TargetZoomFactor; }
+    [[nodiscard]] float GetTrauma() const noexcept;
+    [[nodiscard]] glm::vec2 GetShakeOffsetXZ() const noexcept;
+    [[nodiscard]] const glm::vec3& GetSmoothedFocalPoint() const noexcept;
+    [[nodiscard]] const glm::vec3& GetLogicalTargetPoint() const noexcept;
+    [[nodiscard]] const glm::vec2& GetSmoothedAimOffset() const noexcept;
+    [[nodiscard]] const glm::vec2& GetTargetAimDirection() const noexcept;
+    [[nodiscard]] float GetCurrentDistance() const noexcept;
+    [[nodiscard]] float GetTargetZoomFactor() const noexcept;
 
     /// @brief Advances camera rig dynamics explicitly using supplied scaled and unscaled delta times
     void UpdateRig(float scaledDt, float unscaledDt, const glm::vec3& targetPosition);
 
     /// @brief Overridden transform sync incorporating damping, lookahead, and additive trauma
     void SyncFromTransform(const Transform* transform);
-    void SyncFromTransform(const Transform& transform) { SyncFromTransform(&transform); }
+    void SyncFromTransform(const Transform& transform);
 
     /// @brief Forces an immediate transform sync bypassing the per-frame multi-pass guard
     void ForceSyncFromTransform(const Transform* transform);

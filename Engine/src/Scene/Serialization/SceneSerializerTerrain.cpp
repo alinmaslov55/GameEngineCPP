@@ -6,6 +6,7 @@
 #include "Engine/Terrain/TerrainChunkManager.h"
 #include "Engine/Terrain/TerrainComponent.h"
 #include "Engine/Terrain/Tilemap.h"
+#include "Engine/Terrain/TileSet.h"
 #include "Engine/Utils/Logger.h"
 
 #include <algorithm>

@@ -4,7 +4,8 @@
 #include "Engine/Scene/Component.h"
 #include "Engine/Physics/Collision2DInfo.h"
 #include "Engine/Physics/PhysicsLayer.h"
-#include "Engine/Physics/PhysicsHandles.h"
+#include "Engine/Physics/BodyHandle.h"
+#include "Engine/Physics/ShapeHandle.h"
 
 namespace Engine {
 
@@ -17,8 +18,7 @@ public:
     using ComponentBaseType = Collider2D;
 
     Collider2D() = default;
-    Collider2D(bool isSensor, uint64_t categoryBits, uint64_t maskBits, int32_t groupIndex)
-        : IsSensor(isSensor), CategoryBits(categoryBits), MaskBits(maskBits), GroupIndex(groupIndex) {}
+    Collider2D(bool isSensor, uint64_t categoryBits, uint64_t maskBits, int32_t groupIndex);
     ~Collider2D() override = default;
 
     // Physical material properties for Box2D

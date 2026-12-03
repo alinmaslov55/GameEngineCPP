@@ -21,7 +21,7 @@ public:
 
     void Bind() const;
     void Unbind() const;
-    [[nodiscard]] uint32_t GetCount() const noexcept { return m_Count; }
+    [[nodiscard]] uint32_t GetCount() const noexcept;
 
 private:
     uint32_t m_RendererID = 0;

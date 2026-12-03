@@ -20,6 +20,7 @@
 #include <vector>
 
 namespace Engine {
+
 namespace {
 static const glm::vec2 kDefaultTexCoords[4] = {
     { 0.0f, 0.0f },
@@ -27,7 +28,6 @@ static const glm::vec2 kDefaultTexCoords[4] = {
     { 1.0f, 1.0f },
     { 0.0f, 1.0f }
 };
-} // namespace
 
 struct Renderer2DStorage {
     static constexpr uint32_t MaxQuads = 10000;
@@ -110,8 +110,215 @@ struct Renderer2DStorage {
     }
 };
 
-static std::unique_ptr<Renderer2DStorage> s_Data{nullptr};
+std::unique_ptr<Renderer2DStorage> s_Data{nullptr};
 
+void SubmitStandeesInternal(
+    Renderer2DStorage& data,
+    std::span<const StandeeRenderCommand> commands,
+    const glm::vec3& camRight,
+    const glm::vec3& camUp,
+    const glm::vec3& camRightXZ,
+    bool isShadowPass,
+    bool isTorchShadowPass,
+    bool isSilhouettePass,
+    const glm::vec3& torchWorldPos,
+    std::span<const glm::vec2> defaultTexCoords)
+{
+    if (commands.empty()) {
+        return;
+    }
+
+    size_t cmdIndex = 0;
+    const size_t totalCmds = commands.size();
+
+    while (cmdIndex < totalCmds) {
+        const size_t batchStart = cmdIndex;
+        size_t batchEnd = cmdIndex;
+
+        while (batchEnd < totalCmds) {
+            if ((data.QuadIndexCount / 6) >= Renderer2DStorage::MaxQuads) {
+                break;
+            }
+
+            const auto& cmd = commands[batchEnd];
+            const auto* sprite = cmd.sprite;
+            uint32_t texID = 0;
+            if (sprite) {
+                if (const auto& subTexture = sprite->GetSubTexture()) {
+                    if (subTexture->GetTexture()) {
+                        texID = subTexture->GetTexture()->GetRendererID();
+                    }
+                } else if (const auto& texture = sprite->GetTexture()) {
+                    texID = texture->GetRendererID();
+                }
+            }
+
+            float texSlot = 0.0f;
+            if (texID != 0) {
+                for (uint32_t s = 1; s < data.TextureSlotIndex; ++s) {
+                    if (data.TextureSlots[s] == texID) {
+                        texSlot = static_cast<float>(s);
+                        break;
+                    }
+                }
+                if (texSlot == 0.0f) {
+                    if (data.TextureSlotIndex >= Renderer2DStorage::MaxTextureSlots) {
+                        break;
+                    }
+                    texSlot = static_cast<float>(data.TextureSlotIndex);
+                    data.TextureSlots[data.TextureSlotIndex++] = texID;
+                }
+            }
+
+            data.PreassignedTexIndices[batchEnd - batchStart] = texSlot;
+            ++batchEnd;
+
+            if ((data.QuadIndexCount / 6) + (batchEnd - batchStart) >= Renderer2DStorage::MaxQuads) {
+                break;
+            }
+        }
+
+        const uint32_t batchCount = static_cast<uint32_t>(batchEnd - batchStart);
+        if (batchCount == 0) {
+            Renderer2D::NextBatch();
+            continue;
+        }
+
+        QuadVertex* batchBase = data.QuadVertexBufferPtr;
+        data.QuadVertexBufferPtr += batchCount * 4;
+        data.QuadIndexCount += batchCount * 6;
+        data.Stats.QuadCount += batchCount;
+
+        const float defaultAlphaCutoff = data.DefaultAlphaCutoff;
+        const glm::vec4* quadLocalPositions = data.QuadVertexPositions;
+        const float* texSlots = data.PreassignedTexIndices.data();
+        constexpr uint32_t kParallelStandeeThreshold = 256;
+
+        auto fillStandee = [=](size_t i) {
+            const auto& cmd = commands[batchStart + i];
+            QuadVertex* v = &batchBase[i * 4];
+            const auto* sprite = cmd.sprite;
+            const auto billboardMode = sprite ? sprite->GetBillboardMode() : SpriteRenderer::BillboardMode::ViewPlane;
+
+            glm::vec3 corners[4];
+            if (billboardMode == SpriteRenderer::BillboardMode::ViewPlane ||
+                billboardMode == SpriteRenderer::BillboardMode::CylindricalY) {
+                glm::vec3 rAxis = camRight;
+                glm::vec3 uAxis = camUp;
+                if (isTorchShadowPass) {
+                    rAxis = TorchShadowMap::ComputeRadialBillboardRightXZ(cmd.worldPosition, torchWorldPos);
+                    uAxis = glm::vec3(0.0f, 1.0f, 0.0f);
+                } else if (isShadowPass) {
+                    rAxis = camRight;
+                    uAxis = glm::vec3(0.0f, 1.0f, 0.0f);
+                } else if (billboardMode == SpriteRenderer::BillboardMode::CylindricalY) {
+                    rAxis = camRightXZ;
+                    uAxis = glm::vec3(0.0f, 1.0f, 0.0f);
+                }
+                ComputeBillboardCorners(cmd.worldPosition, cmd.size, rAxis, uAxis, cmd.rotationZ, corners);
+            } else {
+                const glm::vec3 scaled3D = { cmd.size.x, cmd.size.y, cmd.scaleZ };
+                const glm::vec3 centerPos = cmd.worldPosition + glm::vec3(0.0f, 0.5f * cmd.size.y, 0.0f);
+                const glm::vec3 worldRot = cmd.worldRotation;
+                const glm::mat4 modelMatrix = glm::translate(glm::mat4(1.0f), centerPos) *
+                                              glm::rotate(glm::mat4(1.0f), glm::radians(worldRot.y), glm::vec3(0.0f, 1.0f, 0.0f)) *
+                                              glm::rotate(glm::mat4(1.0f), glm::radians(worldRot.x), glm::vec3(1.0f, 0.0f, 0.0f)) *
+                                              glm::rotate(glm::mat4(1.0f), glm::radians(cmd.rotationZ), glm::vec3(0.0f, 0.0f, 1.0f)) *
+                                              glm::scale(glm::mat4(1.0f), scaled3D);
+                for (int c = 0; c < 4; ++c) {
+                    corners[c] = glm::vec3(modelMatrix * quadLocalPositions[c]);
+                }
+            }
+
+            glm::vec2 resolvedUV[4];
+            if (sprite && sprite->GetSubTexture()) {
+                const auto& subTexture = sprite->GetSubTexture();
+                const glm::vec2 min = subTexture->GetMin();
+                const glm::vec2 max = subTexture->GetMax();
+                resolvedUV[0] = { min.x, min.y };
+                resolvedUV[1] = { max.x, min.y };
+                resolvedUV[2] = { max.x, max.y };
+                resolvedUV[3] = { min.x, max.y };
+            } else {
+                resolvedUV[0] = defaultTexCoords[0];
+                resolvedUV[1] = defaultTexCoords[1];
+                resolvedUV[2] = defaultTexCoords[2];
+                resolvedUV[3] = defaultTexCoords[3];
+            }
+
+            if (sprite && sprite->GetFlipX()) {
+                std::swap(resolvedUV[0].x, resolvedUV[1].x);
+                std::swap(resolvedUV[3].x, resolvedUV[2].x);
+            }
+            if (sprite && sprite->GetFlipY()) {
+                std::swap(resolvedUV[0].y, resolvedUV[3].y);
+                std::swap(resolvedUV[1].y, resolvedUV[2].y);
+            }
+            const glm::vec2* uv = resolvedUV;
+
+            const float proxBend = (isShadowPass || isTorchShadowPass) ? cmd.shadowProximityBend : cmd.camProximityBend;
+            const glm::vec3 wind[4] = {
+                { 0.0f,           cmd.spatialPhase, 0.0f     },
+                { 0.0f,           cmd.spatialPhase, 0.0f     },
+                { cmd.windWeight, cmd.spatialPhase, proxBend },
+                { cmd.windWeight, cmd.spatialPhase, proxBend }
+            };
+
+            const bool shadowMode = isShadowPass || isTorchShadowPass;
+            const float cutoff = (cmd.alphaCutoff < 0.0f) ? defaultAlphaCutoff : cmd.alphaCutoff;
+            const float resolvedCutoff = shadowMode ? std::max(0.05f, cutoff) : cutoff;
+            const float emissive = isSilhouettePass ? -2.0f : (shadowMode ? -1.0f : cmd.emissive);
+            const float shadowOffset = (shadowMode || isSilhouettePass) ? 0.0f : cmd.receiverOffset;
+            const uint32_t packedTint = PackColorRGBA8(isSilhouettePass ? cmd.silhouetteColor : (shadowMode ? glm::vec4(1.0f) : cmd.color));
+            const glm::vec4 cutoutFX = (shadowMode || isSilhouettePass)
+                ? glm::vec4(cmd.cutoutFX.x, 0.0f, 0.0f, cmd.cutoutFX.w)
+                : cmd.cutoutFX;
+            const float texIdx = texSlots[i];
+            const bool isBillboard = (billboardMode == SpriteRenderer::BillboardMode::ViewPlane ||
+                                      billboardMode == SpriteRenderer::BillboardMode::CylindricalY);
+
+            for (int c = 0; c < 4; ++c) {
+                v[c].Position     = corners[c];
+                v[c].Color        = packedTint;
+                v[c].TexCoord     = uv[c];
+                v[c].TexIndex     = texIdx;
+                v[c].AlphaCutoff  = resolvedCutoff;
+                v[c].Emissive     = emissive;
+                v[c].ShadowOffset = shadowOffset;
+                v[c].WindParams   = isBillboard ? wind[c] : glm::vec3(0.0f);
+                v[c].CutoutFX     = cutoutFX;
+            }
+        };
+
+        if (batchCount < kParallelStandeeThreshold) {
+            for (uint32_t i = 0; i < batchCount; ++i) {
+                fillStandee(i);
+            }
+        } else {
+            JobSystem::ParallelFor(static_cast<size_t>(batchCount), fillStandee);
+        }
+
+        cmdIndex = batchEnd;
+
+        if (cmdIndex < totalCmds) {
+            Renderer2D::NextBatch();
+        }
+    }
+}
+
+} // namespace
+
+uint32_t PackColorRGBA8(const glm::vec4& color) noexcept {
+    return glm::packUnorm4x8(glm::clamp(color, 0.0f, 1.0f));
+}
+
+uint32_t Renderer2D::Statistics::GetTotalVertexCount() const noexcept {
+    return QuadCount * 4 + LineCount * 2;
+}
+
+uint32_t Renderer2D::Statistics::GetTotalIndexCount() const noexcept {
+    return QuadCount * 6;
+}
 
 void Renderer2D::Init() {
     ENGINE_CORE_INFO("Initializing Renderer2D (MaxQuads: {}, TotalRingVertices: {}, MaxTextureSlots: {} + ShadowSlot {})...",
@@ -930,204 +1137,6 @@ void Renderer2D::DrawBillboard(const glm::vec3& anchorPosition,
         SubmitVertices(corners, 0, kDefaultTexCoords, tintColor, alphaCutoff, emissive, shadowReceiverOffset, windParams);
     }
 }
-
-namespace {
-
-void SubmitStandeesInternal(
-    Renderer2DStorage& data,
-    std::span<const StandeeRenderCommand> commands,
-    const glm::vec3& camRight,
-    const glm::vec3& camUp,
-    const glm::vec3& camRightXZ,
-    bool isShadowPass,
-    bool isTorchShadowPass,
-    bool isSilhouettePass,
-    const glm::vec3& torchWorldPos,
-    std::span<const glm::vec2> defaultTexCoords)
-{
-    if (commands.empty()) {
-        return;
-    }
-
-    size_t cmdIndex = 0;
-    const size_t totalCmds = commands.size();
-
-    while (cmdIndex < totalCmds) {
-        const size_t batchStart = cmdIndex;
-        size_t batchEnd = cmdIndex;
-
-        while (batchEnd < totalCmds) {
-            if ((data.QuadIndexCount / 6) >= Renderer2DStorage::MaxQuads) {
-                break;
-            }
-
-            const auto& cmd = commands[batchEnd];
-            const auto* sprite = cmd.sprite;
-            uint32_t texID = 0;
-            if (sprite) {
-                if (const auto& subTexture = sprite->GetSubTexture()) {
-                    if (subTexture->GetTexture()) {
-                        texID = subTexture->GetTexture()->GetRendererID();
-                    }
-                } else if (const auto& texture = sprite->GetTexture()) {
-                    texID = texture->GetRendererID();
-                }
-            }
-
-            float texSlot = 0.0f;
-            if (texID != 0) {
-                for (uint32_t s = 1; s < data.TextureSlotIndex; ++s) {
-                    if (data.TextureSlots[s] == texID) {
-                        texSlot = static_cast<float>(s);
-                        break;
-                    }
-                }
-                if (texSlot == 0.0f) {
-                    if (data.TextureSlotIndex >= Renderer2DStorage::MaxTextureSlots) {
-                        break;
-                    }
-                    texSlot = static_cast<float>(data.TextureSlotIndex);
-                    data.TextureSlots[data.TextureSlotIndex++] = texID;
-                }
-            }
-
-            data.PreassignedTexIndices[batchEnd - batchStart] = texSlot;
-            ++batchEnd;
-
-            if ((data.QuadIndexCount / 6) + (batchEnd - batchStart) >= Renderer2DStorage::MaxQuads) {
-                break;
-            }
-        }
-
-        const uint32_t batchCount = static_cast<uint32_t>(batchEnd - batchStart);
-        if (batchCount == 0) {
-            Renderer2D::NextBatch();
-            continue;
-        }
-
-        QuadVertex* batchBase = data.QuadVertexBufferPtr;
-        data.QuadVertexBufferPtr += batchCount * 4;
-        data.QuadIndexCount += batchCount * 6;
-        data.Stats.QuadCount += batchCount;
-
-        const float defaultAlphaCutoff = data.DefaultAlphaCutoff;
-        const glm::vec4* quadLocalPositions = data.QuadVertexPositions;
-        const float* texSlots = data.PreassignedTexIndices.data();
-        constexpr uint32_t kParallelStandeeThreshold = 256;
-
-        auto fillStandee = [=](size_t i) {
-            const auto& cmd = commands[batchStart + i];
-            QuadVertex* v = &batchBase[i * 4];
-            const auto* sprite = cmd.sprite;
-            const auto billboardMode = sprite ? sprite->GetBillboardMode() : SpriteRenderer::BillboardMode::ViewPlane;
-
-            glm::vec3 corners[4];
-            if (billboardMode == SpriteRenderer::BillboardMode::ViewPlane ||
-                billboardMode == SpriteRenderer::BillboardMode::CylindricalY) {
-                glm::vec3 rAxis = camRight;
-                glm::vec3 uAxis = camUp;
-                if (isTorchShadowPass) {
-                    rAxis = TorchShadowMap::ComputeRadialBillboardRightXZ(cmd.worldPosition, torchWorldPos);
-                    uAxis = glm::vec3(0.0f, 1.0f, 0.0f);
-                } else if (isShadowPass) {
-                    rAxis = camRight;
-                    uAxis = glm::vec3(0.0f, 1.0f, 0.0f);
-                } else if (billboardMode == SpriteRenderer::BillboardMode::CylindricalY) {
-                    rAxis = camRightXZ;
-                    uAxis = glm::vec3(0.0f, 1.0f, 0.0f);
-                }
-                ComputeBillboardCorners(cmd.worldPosition, cmd.size, rAxis, uAxis, cmd.rotationZ, corners);
-            } else {
-                const glm::vec3 scaled3D = { cmd.size.x, cmd.size.y, cmd.scaleZ };
-                const glm::vec3 centerPos = cmd.worldPosition + glm::vec3(0.0f, 0.5f * cmd.size.y, 0.0f);
-                const glm::vec3 worldRot = cmd.worldRotation;
-                const glm::mat4 modelMatrix = glm::translate(glm::mat4(1.0f), centerPos) *
-                                              glm::rotate(glm::mat4(1.0f), glm::radians(worldRot.y), glm::vec3(0.0f, 1.0f, 0.0f)) *
-                                              glm::rotate(glm::mat4(1.0f), glm::radians(worldRot.x), glm::vec3(1.0f, 0.0f, 0.0f)) *
-                                              glm::rotate(glm::mat4(1.0f), glm::radians(cmd.rotationZ), glm::vec3(0.0f, 0.0f, 1.0f)) *
-                                              glm::scale(glm::mat4(1.0f), scaled3D);
-                for (int c = 0; c < 4; ++c) {
-                    corners[c] = glm::vec3(modelMatrix * quadLocalPositions[c]);
-                }
-            }
-
-            glm::vec2 resolvedUV[4];
-            if (sprite && sprite->GetSubTexture()) {
-                const auto& subTexture = sprite->GetSubTexture();
-                const glm::vec2 min = subTexture->GetMin();
-                const glm::vec2 max = subTexture->GetMax();
-                resolvedUV[0] = { min.x, min.y };
-                resolvedUV[1] = { max.x, min.y };
-                resolvedUV[2] = { max.x, max.y };
-                resolvedUV[3] = { min.x, max.y };
-            } else {
-                resolvedUV[0] = defaultTexCoords[0];
-                resolvedUV[1] = defaultTexCoords[1];
-                resolvedUV[2] = defaultTexCoords[2];
-                resolvedUV[3] = defaultTexCoords[3];
-            }
-
-            if (sprite && sprite->GetFlipX()) {
-                std::swap(resolvedUV[0].x, resolvedUV[1].x);
-                std::swap(resolvedUV[3].x, resolvedUV[2].x);
-            }
-            if (sprite && sprite->GetFlipY()) {
-                std::swap(resolvedUV[0].y, resolvedUV[3].y);
-                std::swap(resolvedUV[1].y, resolvedUV[2].y);
-            }
-            const glm::vec2* uv = resolvedUV;
-
-            const float proxBend = (isShadowPass || isTorchShadowPass) ? cmd.shadowProximityBend : cmd.camProximityBend;
-            const glm::vec3 wind[4] = {
-                { 0.0f,           cmd.spatialPhase, 0.0f     },
-                { 0.0f,           cmd.spatialPhase, 0.0f     },
-                { cmd.windWeight, cmd.spatialPhase, proxBend },
-                { cmd.windWeight, cmd.spatialPhase, proxBend }
-            };
-
-            const bool shadowMode = isShadowPass || isTorchShadowPass;
-            const float cutoff = (cmd.alphaCutoff < 0.0f) ? defaultAlphaCutoff : cmd.alphaCutoff;
-            const float resolvedCutoff = shadowMode ? std::max(0.05f, cutoff) : cutoff;
-            const float emissive = isSilhouettePass ? -2.0f : (shadowMode ? -1.0f : cmd.emissive);
-            const float shadowOffset = (shadowMode || isSilhouettePass) ? 0.0f : cmd.receiverOffset;
-            const uint32_t packedTint = PackColorRGBA8(isSilhouettePass ? cmd.silhouetteColor : (shadowMode ? glm::vec4(1.0f) : cmd.color));
-            const glm::vec4 cutoutFX = (shadowMode || isSilhouettePass)
-                ? glm::vec4(cmd.cutoutFX.x, 0.0f, 0.0f, cmd.cutoutFX.w)
-                : cmd.cutoutFX;
-            const float texIdx = texSlots[i];
-            const bool isBillboard = (billboardMode == SpriteRenderer::BillboardMode::ViewPlane ||
-                                      billboardMode == SpriteRenderer::BillboardMode::CylindricalY);
-
-            for (int c = 0; c < 4; ++c) {
-                v[c].Position     = corners[c];
-                v[c].Color        = packedTint;
-                v[c].TexCoord     = uv[c];
-                v[c].TexIndex     = texIdx;
-                v[c].AlphaCutoff  = resolvedCutoff;
-                v[c].Emissive     = emissive;
-                v[c].ShadowOffset = shadowOffset;
-                v[c].WindParams   = isBillboard ? wind[c] : glm::vec3(0.0f);
-                v[c].CutoutFX     = cutoutFX;
-            }
-        };
-
-        if (batchCount < kParallelStandeeThreshold) {
-            for (uint32_t i = 0; i < batchCount; ++i) {
-                fillStandee(i);
-            }
-        } else {
-            JobSystem::ParallelFor(static_cast<size_t>(batchCount), fillStandee);
-        }
-
-        cmdIndex = batchEnd;
-
-        if (cmdIndex < totalCmds) {
-            Renderer2D::NextBatch();
-        }
-    }
-}
-
-} // namespace
 
 void Renderer2D::DrawStandeesParallel(
     std::span<const StandeeRenderCommand> commands,

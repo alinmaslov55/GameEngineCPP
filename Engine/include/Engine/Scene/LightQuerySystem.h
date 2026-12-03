@@ -36,13 +36,9 @@ struct IlluminationSample {
     GameObject* DominantSafeSource = nullptr; // Highest-contributing SafeLifeline entity at worldXZ
     float NeutralIntensity = 0.0f;            // Sum of NeutralShrine attenuations
 
-    [[nodiscard]] bool IsInSafeLight(float threshold = 0.05f) const noexcept {
-        return SafeIntensity >= threshold;
-    }
+    [[nodiscard]] bool IsInSafeLight(float threshold = 0.05f) const noexcept;
 
-    [[nodiscard]] bool IsInSearingRim(float innerRatio = 0.82f) const noexcept {
-        return PrimaryTorchNormalizedDist >= innerRatio && PrimaryTorchNormalizedDist <= 1.02f;
-    }
+    [[nodiscard]] bool IsInSearingRim(float innerRatio = 0.82f) const noexcept;
 };
 
 /// @brief Optional modifiers for detailed CPU illumination queries (flicker & line-of-light occlusion).

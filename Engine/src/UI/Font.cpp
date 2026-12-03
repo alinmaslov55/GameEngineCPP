@@ -123,6 +123,85 @@ inline bool IsAsciiSpaceOrTab(char c) noexcept {
 
 } // namespace
 
+void Font::AddCharacter(char c, const Character& characterData) {
+    AddCharacter(static_cast<uint32_t>(static_cast<uint8_t>(c)), characterData);
+}
+
+void Font::AddCharacter(uint32_t codepoint, const Character& characterData) {
+    if (codepoint < 256) {
+        m_AsciiTable[codepoint] = characterData;
+        m_HasAsciiChar[codepoint] = true;
+        m_Characters[static_cast<char>(codepoint)] = characterData;
+    } else {
+        m_ExtendedCharacters[codepoint] = characterData;
+    }
+}
+
+const Character& Font::GetCharacter(char c) const {
+    return GetCharacter(static_cast<uint32_t>(static_cast<uint8_t>(c)));
+}
+
+const Character& Font::GetCharacter(uint32_t codepoint) const {
+    if (codepoint < 256) {
+        if (m_HasAsciiChar[codepoint]) {
+            return m_AsciiTable[codepoint];
+        }
+    } else {
+        auto it = m_ExtendedCharacters.find(codepoint);
+        if (it != m_ExtendedCharacters.end()) {
+            return it->second;
+        }
+    }
+
+    // Silent fallback to '?' if present, avoiding disk flushes from log warnings
+    const auto qIdx = static_cast<uint8_t>('?');
+    if (m_HasAsciiChar[qIdx]) {
+        return m_AsciiTable[qIdx];
+    }
+
+    static const Character s_EmptyCharacter{};
+    return s_EmptyCharacter;
+}
+
+const std::unordered_map<char, Character>& Font::GetCharacters() const {
+    return m_Characters;
+}
+
+void Font::AddKerning(uint32_t firstCodepoint, uint32_t secondCodepoint, float amount) {
+    const uint64_t key = (static_cast<uint64_t>(firstCodepoint) << 32) | static_cast<uint64_t>(secondCodepoint);
+    m_KerningTable[key] = amount;
+}
+
+float Font::GetKerning(uint32_t firstCodepoint, uint32_t secondCodepoint) const noexcept {
+    const uint64_t key = (static_cast<uint64_t>(firstCodepoint) << 32) | static_cast<uint64_t>(secondCodepoint);
+    auto it = m_KerningTable.find(key);
+    return (it != m_KerningTable.end()) ? it->second : 0.0f;
+}
+
+const std::string& Font::GetFilepath() const noexcept {
+    return m_Filepath;
+}
+
+void Font::SetFilepath(std::string_view path) {
+    m_Filepath = path;
+}
+
+float Font::GetLineHeight() const noexcept {
+    return m_LineHeight;
+}
+
+void Font::SetLineHeight(float lineHeight) noexcept {
+    m_LineHeight = lineHeight;
+}
+
+float Font::GetBase() const noexcept {
+    return m_Base;
+}
+
+void Font::SetBase(float base) noexcept {
+    m_Base = base;
+}
+
 std::shared_ptr<Font> Font::LoadBMFont(const std::string& fntFilepath) {
     std::ifstream stream(fntFilepath);
     if (!stream.is_open()) {

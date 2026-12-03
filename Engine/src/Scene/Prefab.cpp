@@ -30,6 +30,10 @@ Prefab::Prefab(nlohmann::json rootHierarchyJson) {
     }
 }
 
+const nlohmann::json& Prefab::GetJson() const noexcept {
+    return m_Json;
+}
+
 bool Prefab::IsValid() const noexcept {
     return !m_Json.empty() && m_Json.contains("Entities") && m_Json["Entities"].is_array() && !m_Json["Entities"].empty();
 }

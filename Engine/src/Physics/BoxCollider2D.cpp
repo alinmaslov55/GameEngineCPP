@@ -11,6 +11,11 @@ namespace Engine {
 
 using namespace PhysicsDetail;
 
+BoxCollider2D::BoxCollider2D(const glm::vec2& boxSize, bool isSensor, const glm::vec2& boxOffset,
+                             uint64_t categoryBits, uint64_t maskBits, int32_t groupIndex)
+    : Collider2D(isSensor, categoryBits, maskBits, groupIndex),
+      size(boxSize), offset(boxOffset) {}
+
 void BoxCollider2D::BuildShapeDefAndCreate(BodyHandle body, const Transform& transform, GameObject* go) {
     b2BodyId bodyId = ToB2(body);
     const glm::vec3 worldScale = transform.GetWorldScale();

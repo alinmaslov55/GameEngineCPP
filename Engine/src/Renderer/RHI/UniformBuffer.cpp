@@ -58,4 +58,16 @@ void UniformBuffer::SetData(const void* data, uint32_t size, uint32_t offset) co
     glBufferSubData(GL_UNIFORM_BUFFER, offset, size, data);
 }
 
+uint32_t UniformBuffer::GetRendererID() const noexcept {
+    return m_RendererID;
+}
+
+uint32_t UniformBuffer::GetSize() const noexcept {
+    return m_Size;
+}
+
+uint32_t UniformBuffer::GetBindingPoint() const noexcept {
+    return m_BindingPoint;
+}
+
 } // namespace Engine

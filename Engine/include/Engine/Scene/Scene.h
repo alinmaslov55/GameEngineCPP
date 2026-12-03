@@ -49,7 +49,7 @@ public:
     Scene& operator=(Scene&&) = delete;
 
     // Subsystem accessors (SRP & DIP)
-    [[nodiscard]] uint64_t GetInstanceId() const noexcept { return m_InstanceId; }
+    [[nodiscard]] uint64_t GetInstanceId() const noexcept;
     [[nodiscard]] PhysicsWorld2D& GetPhysicsWorld() noexcept;
     [[nodiscard]] const PhysicsWorld2D& GetPhysicsWorld() const noexcept;
     [[nodiscard]] EntityPoolManager& GetPoolManager() noexcept;
@@ -73,26 +73,22 @@ public:
     void RemoveFromTagBucket(GameObject* go) noexcept;
     void FindGameObjectsInLayer(uint32_t layerMask, std::vector<GameObject*>& out) const;
     [[nodiscard]] std::vector<GameObject*> FindGameObjectsInLayer(uint32_t layerMask) const;
-    [[nodiscard]] size_t GetEntityUUIDMapCount() const noexcept { return m_EntityUUIDMap.size(); }
-    [[nodiscard]] size_t GetTempChildrenScratchCapacity() const noexcept { return m_TempChildrenScratch.capacity(); }
-    [[nodiscard]] const std::vector<std::unique_ptr<GameObject>>& GetGameObjects() const noexcept { return m_GameObjects; }
-    [[nodiscard]] const std::vector<std::unique_ptr<GameObject>>& GetPendingSpawnGameObjects() const noexcept { return m_PendingSpawnQueue; }
+    [[nodiscard]] size_t GetEntityUUIDMapCount() const noexcept;
+    [[nodiscard]] size_t GetTempChildrenScratchCapacity() const noexcept;
+    [[nodiscard]] const std::vector<std::unique_ptr<GameObject>>& GetGameObjects() const noexcept;
+    [[nodiscard]] const std::vector<std::unique_ptr<GameObject>>& GetPendingSpawnGameObjects() const noexcept;
 
     // Iteration safety guard
-    [[nodiscard]] bool IsIteratingEntities() const noexcept { return m_IterationDepth > 0; }
-    void SetIsIteratingEntities(bool iterating) noexcept { m_IterationDepth = iterating ? 1 : 0; }
-    [[nodiscard]] uint32_t GetIterationDepth() const noexcept { return m_IterationDepth; }
-    void BeginIteration() noexcept { ++m_IterationDepth; }
+    [[nodiscard]] bool IsIteratingEntities() const noexcept;
+    void SetIsIteratingEntities(bool iterating) noexcept;
+    [[nodiscard]] uint32_t GetIterationDepth() const noexcept;
+    void BeginIteration() noexcept;
     void EndIteration();
 
     class ScopedIterationGuard {
     public:
-        explicit ScopedIterationGuard(Scene& scene) noexcept : m_Scene(scene) {
-            m_Scene.BeginIteration();
-        }
-        ~ScopedIterationGuard() {
-            m_Scene.EndIteration();
-        }
+        explicit ScopedIterationGuard(Scene& scene) noexcept;
+        ~ScopedIterationGuard();
         ScopedIterationGuard(const ScopedIterationGuard&) = delete;
         ScopedIterationGuard& operator=(const ScopedIterationGuard&) = delete;
         ScopedIterationGuard(ScopedIterationGuard&&) = delete;
@@ -104,13 +100,8 @@ public:
 
     class ScopedDeferPhysicsRegistration {
     public:
-        explicit ScopedDeferPhysicsRegistration(Scene& scene) noexcept
-            : m_Scene(scene), m_PreviousState(scene.m_DeferPhysicsRegistration) {
-            m_Scene.m_DeferPhysicsRegistration = true;
-        }
-        ~ScopedDeferPhysicsRegistration() noexcept {
-            m_Scene.m_DeferPhysicsRegistration = m_PreviousState;
-        }
+        explicit ScopedDeferPhysicsRegistration(Scene& scene) noexcept;
+        ~ScopedDeferPhysicsRegistration() noexcept;
         ScopedDeferPhysicsRegistration(const ScopedDeferPhysicsRegistration&) = delete;
         ScopedDeferPhysicsRegistration& operator=(const ScopedDeferPhysicsRegistration&) = delete;
         ScopedDeferPhysicsRegistration(ScopedDeferPhysicsRegistration&&) = delete;
@@ -121,7 +112,7 @@ public:
         bool m_PreviousState;
     };
 
-    [[nodiscard]] bool IsPhysicsRegistrationDeferred() const noexcept { return m_DeferPhysicsRegistration; }
+    [[nodiscard]] bool IsPhysicsRegistrationDeferred() const noexcept;
 
     // Prefab instantiation with recursive UUID remapping and world positioning
     GameObject* InstantiatePrefab(const Prefab& prefab, const glm::vec3& worldPos = glm::vec3(0.0f));
@@ -176,38 +167,38 @@ public:
     [[nodiscard]] bool IsBurningAtXZ(float worldX, float worldZ) const noexcept;
     [[nodiscard]] bool HasActiveFire() const noexcept;
     [[nodiscard]] const TerrainFireGrid* GetActiveFireGrid() const noexcept;
-    [[nodiscard]] uint64_t GetFrameTick() const noexcept { return m_FrameTick; }
-    void InvalidateTerrainCache() noexcept { m_TerrainCacheDirty = true; }
-    [[nodiscard]] bool IsTerrainCacheDirty() const noexcept { return m_TerrainCacheDirty; }
+    [[nodiscard]] uint64_t GetFrameTick() const noexcept;
+    void InvalidateTerrainCache() noexcept;
+    [[nodiscard]] bool IsTerrainCacheDirty() const noexcept;
     void RefreshTerrainCache() const noexcept;
-    void InvalidateCameraCache() noexcept { m_CameraCacheDirty = true; }
+    void InvalidateCameraCache() noexcept;
     [[nodiscard]] CameraComponent* GetActiveCameraComponent() const noexcept;
-    [[nodiscard]] TerrainFireGrid* GetFiniteFireGrid() noexcept { return m_FiniteFireGrid.get(); }
-    [[nodiscard]] const TerrainFireGrid* GetFiniteFireGrid() const noexcept { return m_FiniteFireGrid.get(); }
+    [[nodiscard]] TerrainFireGrid* GetFiniteFireGrid() noexcept;
+    [[nodiscard]] const TerrainFireGrid* GetFiniteFireGrid() const noexcept;
 
     // FixedUpdate entity registry
-    [[nodiscard]] const std::vector<GameObject*>& GetFixedUpdateEntities() const noexcept { return m_FixedUpdateEntities; }
+    [[nodiscard]] const std::vector<GameObject*>& GetFixedUpdateEntities() const noexcept;
     void RegisterFixedUpdateEntity(GameObject* go);
     void UnregisterFixedUpdateEntity(GameObject* go);
 
     // PointLight entity registry for O(N_lights) illumination queries
-    [[nodiscard]] const std::vector<GameObject*>& GetPointLightEntities() const noexcept { return m_PointLightEntities; }
+    [[nodiscard]] const std::vector<GameObject*>& GetPointLightEntities() const noexcept;
     void RegisterPointLightEntity(GameObject* go);
     void UnregisterPointLightEntity(GameObject* go) noexcept;
     void RebuildLightSnapshot();
-    void InvalidateLightSnapshot() noexcept { m_LightSnapshotDirty = true; }
-    [[nodiscard]] bool HasValidLightSnapshot() const noexcept { return !m_LightSnapshotDirty && m_FrameTick > 0; }
-    [[nodiscard]] float GetLightSnapshotTime() const noexcept { return m_LightSnapshotTime; }
-    [[nodiscard]] const std::vector<PackedPointLight>& GetPackedLights() const noexcept { return m_PackedLights; }
-    [[nodiscard]] const std::unordered_map<uint64_t, std::vector<uint32_t>>& GetLightGrid() const noexcept { return m_LightGrid; }
+    void InvalidateLightSnapshot() noexcept;
+    [[nodiscard]] bool HasValidLightSnapshot() const noexcept;
+    [[nodiscard]] float GetLightSnapshotTime() const noexcept;
+    [[nodiscard]] const std::vector<PackedPointLight>& GetPackedLights() const noexcept;
+    [[nodiscard]] const std::unordered_map<uint64_t, std::vector<uint32_t>>& GetLightGrid() const noexcept;
     static constexpr float kLightGridCellSize = 4.0f;
 
     // Dense component phase registries (Start / Update / LateUpdate)
     void SyncComponentPhases(Component* comp) noexcept;
     void UnregisterComponentPhases(Component* comp) noexcept;
     void FlushPendingComponentStarts();
-    [[nodiscard]] size_t GetUpdatePhaseCount() const noexcept { return m_UpdateComponents.size(); }
-    [[nodiscard]] size_t GetLateUpdatePhaseCount() const noexcept { return m_LateUpdateComponents.size(); }
+    [[nodiscard]] size_t GetUpdatePhaseCount() const noexcept;
+    [[nodiscard]] size_t GetLateUpdatePhaseCount() const noexcept;
 
     // Facade: Camera & Viewport (delegates to SceneRenderer)
     [[nodiscard]] PerspectiveCamera& GetCamera() noexcept;
@@ -237,22 +228,12 @@ public:
     [[nodiscard]] size_t GetBox2DTaskSlotCount() const noexcept;
 
     // Metadata
-    [[nodiscard]] const std::string& GetName() const noexcept { return m_Name; }
-    void SetName(const std::string& name) { m_Name = name; }
+    [[nodiscard]] const std::string& GetName() const noexcept;
+    void SetName(const std::string& name);
 
     // Debug owner-thread affinity enforcement
-    void AssertMainThreadAffinity([[maybe_unused]] const char* operation) const noexcept {
-#ifndef NDEBUG
-        Detail::AssertThreadAffinity(m_OwnerThreadId, operation);
-#endif
-    }
-    [[nodiscard]] bool IsOnOwnerThread() const noexcept {
-#ifndef NDEBUG
-        return std::this_thread::get_id() == m_OwnerThreadId;
-#else
-        return true;
-#endif
-    }
+    void AssertMainThreadAffinity([[maybe_unused]] const char* operation) const noexcept;
+    [[nodiscard]] bool IsOnOwnerThread() const noexcept;
 
 private:
     friend class EntityPoolManager;

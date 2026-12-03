@@ -27,21 +27,10 @@ class InputActionMap {
 public:
     static constexpr size_t kMaxMouseButtons = 8; // SDL mouse buttons 1..5 (+ headroom)
 
-    [[nodiscard]] static bool IsValidScancode(SDL_Scancode key) noexcept {
-        return key > SDL_SCANCODE_UNKNOWN && static_cast<int>(key) < SDL_SCANCODE_COUNT;
-    }
-
-    [[nodiscard]] static bool IsValidMouseButton(int button) noexcept {
-        return button >= 1 && static_cast<size_t>(button) < kMaxMouseButtons;
-    }
-
-    [[nodiscard]] static bool IsValidGamepadButton(SDL_GamepadButton btn) noexcept {
-        return btn > SDL_GAMEPAD_BUTTON_INVALID && static_cast<int>(btn) < SDL_GAMEPAD_BUTTON_COUNT;
-    }
-
-    [[nodiscard]] static bool IsValidGamepadAxis(SDL_GamepadAxis axis) noexcept {
-        return axis > SDL_GAMEPAD_AXIS_INVALID && static_cast<int>(axis) < SDL_GAMEPAD_AXIS_COUNT;
-    }
+    [[nodiscard]] static bool IsValidScancode(SDL_Scancode key) noexcept;
+    [[nodiscard]] static bool IsValidMouseButton(int button) noexcept;
+    [[nodiscard]] static bool IsValidGamepadButton(SDL_GamepadButton btn) noexcept;
+    [[nodiscard]] static bool IsValidGamepadAxis(SDL_GamepadAxis axis) noexcept;
 
     void BindAction(std::string_view actionName, const ActionBinding& binding);
     void UnbindAction(std::string_view actionName);
@@ -59,15 +48,9 @@ private:
     struct TransparentStringHash {
         using is_transparent = void;
 
-        size_t operator()(std::string_view sv) const noexcept {
-            return std::hash<std::string_view>{}(sv);
-        }
-        size_t operator()(const std::string& s) const noexcept {
-            return std::hash<std::string_view>{}(s);
-        }
-        size_t operator()(const char* s) const noexcept {
-            return std::hash<std::string_view>{}(s);
-        }
+        size_t operator()(std::string_view sv) const noexcept;
+        size_t operator()(const std::string& s) const noexcept;
+        size_t operator()(const char* s) const noexcept;
     };
 
     using BindingMap = std::unordered_map<std::string, ActionBinding, TransparentStringHash, std::equal_to<>>;

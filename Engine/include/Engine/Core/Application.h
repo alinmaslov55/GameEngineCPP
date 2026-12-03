@@ -13,8 +13,8 @@ public:
     Application();
     ~Application();
 
-    static Application& Get() { return *s_Instance; }
-    static Application* TryGet() noexcept { return s_Instance; }
+    static Application& Get();
+    static Application* TryGet() noexcept;
 
     void Run();
 
@@ -25,12 +25,12 @@ public:
     void Update();
     void Render();
 
-    Window& GetWindow() { return *m_Window; }
-    const Window& GetWindow() const { return *m_Window; }
-    [[nodiscard]] bool IsInitialized() const noexcept { return m_Initialized; }
+    Window& GetWindow();
+    const Window& GetWindow() const;
+    [[nodiscard]] bool IsInitialized() const noexcept;
 
 #ifdef ENGINE_BUILD_EDITOR
-    void SetImGuiRenderCallback(std::function<void()> callback) { m_ImGuiRenderCallback = std::move(callback); }
+    void SetImGuiRenderCallback(std::function<void()> callback);
 #endif
 
 private:

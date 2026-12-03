@@ -3,8 +3,6 @@
 
 #include "Engine/Scene/Component.h"
 
-#include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <glm/glm.hpp>
 
@@ -45,41 +43,15 @@ public:
     void OnDisable() override;
 
     /// @brief Computes smoothstep radial attenuation matching Batch2D.glsl / TerrainSplatmap.glsl.
-    [[nodiscard]] static float EvaluateSmoothstepAttenuation(float distance, float radius, float falloff) noexcept {
-        if (!std::isfinite(distance) || !std::isfinite(radius) || !std::isfinite(falloff) || radius <= 0.0f) {
-            return 0.0f;
-        }
-        const float safeRadius = std::max(0.05f, radius);
-        if (distance >= safeRadius) {
-            return 0.0f;
-        }
-        const float safeDist = std::max(0.0f, distance);
-        const float x = std::clamp(1.0f - (safeDist / safeRadius), 0.0f, 1.0f);
-        const float smooth = x * x * (3.0f - 2.0f * x);
-        const float safeFalloff = std::max(0.25f, falloff);
-        return std::pow(smooth, safeFalloff);
-    }
+    [[nodiscard]] static float EvaluateSmoothstepAttenuation(float distance, float radius, float falloff) noexcept;
 
     /// @brief Evaluates 2D XZ smoothstep attenuation from a light origin to an XZ sample point.
     [[nodiscard]] static float EvaluateAttenuationXZ(glm::vec2 lightXZ,
                                                      glm::vec2 queryXZ,
                                                      float radius,
-                                                     float falloff) noexcept {
-        const glm::vec2 delta = queryXZ - lightXZ;
-        return EvaluateSmoothstepAttenuation(std::sqrt(glm::dot(delta, delta)), radius, falloff);
-    }
+                                                     float falloff) noexcept;
 
-    float EvaluateEffectiveIntensity(float timeSeconds, uint32_t phaseSeed = 0u) const {
-        const float base = std::max(0.0f, Intensity);
-        if (!Flicker || FlickerAmount <= 0.0f) {
-            return base;
-        }
-        const float phase = static_cast<float>(phaseSeed % 997u) * 0.173f;
-        const float t = timeSeconds * std::max(0.1f, FlickerSpeed) + phase;
-        const float wave = 0.62f * std::sin(t) + 0.38f * std::sin(t * 2.37f + 1.3f);
-        const float factor = std::clamp(1.0f + wave * std::clamp(FlickerAmount, 0.0f, 0.75f), 0.1f, 2.0f);
-        return base * factor;
-    }
+    float EvaluateEffectiveIntensity(float timeSeconds, uint32_t phaseSeed = 0u) const;
 };
 
 } // namespace Engine

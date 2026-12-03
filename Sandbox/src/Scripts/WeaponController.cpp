@@ -2,10 +2,12 @@
 
 #include "Scripts/AudioCueHelper.h"
 #include "Scripts/CombatDamageHelper.h"
+#include "Scripts/CombatMath.h"
+#include "Scripts/IWeaponBehavior.h"
 #include "Scripts/KineticBowlingComponent.h"
 #include "Scripts/PlayerController.h"
 #include "Scripts/PlayerStatsComponent.h"
-#include "Scripts/WeaponArchetypes.h"
+#include "Scripts/WeaponArchetypeRegistry.h"
 
 #include <Engine/Audio/AudioSource.h>
 #include <Engine/Core/Input.h>
@@ -56,6 +58,41 @@ bool WeaponController::EquipWeapon(std::string_view weaponId) {
     m_Weapon.AttackRate = 0.9f;
     m_Behavior = &WeaponArchetypeRegistry::Resolve(m_Weapon.WeaponType);
     return false;
+}
+
+const Engine::WeaponDefinition& WeaponController::GetEquippedWeapon() const noexcept {
+    return m_Weapon;
+}
+
+WeaponController::SwingPhase WeaponController::GetSwingPhase() const noexcept {
+    return m_Phase;
+}
+
+bool WeaponController::IsAttackBuffered() const noexcept {
+    return m_AttackBuffered;
+}
+
+uint32_t WeaponController::GetLastHitCount() const noexcept {
+    return m_LastHitCount;
+}
+
+int WeaponController::GetFrenzyStacks() const noexcept {
+    return m_FrenzyStacks;
+}
+
+void WeaponController::AddSwingArcBonus(float extraDeg) noexcept {
+    if (std::isfinite(extraDeg) && extraDeg > 0.0f) {
+        m_Weapon.SwingArcDeg = std::min(360.0f, m_Weapon.SwingArcDeg + extraDeg);
+    }
+}
+
+void WeaponController::SetAimOverrideXZ(const glm::vec2& aimXZ) noexcept {
+    m_HasAimOverride = true;
+    m_AimOverrideXZ = aimXZ;
+}
+
+void WeaponController::ClearAimOverrideXZ() noexcept {
+    m_HasAimOverride = false;
 }
 
 bool WeaponController::RequestAttack() {

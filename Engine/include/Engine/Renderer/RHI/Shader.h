@@ -29,10 +29,10 @@ public:
     void Unbind() const;
 
     [[nodiscard]] bool Reload();
-    [[nodiscard]] bool IsValid() const noexcept { return m_RendererID != 0; }
-    [[nodiscard]] const std::string& GetName() const noexcept { return m_Name; }
-    [[nodiscard]] const std::string& GetFilePath() const noexcept { return m_FilePath; }
-    [[nodiscard]] uint32_t GetRendererID() const noexcept { return m_RendererID; }
+    [[nodiscard]] bool IsValid() const noexcept;
+    [[nodiscard]] const std::string& GetName() const noexcept;
+    [[nodiscard]] const std::string& GetFilePath() const noexcept;
+    [[nodiscard]] uint32_t GetRendererID() const noexcept;
 
     void SetInt(std::string_view name, int value) const;
     void SetUInt(std::string_view name, uint32_t value) const;
@@ -48,7 +48,7 @@ public:
     void BindUniformBlock(std::string_view blockName, uint32_t bindingPoint) const;
     [[nodiscard]] bool HasUniformBlock(std::string_view blockName) const;
     [[nodiscard]] int GetUniformLocation(std::string_view name) const;
-    [[nodiscard]] bool HasUniform(std::string_view name) const { return GetUniformLocation(name) != -1; }
+    [[nodiscard]] bool HasUniform(std::string_view name) const;
 
 private:
     void ApplyUniformBlockBindings() const;
@@ -59,9 +59,7 @@ private:
 private:
     struct StringHash {
         using is_transparent = void;
-        [[nodiscard]] size_t operator()(std::string_view sv) const noexcept {
-            return std::hash<std::string_view>{}(sv);
-        }
+        [[nodiscard]] size_t operator()(std::string_view sv) const noexcept;
     };
 
     uint32_t m_RendererID = 0;
