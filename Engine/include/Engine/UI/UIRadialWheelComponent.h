@@ -79,7 +79,13 @@ public:
     void OnDestroy() override;
 
     // Generates UI render quads (background, 4 sectors with affordability tinting, and icons)
-    [[nodiscard]] std::vector<UIQuad> GenerateQuads(const glm::vec2& resolvedPos, const glm::vec2& resolvedSize, float borderScale = 1.0f) const;
+    void GenerateQuads(const glm::vec2& resolvedPos, const glm::vec2& resolvedSize, float borderScale, std::vector<UIQuad>& outQuads) const;
+
+    [[nodiscard]] std::vector<UIQuad> GenerateQuads(const glm::vec2& resolvedPos, const glm::vec2& resolvedSize, float borderScale = 1.0f) const {
+        std::vector<UIQuad> quads;
+        GenerateQuads(resolvedPos, resolvedSize, borderScale, quads);
+        return quads;
+    }
 };
 
 } // namespace Engine

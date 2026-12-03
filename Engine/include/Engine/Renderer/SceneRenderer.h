@@ -4,9 +4,9 @@
 #include "Engine/Renderer/PerspectiveCamera.h"
 #include "Engine/Renderer/SceneLighting.h"
 #include "Engine/Renderer/StandeeCommand.h"
+#include "Engine/UI/UIPanel.h"
 
 #include <vector>
-#include <unordered_map>
 #include <utility>
 #include <cstdint>
 #include <glm/vec2.hpp>
@@ -74,7 +74,7 @@ public:
 
     SceneRenderContext GatherRenderContext(Scene& scene, const PerspectiveCamera* overrideCamera = nullptr);
 
-    [[nodiscard]] const std::unordered_map<uint64_t, std::vector<uint32_t>>& GetFoliageInteractorGrid() const noexcept { return m_FoliageInteractorGrid; }
+    [[nodiscard]] size_t GetFoliageScratchCapacity() const noexcept { return m_FoliageScratch.capacity(); }
 
     // Debug Gizmos & Hitbox API
     static void SetShowDebugGizmos(bool show) noexcept;
@@ -121,11 +121,27 @@ private:
     std::vector<std::pair<Tilemap*, Transform*>> m_TilemapRenderScratch;
     std::vector<std::pair<SpriteRenderer*, Transform*>> m_FlatDecalScratch;
     std::vector<ParticleSystem*> m_ParticleScratch;
+    struct StandeeSortKey {
+        float viewDepth = 0.0f;
+        uint32_t cmdIndex = 0;
+    };
+
+    struct ScreenUIItem {
+        enum class Kind : uint8_t { Panel, Label, Minimap, RadialWheel };
+        Kind kind = Kind::Panel;
+        int32_t zOrder = 0;
+        size_t order = 0;
+        void* ptr = nullptr;
+    };
+
     std::vector<UIPanel*> m_UIPanelScratch;
     std::vector<UILabel*> m_UILabelScratch;
     std::vector<UIMinimapComponent*> m_UIMinimapScratch;
     std::vector<UIRadialWheelComponent*> m_UIRadialWheelScratch;
-    std::unordered_map<uint64_t, std::vector<uint32_t>> m_FoliageInteractorGrid;
+    std::vector<ScreenUIItem> m_UIItemsScratch;
+    std::vector<UIQuad> m_UIQuadsScratch;
+    std::vector<StandeeSortKey> m_StandeeSortKeys;
+    std::vector<StandeeRenderCommand> m_StandeeSortedScratch;
 };
 
 } // namespace Engine

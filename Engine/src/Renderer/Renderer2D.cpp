@@ -46,6 +46,8 @@ struct Renderer2DStorage {
 
     std::shared_ptr<VertexArray> QuadVertexArray;
     std::shared_ptr<VertexBuffer> QuadVertexBuffer;
+    std::shared_ptr<VertexArray> SlimQuadVertexArray;
+    std::shared_ptr<VertexBuffer> SlimQuadVertexBuffer;
     std::array<std::shared_ptr<Shader>, static_cast<size_t>(Renderer2D::BatchShaderVariant::Count)> Shaders{};
     Renderer2D::BatchShaderVariant ActiveVariant = Renderer2D::BatchShaderVariant::Cutout;
     std::shared_ptr<Shader> TextureShader;
@@ -56,7 +58,9 @@ struct Renderer2DStorage {
     uint32_t QuadIndexCount = 0;
     std::unique_ptr<QuadVertex[]> QuadVertexBufferBase;
     QuadVertex* QuadVertexBufferPtr = nullptr;
+    std::unique_ptr<SlimQuadVertex[]> SlimQuadVertexBufferBase;
     uint32_t CurrentVertexOffset = 0;
+    uint32_t CurrentSlimVertexOffset = 0;
 
     // Line batch resources
     std::shared_ptr<VertexArray> LineVertexArray;
@@ -123,19 +127,32 @@ void Renderer2D::Init() {
         Renderer2DStorage::TotalVertices * static_cast<uint32_t>(sizeof(QuadVertex))
     );
     s_Data->QuadVertexBuffer->SetLayout({
-        { ShaderDataType::Float3, "a_Position"     },
-        { ShaderDataType::Float4, "a_Color"        },
-        { ShaderDataType::Float2, "a_TexCoord"     },
-        { ShaderDataType::Float,  "a_TexIndex"     },
-        { ShaderDataType::Float,  "a_AlphaCutoff"  },
-        { ShaderDataType::Float,  "a_Emissive"     },
-        { ShaderDataType::Float,  "a_ShadowOffset" },
-        { ShaderDataType::Float3, "a_WindParams"   },
-        { ShaderDataType::Float4, "a_CutoutFX"     }
+        { ShaderDataType::Float3,     "a_Position"     },
+        { ShaderDataType::UByte4Norm, "a_Color",  true },
+        { ShaderDataType::Float2,     "a_TexCoord"     },
+        { ShaderDataType::Float,      "a_TexIndex"     },
+        { ShaderDataType::Float,      "a_AlphaCutoff"  },
+        { ShaderDataType::Float,      "a_Emissive"     },
+        { ShaderDataType::Float,      "a_ShadowOffset" },
+        { ShaderDataType::Float3,     "a_WindParams"   },
+        { ShaderDataType::Float4,     "a_CutoutFX"     }
     });
     s_Data->QuadVertexArray->AddVertexBuffer(s_Data->QuadVertexBuffer);
 
+    s_Data->SlimQuadVertexArray = std::make_shared<VertexArray>();
+    s_Data->SlimQuadVertexBuffer = std::make_shared<VertexBuffer>(
+        Renderer2DStorage::TotalVertices * static_cast<uint32_t>(sizeof(SlimQuadVertex))
+    );
+    s_Data->SlimQuadVertexBuffer->SetLayout({
+        { ShaderDataType::Float3,     "a_Position" },
+        { ShaderDataType::UByte4Norm, "a_Color", true },
+        { ShaderDataType::Float2,     "a_TexCoord" },
+        { ShaderDataType::Float,      "a_TexIndex" }
+    });
+    s_Data->SlimQuadVertexArray->AddVertexBuffer(s_Data->SlimQuadVertexBuffer);
+
     s_Data->QuadVertexBufferBase = std::make_unique<QuadVertex[]>(Renderer2DStorage::MaxVertices);
+    s_Data->SlimQuadVertexBufferBase = std::make_unique<SlimQuadVertex[]>(Renderer2DStorage::MaxVertices);
     s_Data->PreassignedTexIndices.resize(Renderer2DStorage::MaxQuads);
 
     std::vector<uint32_t> quadIndices(Renderer2DStorage::MaxIndices);
@@ -154,6 +171,7 @@ void Renderer2D::Init() {
 
     auto quadIB = std::make_shared<IndexBuffer>(quadIndices);
     s_Data->QuadVertexArray->SetIndexBuffer(quadIB);
+    s_Data->SlimQuadVertexArray->SetIndexBuffer(quadIB);
 
     // Create 1x1 white texture for solid color rendering in slot 0 & fallback shadow slot 13/14
     if (glad_glGenTextures != nullptr) {
@@ -515,33 +533,62 @@ void Renderer2D::FlushQuads() {
     const uint32_t vertexCount = static_cast<uint32_t>(
         s_Data->QuadVertexBufferPtr - s_Data->QuadVertexBufferBase.get()
     );
-    const uint32_t dataSize = vertexCount * static_cast<uint32_t>(sizeof(QuadVertex));
-
     const bool supportsBaseVertex = (glad_glDrawElementsBaseVertex != nullptr);
-    if (!supportsBaseVertex) {
-        s_Data->CurrentVertexOffset = 0;
-    } else if (s_Data->CurrentVertexOffset + vertexCount > Renderer2DStorage::TotalVertices) {
-        // Ring buffer wrap: orphan GPU buffer storage to prevent pipeline sync stalls
-        s_Data->QuadVertexBuffer->Orphan();
-        s_Data->CurrentVertexOffset = 0;
-    }
-
-    const uint32_t byteOffset = s_Data->CurrentVertexOffset * static_cast<uint32_t>(sizeof(QuadVertex));
-    s_Data->QuadVertexBuffer->SetSubData(s_Data->QuadVertexBufferBase.get(), dataSize, byteOffset);
+    const bool useSlimUI = (s_Data->ActiveVariant == BatchShaderVariant::UI) && s_Data->SlimQuadVertexArray;
 
     for (uint32_t i = 0; i < s_Data->TextureSlotIndex; i++) {
         Renderer::BindTexture2D(i, s_Data->TextureSlots[i]);
     }
     Renderer::SetActiveTexture(0);
-
     s_Data->TextureShader->Bind();
-    s_Data->QuadVertexArray->Bind();
-    Renderer::DrawIndexed(s_Data->QuadVertexArray, s_Data->QuadIndexCount, s_Data->CurrentVertexOffset);
-    s_Data->Stats.DrawCalls++;
-    s_Data->Stats.RingBufferVBOOffset = byteOffset + dataSize;
 
-    if (supportsBaseVertex) {
-        s_Data->CurrentVertexOffset += vertexCount;
+    if (useSlimUI) {
+        const QuadVertex* src = s_Data->QuadVertexBufferBase.get();
+        SlimQuadVertex* dst = s_Data->SlimQuadVertexBufferBase.get();
+        for (uint32_t i = 0; i < vertexCount; ++i) {
+            dst[i].Position = src[i].Position;
+            dst[i].Color    = src[i].Color;
+            dst[i].TexCoord = src[i].TexCoord;
+            dst[i].TexIndex = src[i].TexIndex;
+        }
+        const uint32_t dataSize = vertexCount * static_cast<uint32_t>(sizeof(SlimQuadVertex));
+        if (!supportsBaseVertex) {
+            s_Data->CurrentSlimVertexOffset = 0;
+        } else if (s_Data->CurrentSlimVertexOffset + vertexCount > Renderer2DStorage::TotalVertices) {
+            s_Data->SlimQuadVertexBuffer->Orphan();
+            s_Data->CurrentSlimVertexOffset = 0;
+        }
+        const uint32_t byteOffset = s_Data->CurrentSlimVertexOffset * static_cast<uint32_t>(sizeof(SlimQuadVertex));
+        s_Data->SlimQuadVertexBuffer->SetSubData(dst, dataSize, byteOffset);
+
+        s_Data->SlimQuadVertexArray->Bind();
+        Renderer::DrawIndexed(s_Data->SlimQuadVertexArray, s_Data->QuadIndexCount, s_Data->CurrentSlimVertexOffset);
+        s_Data->Stats.DrawCalls++;
+        s_Data->Stats.RingBufferVBOOffset = byteOffset + dataSize;
+        if (supportsBaseVertex) {
+            s_Data->CurrentSlimVertexOffset += vertexCount;
+        }
+    } else {
+        const uint32_t dataSize = vertexCount * static_cast<uint32_t>(sizeof(QuadVertex));
+        if (!supportsBaseVertex) {
+            s_Data->CurrentVertexOffset = 0;
+        } else if (s_Data->CurrentVertexOffset + vertexCount > Renderer2DStorage::TotalVertices) {
+            // Ring buffer wrap: orphan GPU buffer storage to prevent pipeline sync stalls
+            s_Data->QuadVertexBuffer->Orphan();
+            s_Data->CurrentVertexOffset = 0;
+        }
+
+        const uint32_t byteOffset = s_Data->CurrentVertexOffset * static_cast<uint32_t>(sizeof(QuadVertex));
+        s_Data->QuadVertexBuffer->SetSubData(s_Data->QuadVertexBufferBase.get(), dataSize, byteOffset);
+
+        s_Data->QuadVertexArray->Bind();
+        Renderer::DrawIndexed(s_Data->QuadVertexArray, s_Data->QuadIndexCount, s_Data->CurrentVertexOffset);
+        s_Data->Stats.DrawCalls++;
+        s_Data->Stats.RingBufferVBOOffset = byteOffset + dataSize;
+
+        if (supportsBaseVertex) {
+            s_Data->CurrentVertexOffset += vertexCount;
+        }
     }
 
     s_Data->QuadIndexCount = 0;
@@ -632,10 +679,11 @@ void Renderer2D::SubmitVertices(
     }
 
     const float resolvedCutoff = (alphaCutoff < 0.0f) ? s_Data->DefaultAlphaCutoff : alphaCutoff;
+    const uint32_t packedColor = PackColorRGBA8(tintColor);
 
     for (size_t i = 0; i < 4; i++) {
         s_Data->QuadVertexBufferPtr->Position     = positions[i];
-        s_Data->QuadVertexBufferPtr->Color        = tintColor;
+        s_Data->QuadVertexBufferPtr->Color        = packedColor;
         s_Data->QuadVertexBufferPtr->TexCoord     = texCoords[i];
         s_Data->QuadVertexBufferPtr->TexIndex     = textureIndex;
         s_Data->QuadVertexBufferPtr->AlphaCutoff  = resolvedCutoff;
@@ -705,6 +753,15 @@ void Renderer2D::DrawQuad(
     const std::shared_ptr<Texture>& texture,
     const glm::vec4& tintColor)
 {
+    DrawQuad(positions, texCoords, texture.get(), tintColor);
+}
+
+void Renderer2D::DrawQuad(
+    const glm::vec3 positions[4],
+    const glm::vec2 texCoords[4],
+    const Texture* texture,
+    const glm::vec4& tintColor)
+{
     if (!s_Data) return;
 
     static const glm::vec3 kZeroWindParams[4] = {
@@ -722,7 +779,7 @@ void Renderer2D::DrawQuad(
     const glm::vec2 texCoords[4],
     const glm::vec4& tintColor)
 {
-    DrawQuad(positions, texCoords, std::shared_ptr<Texture>(nullptr), tintColor);
+    DrawQuad(positions, texCoords, static_cast<const Texture*>(nullptr), tintColor);
 }
 
 void Renderer2D::DrawGroundTile(const glm::vec3& center,
@@ -1033,7 +1090,7 @@ void SubmitStandeesInternal(
             const float resolvedCutoff = shadowMode ? std::max(0.05f, cutoff) : cutoff;
             const float emissive = isSilhouettePass ? -2.0f : (shadowMode ? -1.0f : cmd.emissive);
             const float shadowOffset = (shadowMode || isSilhouettePass) ? 0.0f : cmd.receiverOffset;
-            const glm::vec4 tint = isSilhouettePass ? cmd.silhouetteColor : (shadowMode ? glm::vec4(1.0f) : cmd.color);
+            const uint32_t packedTint = PackColorRGBA8(isSilhouettePass ? cmd.silhouetteColor : (shadowMode ? glm::vec4(1.0f) : cmd.color));
             const glm::vec4 cutoutFX = (shadowMode || isSilhouettePass)
                 ? glm::vec4(cmd.cutoutFX.x, 0.0f, 0.0f, cmd.cutoutFX.w)
                 : cmd.cutoutFX;
@@ -1043,7 +1100,7 @@ void SubmitStandeesInternal(
 
             for (int c = 0; c < 4; ++c) {
                 v[c].Position     = corners[c];
-                v[c].Color        = tint;
+                v[c].Color        = packedTint;
                 v[c].TexCoord     = uv[c];
                 v[c].TexIndex     = texIdx;
                 v[c].AlphaCutoff  = resolvedCutoff;
@@ -1179,9 +1236,10 @@ void Renderer2D::DrawParticlesParallel(
                 uvs[3] = kDefaultTexCoords[3];
             }
 
+            const uint32_t packedColor = PackColorRGBA8(color);
             for (int c = 0; c < 4; ++c) {
                 v[c].Position     = corners[c];
-                v[c].Color        = color;
+                v[c].Color        = packedColor;
                 v[c].TexCoord     = uvs[c];
                 v[c].TexIndex     = texSlot;
                 v[c].AlphaCutoff  = 0.0f;

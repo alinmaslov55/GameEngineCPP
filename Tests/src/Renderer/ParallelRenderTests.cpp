@@ -106,7 +106,7 @@ TEST(ParallelRenderTest, ParallelVertexGenerationAlgorithm) {
 
         for (int c = 0; c < 4; ++c) {
             v[c].Position = corners[c];
-            v[c].Color = glm::vec4(1.0f);
+            v[c].Color = Engine::PackColorRGBA8(glm::vec4(1.0f));
             v[c].TexCoord = glm::vec2(0.0f);
             v[c].TexIndex = 1.0f;
             v[c].AlphaCutoff = 0.15f;

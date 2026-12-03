@@ -17,9 +17,13 @@
 
 namespace Engine {
 
+[[nodiscard]] inline uint32_t PackColorRGBA8(const glm::vec4& color) noexcept {
+    return glm::packUnorm4x8(glm::clamp(color, 0.0f, 1.0f));
+}
+
 struct QuadVertex {
     glm::vec3 Position;
-    glm::vec4 Color;
+    uint32_t Color;       // Packed RGBA8 (4B instead of 16B)
     glm::vec2 TexCoord;
     float TexIndex;
     float AlphaCutoff;
@@ -28,7 +32,15 @@ struct QuadVertex {
     glm::vec3 WindParams; // x = top-anchored sway weight, y = anchor spatial phase, z = proximity bend (m)
     glm::vec4 CutoutFX; // x = DissolveAmount [0..1], y = FlashAmount [0..1], z = FlashColorMode/Packed, w = DissolveEdgeWidth
 };
-static_assert(sizeof(QuadVertex) == 80, "QuadVertex layout size must be 80 bytes");
+static_assert(sizeof(QuadVertex) == 68, "QuadVertex layout size must be 68 bytes");
+
+struct SlimQuadVertex {
+    glm::vec3 Position;
+    uint32_t Color;
+    glm::vec2 TexCoord;
+    float TexIndex;
+};
+static_assert(sizeof(SlimQuadVertex) == 28, "SlimQuadVertex layout size must be 28 bytes");
 
 struct LineVertex {
     glm::vec3 Position;
@@ -76,6 +88,10 @@ public:
     static void DrawQuad(const glm::vec3 positions[4],
                          const glm::vec2 texCoords[4],
                          const std::shared_ptr<Texture>& texture,
+                         const glm::vec4& tintColor = glm::vec4(1.0f));
+    static void DrawQuad(const glm::vec3 positions[4],
+                         const glm::vec2 texCoords[4],
+                         const Texture* texture,
                          const glm::vec4& tintColor = glm::vec4(1.0f));
     static void DrawQuad(const glm::vec3 positions[4],
                          const glm::vec2 texCoords[4],

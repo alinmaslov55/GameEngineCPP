@@ -41,6 +41,42 @@ public:
         rectTransform.AnchoredOffset = pos;
         ENGINE_CORE_DEBUG("UILabel created with text '{}' at ({:.1f}, {:.1f})", str, pos.x, pos.y);
     }
+
+    [[nodiscard]] const TextLayoutResult& GetOrComputeLayout(const glm::vec2& startPos,
+                                                             float effectiveScale,
+                                                             float maxWrap) const {
+        if (!m_LayoutValid ||
+            m_CachedFont != font.get() ||
+            m_CachedScale != effectiveScale ||
+            m_CachedWrapWidth != maxWrap ||
+            m_CachedAlignment != alignment ||
+            m_CachedStartPos != startPos ||
+            m_CachedText != text) {
+            m_CachedLayout = font->ComputeLayout(text, startPos, effectiveScale, maxWrap, alignment);
+            m_CachedText = text;
+            m_CachedFont = font.get();
+            m_CachedStartPos = startPos;
+            m_CachedScale = effectiveScale;
+            m_CachedWrapWidth = maxWrap;
+            m_CachedAlignment = alignment;
+            m_LayoutValid = true;
+            ++m_LayoutRebuildCount;
+        }
+        return m_CachedLayout;
+    }
+
+    [[nodiscard]] uint32_t GetLayoutRebuildCount() const noexcept { return m_LayoutRebuildCount; }
+
+private:
+    mutable TextLayoutResult m_CachedLayout;
+    mutable std::string m_CachedText;
+    mutable const Font* m_CachedFont = nullptr;
+    mutable glm::vec2 m_CachedStartPos{ 0.0f };
+    mutable float m_CachedScale = -1.0f;
+    mutable float m_CachedWrapWidth = -1.0f;
+    mutable TextAlignH m_CachedAlignment = TextAlignH::Left;
+    mutable bool m_LayoutValid = false;
+    mutable uint32_t m_LayoutRebuildCount = 0;
 };
 
 } // namespace Engine

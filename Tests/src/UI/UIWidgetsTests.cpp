@@ -567,4 +567,49 @@ TEST(UIButtonComponentTest, SameFrameSubmitNoCascadeNavigateChecksEnabledAndMult
     Engine::Time::Reset();
 }
 
+TEST(UIWidgetsTest, UILabelCachesLayoutAndUIPanelReusesQuadScratch) {
+    auto font = std::make_shared<Engine::Font>();
+    Engine::Character chA;
+    chA.size = { 10.0f, 16.0f };
+    chA.bearing = { 1.0f, 16.0f };
+    chA.advance = 12.0f;
+    font->AddCharacter('A', chA);
+    font->AddCharacter('B', chA);
+
+    Engine::UILabel label("AB", font, { 10.0f, 20.0f });
+    const auto& l1 = label.GetOrComputeLayout({ 10.0f, 20.0f }, 1.0f, 0.0f);
+    EXPECT_EQ(l1.glyphs.size(), 2u);
+    EXPECT_EQ(label.GetLayoutRebuildCount(), 1u);
+
+    // Unchanged query must hit cache without rebuilding
+    const auto& l2 = label.GetOrComputeLayout({ 10.0f, 20.0f }, 1.0f, 0.0f);
+    EXPECT_EQ(&l1, &l2);
+    EXPECT_EQ(label.GetLayoutRebuildCount(), 1u);
+
+    // Mutating text, scale, or alignment invalidates cache cleanly
+    label.text = "ABA";
+    const auto& l3 = label.GetOrComputeLayout({ 10.0f, 20.0f }, 1.0f, 0.0f);
+    EXPECT_EQ(l3.glyphs.size(), 3u);
+    EXPECT_EQ(label.GetLayoutRebuildCount(), 2u);
+
+    (void)label.GetOrComputeLayout({ 10.0f, 20.0f }, 1.5f, 0.0f);
+    EXPECT_EQ(label.GetLayoutRebuildCount(), 3u);
+
+    label.alignment = Engine::TextAlignH::Center;
+    (void)label.GetOrComputeLayout({ 10.0f, 20.0f }, 1.5f, 200.0f);
+    EXPECT_EQ(label.GetLayoutRebuildCount(), 4u);
+
+    // UIPanel zero-alloc scratch append
+    Engine::UIPanel panel({ 0.0f, 0.0f }, { 100.0f, 50.0f }, glm::vec4(1.0f));
+    panel.renderMode = Engine::UIRenderMode::NineSlice;
+    std::vector<Engine::UIQuad> scratch;
+    panel.GenerateQuads({ 0.0f, 0.0f }, { 100.0f, 50.0f }, 1.0f, scratch);
+    EXPECT_EQ(scratch.size(), 9u);
+    const size_t cap = scratch.capacity();
+    scratch.clear();
+    panel.GenerateQuads({ 10.0f, 10.0f }, { 120.0f, 60.0f }, 1.0f, scratch);
+    EXPECT_EQ(scratch.size(), 9u);
+    EXPECT_EQ(scratch.capacity(), cap);
+}
+
 } // namespace

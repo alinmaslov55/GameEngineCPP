@@ -18,7 +18,8 @@ static GLenum ShaderDataTypeToOpenGLBaseType(ShaderDataType type) {
         case ShaderDataType::Int2:
         case ShaderDataType::Int3:
         case ShaderDataType::Int4:   return GL_INT;
-        case ShaderDataType::Bool:   return GL_UNSIGNED_BYTE;
+        case ShaderDataType::Bool:
+        case ShaderDataType::UByte4Norm: return GL_UNSIGNED_BYTE;
         case ShaderDataType::None:   break;
     }
     return 0;
@@ -100,7 +101,8 @@ void VertexArray::AddVertexBuffer(const std::shared_ptr<VertexBuffer>& vertexBuf
                 case ShaderDataType::Float:
                 case ShaderDataType::Float2:
                 case ShaderDataType::Float3:
-                case ShaderDataType::Float4: {
+                case ShaderDataType::Float4:
+                case ShaderDataType::UByte4Norm: {
                     if (hasGL) {
                         glEnableVertexAttribArray(m_VertexBufferIndex);
                         glVertexAttribPointer(

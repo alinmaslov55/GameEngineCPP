@@ -11,11 +11,10 @@ UIMinimapComponent::UIMinimapComponent() {
     rectTransform.ZOrder = 20;
 }
 
-std::vector<UIQuad> UIMinimapComponent::GenerateQuads(const glm::vec2& resolvedPos,
-                                                      const glm::vec2& resolvedSize,
-                                                      float borderScale) const {
-    std::vector<UIQuad> quads;
-
+void UIMinimapComponent::GenerateQuads(const glm::vec2& resolvedPos,
+                                       const glm::vec2& resolvedSize,
+                                       float borderScale,
+                                       std::vector<UIQuad>& outQuads) const {
     const glm::vec2 center = resolvedPos + resolvedSize * 0.5f;
     const float radius = std::min(resolvedSize.x, resolvedSize.y) * 0.5f;
 
@@ -28,12 +27,12 @@ std::vector<UIQuad> UIMinimapComponent::GenerateQuads(const glm::vec2& resolvedP
 
     if (fogSystem && fogSystem->GetFogTexture() && fogSystem->GetFogTexture()->GetRendererID() != 0) {
         fogQuad.Color = glm::vec4(1.0f);
-        fogQuad.QuadTexture = fogSystem->GetFogTexture();
+        fogQuad.QuadTexture = fogSystem->GetFogTexture().get();
     } else {
         fogQuad.Color = glm::vec4(0.08f, 0.08f, 0.12f, 0.90f);
         fogQuad.QuadTexture = nullptr;
     }
-    quads.push_back(fogQuad);
+    outQuads.push_back(fogQuad);
 
     // 2. Ornate Circular Minimap Frame Overlay
     if (frameTexture && frameTexture->GetRendererID() != 0) {
@@ -42,8 +41,8 @@ std::vector<UIQuad> UIMinimapComponent::GenerateQuads(const glm::vec2& resolvedP
             frameQuad.Vertices[i] = fogQuad.Vertices[i];
         }
         frameQuad.Color = frameColor;
-        frameQuad.QuadTexture = frameTexture;
-        quads.push_back(frameQuad);
+        frameQuad.QuadTexture = frameTexture.get();
+        outQuads.push_back(frameQuad);
     } else {
         // Fallback outer rim accent ring
         UIQuad rimQuad{};
@@ -52,7 +51,7 @@ std::vector<UIQuad> UIMinimapComponent::GenerateQuads(const glm::vec2& resolvedP
         rimQuad.Vertices[2] = { { resolvedPos.x + resolvedSize.x + 2.0f,     resolvedPos.y + resolvedSize.y + 2.0f },     { 1.0f, 1.0f } };
         rimQuad.Vertices[3] = { { resolvedPos.x - 2.0f,                     resolvedPos.y + resolvedSize.y + 2.0f },     { 0.0f, 1.0f } };
         rimQuad.Color = glm::vec4(0.40f, 0.38f, 0.35f, 0.40f);
-        quads.push_back(rimQuad);
+        outQuads.push_back(rimQuad);
     }
 
     // 3. Player Center Pin
@@ -63,7 +62,7 @@ std::vector<UIQuad> UIMinimapComponent::GenerateQuads(const glm::vec2& resolvedP
     playerQuad.Vertices[2] = { { center.x + playerHalfSize, center.y + playerHalfSize }, { 1.0f, 1.0f } };
     playerQuad.Vertices[3] = { { center.x - playerHalfSize, center.y + playerHalfSize }, { 0.0f, 1.0f } };
     playerQuad.Color = playerPinColor;
-    quads.push_back(playerQuad);
+    outQuads.push_back(playerQuad);
 
     // 4. Discovered & Rim-Clamped POI Pins
     if (fogSystem) {
@@ -78,11 +77,9 @@ std::vector<UIQuad> UIMinimapComponent::GenerateQuads(const glm::vec2& resolvedP
             pinQuad.Vertices[2] = { { pinCenter.x + halfSz, pinCenter.y + halfSz }, { 1.0f, 1.0f } };
             pinQuad.Vertices[3] = { { pinCenter.x - halfSz, pinCenter.y + halfSz }, { 0.0f, 1.0f } };
             pinQuad.Color = pin.IconColor;
-            quads.push_back(pinQuad);
+            outQuads.push_back(pinQuad);
         }
     }
-
-    return quads;
 }
 
 } // namespace Engine

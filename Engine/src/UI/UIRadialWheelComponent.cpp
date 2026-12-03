@@ -197,11 +197,11 @@ void UIRadialWheelComponent::Update(float deltaTime) {
     }
 }
 
-std::vector<UIQuad> UIRadialWheelComponent::GenerateQuads(const glm::vec2& resolvedPos,
-                                                          const glm::vec2& resolvedSize,
-                                                          float borderScale) const {
-    std::vector<UIQuad> quads;
-    if (!IsOpen) return quads;
+void UIRadialWheelComponent::GenerateQuads(const glm::vec2& resolvedPos,
+                                           const glm::vec2& resolvedSize,
+                                           float borderScale,
+                                           std::vector<UIQuad>& outQuads) const {
+    if (!IsOpen) return;
 
     const glm::vec2 center = resolvedPos + resolvedSize * 0.5f;
     const float radius = std::min(resolvedSize.x, resolvedSize.y) * 0.5f;
@@ -214,12 +214,12 @@ std::vector<UIQuad> UIRadialWheelComponent::GenerateQuads(const glm::vec2& resol
     bgQuad.Vertices[3] = { { resolvedPos.x,                     resolvedPos.y + resolvedSize.y },     { 0.0f, 1.0f } };
     if (WheelTexture && WheelTexture->GetRendererID() != 0) {
         bgQuad.Color = glm::vec4(1.0f);
-        bgQuad.QuadTexture = WheelTexture;
+        bgQuad.QuadTexture = WheelTexture.get();
     } else {
         bgQuad.Color = { 0.08f, 0.08f, 0.12f, 0.90f };
         bgQuad.QuadTexture = nullptr;
     }
-    quads.push_back(bgQuad);
+    outQuads.push_back(bgQuad);
 
     // 2. 4 Quadrant Wedge highlights & item icons
     const glm::vec2 quadrantOffsets[4] = {
@@ -255,8 +255,8 @@ std::vector<UIQuad> UIRadialWheelComponent::GenerateQuads(const glm::vec2& resol
         sectorQuad.Vertices[2] = { { sectorCenter.x + sectorRadius, sectorCenter.y + sectorRadius }, { 1.0f, 1.0f } };
         sectorQuad.Vertices[3] = { { sectorCenter.x - sectorRadius, sectorCenter.y + sectorRadius }, { 0.0f, 1.0f } };
         sectorQuad.Color = sectorColor;
-        sectorQuad.QuadTexture = (HighlightTexture && HighlightTexture->GetRendererID() != 0) ? HighlightTexture : nullptr;
-        quads.push_back(sectorQuad);
+        sectorQuad.QuadTexture = (HighlightTexture && HighlightTexture->GetRendererID() != 0) ? HighlightTexture.get() : nullptr;
+        outQuads.push_back(sectorQuad);
 
         // Item icon quad (prefer IconSubTex when provided)
         UIQuad iconQuad{};
@@ -265,9 +265,9 @@ std::vector<UIQuad> UIRadialWheelComponent::GenerateQuads(const glm::vec2& resol
         if (Slots[i].IconSubTex && Slots[i].IconSubTex->GetTexture()) {
             uvMin = Slots[i].IconSubTex->GetMin();
             uvMax = Slots[i].IconSubTex->GetMax();
-            iconQuad.QuadTexture = Slots[i].IconSubTex->GetTexture();
+            iconQuad.QuadTexture = Slots[i].IconSubTex->GetTexture().get();
         } else {
-            iconQuad.QuadTexture = Slots[i].Icon;
+            iconQuad.QuadTexture = Slots[i].Icon.get();
         }
         iconQuad.Vertices[0] = { { sectorCenter.x - halfItem, sectorCenter.y - halfItem }, { uvMin.x, uvMin.y } };
         iconQuad.Vertices[1] = { { sectorCenter.x + halfItem, sectorCenter.y - halfItem }, { uvMax.x, uvMin.y } };
@@ -279,10 +279,8 @@ std::vector<UIQuad> UIRadialWheelComponent::GenerateQuads(const glm::vec2& resol
         } else {
             iconQuad.Color = glm::vec4(0.55f, 0.25f, 0.25f, 0.55f);
         }
-        quads.push_back(iconQuad);
+        outQuads.push_back(iconQuad);
     }
-
-    return quads;
 }
 
 } // namespace Engine

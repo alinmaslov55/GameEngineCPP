@@ -403,13 +403,13 @@ TEST(SceneRendererOptimizationTest, FoliageGridReusesCapacityAndNoHeapThrashing)
 
     Engine::SceneRenderer renderer;
     renderer.GatherRenderContext(scene);
-    const size_t bucketCount1 = renderer.GetFoliageInteractorGrid().bucket_count();
+    const size_t cap1 = renderer.GetFoliageScratchCapacity();
 
     // Gather again
     renderer.GatherRenderContext(scene);
-    const size_t bucketCount2 = renderer.GetFoliageInteractorGrid().bucket_count();
-    // Scratch map retains capacity across frames
-    EXPECT_GE(bucketCount2, bucketCount1);
+    const size_t cap2 = renderer.GetFoliageScratchCapacity();
+    // Scratch buffer retains capacity across frames with zero grid map allocations
+    EXPECT_GE(cap2, cap1);
 }
 
 TEST(TerrainChunkManagerTest, TarFirewallEntityPooling) {

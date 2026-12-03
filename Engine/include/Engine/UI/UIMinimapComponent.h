@@ -27,9 +27,18 @@ public:
     UIMinimapComponent();
 
     // Generates UI quads: fog exploration map, circular frame overlay, and rim-clamped POI pins
+    void GenerateQuads(const glm::vec2& resolvedPos,
+                       const glm::vec2& resolvedSize,
+                       float borderScale,
+                       std::vector<UIQuad>& outQuads) const;
+
     [[nodiscard]] std::vector<UIQuad> GenerateQuads(const glm::vec2& resolvedPos,
                                                     const glm::vec2& resolvedSize,
-                                                    float borderScale = 1.0f) const;
+                                                    float borderScale = 1.0f) const {
+        std::vector<UIQuad> quads;
+        GenerateQuads(resolvedPos, resolvedSize, borderScale, quads);
+        return quads;
+    }
 };
 
 } // namespace Engine

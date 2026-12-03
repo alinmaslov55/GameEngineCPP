@@ -256,35 +256,39 @@ SceneRenderContext SceneRenderer::GatherRenderContext(Scene& scene, const Perspe
                 }
             }
         }
-        if (mask & kPointLightMask) {
-            if (auto* pl = gameObject->GetComponent<PointLightComponent>()) {
-                auto* t = gameObject->GetTransform();
-                const glm::vec3 basePos = t ? t->GetWorldPosition() : glm::vec3(0.0f);
-                const glm::vec3 lightWorldPos = basePos + glm::vec3(0.0f, pl->HeightOffset, 0.0f);
-                const float effectiveRadius = std::max(0.05f, pl->Radius);
+    }
 
-                if (camFrustum.IntersectsSphere(lightWorldPos, effectiveRadius)) {
-                    const float effectiveIntensity = pl->EvaluateEffectiveIntensity(
-                        ctx.totalTime,
-                        static_cast<uint32_t>(gameObject->GetUUID())
-                    );
-                    const glm::vec3 toFocal = lightWorldPos - camFocal;
+    for (GameObject* lightGo : scene.GetPointLightEntities()) {
+        if (!lightGo || !lightGo->IsActiveInHierarchy()) {
+            continue;
+        }
+        if (auto* pl = lightGo->GetComponent<PointLightComponent>()) {
+            auto* t = lightGo->GetTransform();
+            const glm::vec3 basePos = t ? t->GetWorldPosition() : glm::vec3(0.0f);
+            const glm::vec3 lightWorldPos = basePos + glm::vec3(0.0f, pl->HeightOffset, 0.0f);
+            const float effectiveRadius = std::max(0.05f, pl->Radius);
 
-                    PointLightCandidate candidate;
-                    candidate.Uniform.PositionAndRadius = { lightWorldPos.x, lightWorldPos.y, lightWorldPos.z, effectiveRadius };
-                    candidate.Uniform.ColorAndIntensity = { pl->Color.r, pl->Color.g, pl->Color.b, effectiveIntensity };
-                    candidate.Uniform.Params = {
-                        std::max(0.1f, pl->Falloff),
-                        pl->CastShadows ? 1.0f : 0.0f,
-                        std::max(0.25f, pl->ShadowSoftness),
-                        std::clamp(pl->ShadowBias, 0.0001f, 0.05f)
-                    };
-                    candidate.CastShadows = pl->CastShadows;
-                    candidate.Priority = static_cast<uint8_t>(pl->Priority);
-                    candidate.DistToFocalSq = glm::dot(toFocal, toFocal);
-                    candidate.SubmissionOrder = static_cast<uint32_t>(m_PointLightScratch.size());
-                    m_PointLightScratch.push_back(candidate);
-                }
+            if (camFrustum.IntersectsSphere(lightWorldPos, effectiveRadius)) {
+                const float effectiveIntensity = pl->EvaluateEffectiveIntensity(
+                    ctx.totalTime,
+                    static_cast<uint32_t>(lightGo->GetUUID())
+                );
+                const glm::vec3 toFocal = lightWorldPos - camFocal;
+
+                PointLightCandidate candidate;
+                candidate.Uniform.PositionAndRadius = { lightWorldPos.x, lightWorldPos.y, lightWorldPos.z, effectiveRadius };
+                candidate.Uniform.ColorAndIntensity = { pl->Color.r, pl->Color.g, pl->Color.b, effectiveIntensity };
+                candidate.Uniform.Params = {
+                    std::max(0.1f, pl->Falloff),
+                    pl->CastShadows ? 1.0f : 0.0f,
+                    std::max(0.25f, pl->ShadowSoftness),
+                    std::clamp(pl->ShadowBias, 0.0001f, 0.05f)
+                };
+                candidate.CastShadows = pl->CastShadows;
+                candidate.Priority = static_cast<uint8_t>(pl->Priority);
+                candidate.DistToFocalSq = glm::dot(toFocal, toFocal);
+                candidate.SubmissionOrder = static_cast<uint32_t>(m_PointLightScratch.size());
+                m_PointLightScratch.push_back(candidate);
             }
         }
     }
@@ -363,27 +367,11 @@ SceneRenderContext SceneRenderer::GatherRenderContext(Scene& scene, const Perspe
         sunRightXZ = ctx.dirLight->GetSunRightXZ();
     }
 
-    // Populate 2D spatial hash grid for foliage interactors (reusing scratch storage to avoid per-frame allocations)
-    m_FoliageInteractorGrid.clear();
     static constexpr float kFoliageInteractionRadius = 1.25f;
-    static constexpr float kSpatialCellSize = 2.0f;
-    if (ctx.windComp && ctx.windComp->InteractiveRustle && !m_FoliageScratch.empty()) {
-        for (uint32_t i = 0; i < static_cast<uint32_t>(m_FoliageScratch.size()); ++i) {
-            const glm::vec3& pos = m_FoliageScratch[i].second;
-            const int32_t minCX = static_cast<int32_t>(std::floor((pos.x - kFoliageInteractionRadius) / kSpatialCellSize));
-            const int32_t maxCX = static_cast<int32_t>(std::floor((pos.x + kFoliageInteractionRadius) / kSpatialCellSize));
-            const int32_t minCZ = static_cast<int32_t>(std::floor((pos.z - kFoliageInteractionRadius) / kSpatialCellSize));
-            const int32_t maxCZ = static_cast<int32_t>(std::floor((pos.z + kFoliageInteractionRadius) / kSpatialCellSize));
-
-            for (int32_t cz = minCZ; cz <= maxCZ; ++cz) {
-                for (int32_t cx = minCX; cx <= maxCX; ++cx) {
-                    const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) |
-                                         static_cast<uint64_t>(static_cast<uint32_t>(cz));
-                    m_FoliageInteractorGrid[key].push_back(i);
-                }
-            }
-        }
-    }
+    static constexpr float kFoliageInteractionRadiusSq = kFoliageInteractionRadius * kFoliageInteractionRadius;
+    const glm::vec2 windDirXZ = ctx.windComp ? ctx.windComp->GetWindDirectionXZ() : glm::vec2(1.0f, 0.0f);
+    const float windWaveScale = ctx.windComp ? ctx.windComp->SpatialWaveScale : 0.0f;
+    const bool interactiveFoliage = (ctx.windComp && ctx.windComp->InteractiveRustle && !m_FoliageScratch.empty());
 
     // Pass 2: Renderable entity dispatch, frustum culling, and StandeeRenderCommand caching
     for (auto& gameObject : gameObjects) {
@@ -462,35 +450,30 @@ SceneRenderContext SceneRenderer::GatherRenderContext(Scene& scene, const Perspe
                             const float heightFactor = std::clamp(0.55f + 0.25f * std::abs(standeeSize.y), 0.50f, 1.45f);
                             const float windWeight = rawWindWeight * heightFactor;
                             const float spatialPhase = ctx.windComp
-                                ? ctx.windComp->ComputeSpatialPhase(worldPos, sprite->GetWindPhaseOffset())
+                                ? (glm::dot(glm::vec2(worldPos.x, worldPos.z), windDirXZ) * windWaveScale + sprite->GetWindPhaseOffset())
                                 : sprite->GetWindPhaseOffset();
 
                             float camProximityBend = 0.0f;
                             float shadowProximityBend = 0.0f;
-                            if (ctx.windComp && ctx.windComp->InteractiveRustle && rawWindWeight > 0.0001f && !m_FoliageInteractorGrid.empty()) {
-                                const int32_t scx = static_cast<int32_t>(std::floor(worldPos.x / kSpatialCellSize));
-                                const int32_t scz = static_cast<int32_t>(std::floor(worldPos.z / kSpatialCellSize));
-                                const uint64_t cellKey = (static_cast<uint64_t>(static_cast<uint32_t>(scx)) << 32) |
-                                                         static_cast<uint64_t>(static_cast<uint32_t>(scz));
-                                const auto it = m_FoliageInteractorGrid.find(cellKey);
-                                if (it != m_FoliageInteractorGrid.end() && !it->second.empty()) {
-                                    float camBendSum = 0.0f;
-                                    float shadowBendSum = 0.0f;
-                                    for (uint32_t interactorIdx : it->second) {
-                                        const auto& [interactorObj, interactorPos] = m_FoliageScratch[interactorIdx];
-                                        if (interactorObj == gameObject.get()) continue;
-                                        if (inCamera) {
-                                            camBendSum += ctx.windComp->EvaluateProximityBend(
-                                                worldPos, interactorPos, camRightXZ, rawWindWeight, ctx.totalTime, 1.2f);
-                                        }
-                                        if (inShadow) {
-                                            shadowBendSum += ctx.windComp->EvaluateProximityBend(
-                                                worldPos, interactorPos, sunRightXZ, rawWindWeight, ctx.totalTime, 1.2f);
-                                        }
+                            if (interactiveFoliage && rawWindWeight > 0.0001f) {
+                                float camBendSum = 0.0f;
+                                float shadowBendSum = 0.0f;
+                                for (const auto& [interactorObj, interactorPos] : m_FoliageScratch) {
+                                    if (interactorObj == gameObject.get()) continue;
+                                    const float dx = worldPos.x - interactorPos.x;
+                                    const float dz = worldPos.z - interactorPos.z;
+                                    if (dx * dx + dz * dz > kFoliageInteractionRadiusSq) continue;
+                                    if (inCamera) {
+                                        camBendSum += ctx.windComp->EvaluateProximityBend(
+                                            worldPos, interactorPos, camRightXZ, rawWindWeight, ctx.totalTime, 1.2f);
                                     }
-                                    if (inCamera) camProximityBend = std::clamp(camBendSum, -0.65f, 0.65f);
-                                    if (inShadow) shadowProximityBend = std::clamp(shadowBendSum, -0.65f, 0.65f);
+                                    if (inShadow) {
+                                        shadowBendSum += ctx.windComp->EvaluateProximityBend(
+                                            worldPos, interactorPos, sunRightXZ, rawWindWeight, ctx.totalTime, 1.2f);
+                                    }
                                 }
+                                if (inCamera) camProximityBend = std::clamp(camBendSum, -0.65f, 0.65f);
+                                if (inShadow) shadowProximityBend = std::clamp(shadowBendSum, -0.65f, 0.65f);
                             }
 
                             StandeeRenderCommand cmd;
@@ -834,14 +817,30 @@ void SceneRenderer::RenderPassGroundPlane(SceneRenderContext& ctx) {
 
 void SceneRenderer::RenderPassCutoutStandees(SceneRenderContext& ctx) {
     const glm::vec3 camRightXZ = ctx.activeCam->GetRightXZ();
-    if (!m_StandeeCommands.empty()) {
-        // Sort front-to-back by precalculated viewDepth for maximum Early-Z rejection on hard cutouts
-        std::sort(m_StandeeCommands.begin(), m_StandeeCommands.end(), [](const auto& a, const auto& b) noexcept {
+    auto sortByKey = [this](std::vector<StandeeRenderCommand>& cmds, bool frontToBack) {
+        const size_t n = cmds.size();
+        if (n <= 1u) return;
+        m_StandeeSortKeys.resize(n);
+        for (size_t i = 0; i < n; ++i) {
+            m_StandeeSortKeys[i] = { cmds[i].viewDepth, static_cast<uint32_t>(i) };
+        }
+        std::sort(m_StandeeSortKeys.begin(), m_StandeeSortKeys.end(), [frontToBack](const StandeeSortKey& a, const StandeeSortKey& b) noexcept {
             const bool aFin = std::isfinite(a.viewDepth);
             const bool bFin = std::isfinite(b.viewDepth);
             if (aFin != bFin) return aFin;
-            return aFin ? (a.viewDepth < b.viewDepth) : false;
+            if (!aFin) return false;
+            return frontToBack ? (a.viewDepth < b.viewDepth) : (a.viewDepth > b.viewDepth);
         });
+        m_StandeeSortedScratch.resize(n);
+        for (size_t i = 0; i < n; ++i) {
+            m_StandeeSortedScratch[i] = std::move(cmds[m_StandeeSortKeys[i].cmdIndex]);
+        }
+        cmds.swap(m_StandeeSortedScratch);
+    };
+
+    if (!m_StandeeCommands.empty()) {
+        // Sort front-to-back by precalculated viewDepth for maximum Early-Z rejection on hard cutouts
+        sortByKey(m_StandeeCommands, /*frontToBack=*/true);
 
         Renderer::SetBlend(false);
         Renderer2D::BeginScene(*ctx.activeCam, ctx.lighting, /*depthTest=*/true, /*defaultAlphaCutoff=*/0.15f,
@@ -859,12 +858,7 @@ void SceneRenderer::RenderPassCutoutStandees(SceneRenderContext& ctx) {
     // Canopy Occlusion / Shadow Sight Silhouette Pass:
     // Second lightweight draw state for entities flagged RenderSilhouette == true occluded by foreground geometry.
     if (!m_SilhouetteCommands.empty()) {
-        std::sort(m_SilhouetteCommands.begin(), m_SilhouetteCommands.end(), [](const auto& a, const auto& b) noexcept {
-            const bool aFin = std::isfinite(a.viewDepth);
-            const bool bFin = std::isfinite(b.viewDepth);
-            if (aFin != bFin) return aFin;
-            return aFin ? (a.viewDepth > b.viewDepth) : false;
-        });
+        sortByKey(m_SilhouetteCommands, /*frontToBack=*/false);
 
         Renderer::SetDepthFunc(GL_GREATER);
         Renderer::SetDepthMask(false);
@@ -935,37 +929,30 @@ void SceneRenderer::RenderPassScreenUI() {
 
     Renderer2D::BeginScene(uiProjection, /*depthTest=*/false, /*defaultAlphaCutoff=*/0.0f);
 
-    struct ScreenUIItem {
-        enum class Kind : uint8_t { Panel, Label, Minimap, RadialWheel };
-        Kind kind;
-        int32_t zOrder = 0;
-        size_t order = 0;
-        void* ptr = nullptr;
-    };
-    std::vector<ScreenUIItem> uiItems;
-    uiItems.reserve(m_UIPanelScratch.size() + m_UILabelScratch.size() +
-                    m_UIMinimapScratch.size() + m_UIRadialWheelScratch.size());
+    m_UIItemsScratch.clear();
+    m_UIItemsScratch.reserve(m_UIPanelScratch.size() + m_UILabelScratch.size() +
+                             m_UIMinimapScratch.size() + m_UIRadialWheelScratch.size());
     size_t seq = 0;
     for (UIPanel* p : m_UIPanelScratch) {
-        if (p) uiItems.push_back({ ScreenUIItem::Kind::Panel, p->rectTransform.ZOrder, seq++, p });
+        if (p) m_UIItemsScratch.push_back({ ScreenUIItem::Kind::Panel, p->rectTransform.ZOrder, seq++, p });
     }
     for (UILabel* l : m_UILabelScratch) {
-        if (l && l->font && !l->text.empty()) uiItems.push_back({ ScreenUIItem::Kind::Label, l->rectTransform.ZOrder, seq++, l });
+        if (l && l->font && !l->text.empty()) m_UIItemsScratch.push_back({ ScreenUIItem::Kind::Label, l->rectTransform.ZOrder, seq++, l });
     }
     for (UIMinimapComponent* m : m_UIMinimapScratch) {
-        if (m) uiItems.push_back({ ScreenUIItem::Kind::Minimap, m->rectTransform.ZOrder, seq++, m });
+        if (m) m_UIItemsScratch.push_back({ ScreenUIItem::Kind::Minimap, m->rectTransform.ZOrder, seq++, m });
     }
     for (UIRadialWheelComponent* w : m_UIRadialWheelScratch) {
-        if (w && w->IsOpen) uiItems.push_back({ ScreenUIItem::Kind::RadialWheel, w->rectTransform.ZOrder, seq++, w });
+        if (w && w->IsOpen) m_UIItemsScratch.push_back({ ScreenUIItem::Kind::RadialWheel, w->rectTransform.ZOrder, seq++, w });
     }
-    std::stable_sort(uiItems.begin(), uiItems.end(), [](const ScreenUIItem& a, const ScreenUIItem& b) noexcept {
+    std::sort(m_UIItemsScratch.begin(), m_UIItemsScratch.end(), [](const ScreenUIItem& a, const ScreenUIItem& b) noexcept {
         if (a.zOrder != b.zOrder) return a.zOrder < b.zOrder;
         return a.order < b.order;
     });
 
     const float dpiScale = UICanvas::ComputeScaleFactor(m_ViewportWidth, m_ViewportHeight);
 
-    for (const ScreenUIItem& item : uiItems) {
+    for (const ScreenUIItem& item : m_UIItemsScratch) {
         if (item.kind == ScreenUIItem::Kind::Panel) {
             auto* uiPanel = static_cast<UIPanel*>(item.ptr);
             glm::vec2 pos = uiPanel->position;
@@ -974,8 +961,10 @@ void SceneRenderer::RenderPassScreenUI() {
                 UICanvas::ResolveScreenRect(uiPanel->rectTransform, m_ViewportWidth, m_ViewportHeight, pos, sz);
             }
 
-            const auto quads = uiPanel->GenerateQuads(pos, sz, dpiScale);
-            for (const auto& quad : quads) {
+            m_UIQuadsScratch.clear();
+            uiPanel->GenerateQuads(pos, sz, dpiScale, m_UIQuadsScratch);
+            const Texture* panelTex = uiPanel->texture.get();
+            for (const auto& quad : m_UIQuadsScratch) {
                 const glm::vec3 positions[4] = {
                     { quad.Vertices[0].Position.x, quad.Vertices[0].Position.y, 0.0f },
                     { quad.Vertices[1].Position.x, quad.Vertices[1].Position.y, 0.0f },
@@ -989,8 +978,8 @@ void SceneRenderer::RenderPassScreenUI() {
                     quad.Vertices[3].TexCoord
                 };
 
-                if (uiPanel->texture) {
-                    Renderer2D::DrawQuad(positions, texCoords, uiPanel->texture, quad.Color);
+                if (panelTex) {
+                    Renderer2D::DrawQuad(positions, texCoords, panelTex, quad.Color);
                 } else {
                     Renderer2D::DrawQuad(positions, texCoords, quad.Color);
                 }
@@ -1016,13 +1005,7 @@ void SceneRenderer::RenderPassScreenUI() {
                 }
             }
 
-            const TextLayoutResult layout = uiLabel->font->ComputeLayout(
-                uiLabel->text,
-                startPos,
-                effectiveScale,
-                maxWrap,
-                uiLabel->alignment
-            );
+            const TextLayoutResult& layout = uiLabel->GetOrComputeLayout(startPos, effectiveScale, maxWrap);
 
             // Pass 1: Drop Shadow
             if (uiLabel->dropShadow && uiLabel->shadowColor.a > 0.0f) {
@@ -1080,8 +1063,9 @@ void SceneRenderer::RenderPassScreenUI() {
                 UICanvas::ResolveScreenRect(minimap->rectTransform, m_ViewportWidth, m_ViewportHeight, pos, sz);
             }
 
-            const auto quads = minimap->GenerateQuads(pos, sz, dpiScale);
-            for (const auto& quad : quads) {
+            m_UIQuadsScratch.clear();
+            minimap->GenerateQuads(pos, sz, dpiScale, m_UIQuadsScratch);
+            for (const auto& quad : m_UIQuadsScratch) {
                 const glm::vec3 positions[4] = {
                     { quad.Vertices[0].Position.x, quad.Vertices[0].Position.y, 0.0f },
                     { quad.Vertices[1].Position.x, quad.Vertices[1].Position.y, 0.0f },
@@ -1109,8 +1093,9 @@ void SceneRenderer::RenderPassScreenUI() {
                 UICanvas::ResolveScreenRect(wheel->rectTransform, m_ViewportWidth, m_ViewportHeight, pos, sz);
             }
 
-            const auto quads = wheel->GenerateQuads(pos, sz, dpiScale);
-            for (const auto& quad : quads) {
+            m_UIQuadsScratch.clear();
+            wheel->GenerateQuads(pos, sz, dpiScale, m_UIQuadsScratch);
+            for (const auto& quad : m_UIQuadsScratch) {
                 const glm::vec3 positions[4] = {
                     { quad.Vertices[0].Position.x, quad.Vertices[0].Position.y, 0.0f },
                     { quad.Vertices[1].Position.x, quad.Vertices[1].Position.y, 0.0f },

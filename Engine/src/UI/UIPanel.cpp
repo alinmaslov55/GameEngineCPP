@@ -5,10 +5,9 @@
 
 namespace Engine {
 
-std::vector<UIQuad> UIPanel::GenerateQuads(const glm::vec2& resolvedPos, const glm::vec2& resolvedSize, float borderScale) const {
-    std::vector<UIQuad> quads;
+void UIPanel::GenerateQuads(const glm::vec2& resolvedPos, const glm::vec2& resolvedSize, float borderScale, std::vector<UIQuad>& outQuads) const {
     if (resolvedSize.x <= 0.0f || resolvedSize.y <= 0.0f) {
-        return quads;
+        return;
     }
 
     if (renderMode == UIRenderMode::StretchQuad) {
@@ -18,8 +17,8 @@ std::vector<UIQuad> UIPanel::GenerateQuads(const glm::vec2& resolvedPos, const g
         q.Vertices[1] = { { resolvedPos.x + resolvedSize.x, resolvedPos.y }, { 1.0f, 0.0f } };
         q.Vertices[2] = { resolvedPos + resolvedSize, { 1.0f, 1.0f } };
         q.Vertices[3] = { { resolvedPos.x, resolvedPos.y + resolvedSize.y }, { 0.0f, 1.0f } };
-        quads.push_back(q);
-        return quads;
+        outQuads.push_back(q);
+        return;
     }
 
     if (renderMode == UIRenderMode::NineSlice) {
@@ -83,7 +82,7 @@ std::vector<UIQuad> UIPanel::GenerateQuads(const glm::vec2& resolvedPos, const g
             1.0f
         };
 
-        quads.reserve(9);
+        outQuads.reserve(outQuads.size() + 9);
         for (int row = 0; row < 3; ++row) {
             for (int col = 0; col < 3; ++col) {
                 UIQuad q;
@@ -92,16 +91,16 @@ std::vector<UIQuad> UIPanel::GenerateQuads(const glm::vec2& resolvedPos, const g
                 q.Vertices[1] = { { x[col + 1], y[row] },     { u[col + 1], v[row] } };
                 q.Vertices[2] = { { x[col + 1], y[row + 1] }, { u[col + 1], v[row + 1] } };
                 q.Vertices[3] = { { x[col],     y[row + 1] }, { u[col],     v[row + 1] } };
-                quads.push_back(q);
+                outQuads.push_back(q);
             }
         }
-        return quads;
+        return;
     }
 
     if (renderMode == UIRenderMode::HorizontalFill) {
         const float f = std::clamp(fillAmount, 0.0f, 1.0f);
         if (f <= 0.0f) {
-            return quads;
+            return;
         }
 
         const float effectiveW = resolvedSize.x * f;
@@ -116,14 +115,14 @@ std::vector<UIQuad> UIPanel::GenerateQuads(const glm::vec2& resolvedPos, const g
         q.Vertices[1] = { { xEnd,   resolvedPos.y },                  { uEnd,   0.0f } };
         q.Vertices[2] = { { xEnd,   resolvedPos.y + resolvedSize.y }, { uEnd,   1.0f } };
         q.Vertices[3] = { { xStart, resolvedPos.y + resolvedSize.y }, { uStart, 1.0f } };
-        quads.push_back(q);
-        return quads;
+        outQuads.push_back(q);
+        return;
     }
 
     if (renderMode == UIRenderMode::VerticalFill) {
         const float f = std::clamp(fillAmount, 0.0f, 1.0f);
         if (f <= 0.0f) {
-            return quads;
+            return;
         }
 
         const float effectiveH = resolvedSize.y * f;
@@ -138,14 +137,14 @@ std::vector<UIQuad> UIPanel::GenerateQuads(const glm::vec2& resolvedPos, const g
         q.Vertices[1] = { { resolvedPos.x + resolvedSize.x, yStart }, { 1.0f, vStart } };
         q.Vertices[2] = { { resolvedPos.x + resolvedSize.x, yEnd },   { 1.0f, vEnd } };
         q.Vertices[3] = { { resolvedPos.x,                  yEnd },   { 0.0f, vEnd } };
-        quads.push_back(q);
-        return quads;
+        outQuads.push_back(q);
+        return;
     }
 
     if (renderMode == UIRenderMode::RadialSweepCW) {
         const float f = std::clamp(fillAmount, 0.0f, 1.0f);
         if (f <= 0.0f) {
-            return quads;
+            return;
         }
 
         const glm::vec2 h = 0.5f * resolvedSize;
@@ -206,7 +205,7 @@ std::vector<UIQuad> UIPanel::GenerateQuads(const glm::vec2& resolvedPos, const g
                 q.Vertices[1] = { qDef.BR, toUV(qDef.BR) };
                 q.Vertices[2] = { qDef.TR, toUV(qDef.TR) };
                 q.Vertices[3] = { qDef.TL, toUV(qDef.TL) };
-                quads.push_back(q);
+                outQuads.push_back(q);
             } else {
                 // Partially covered quadrant
                 const float alpha = totalAngle - qStartAngle; // in [0 .. pi/2)
@@ -262,14 +261,14 @@ std::vector<UIQuad> UIPanel::GenerateQuads(const glm::vec2& resolvedPos, const g
                     q.Vertices[2] = { qDef.Corner, toUV(qDef.Corner) };
                     q.Vertices[3] = { qDef.Start, toUV(qDef.Start) };
                 }
-                quads.push_back(q);
+                outQuads.push_back(q);
                 break;
             }
         }
-        return quads;
+        return;
     }
 
-    return quads;
+    return;
 }
 
 } // namespace Engine

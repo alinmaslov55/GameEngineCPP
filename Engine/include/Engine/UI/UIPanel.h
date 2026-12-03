@@ -27,7 +27,7 @@ struct UIQuadVertex {
 struct UIQuad {
     UIQuadVertex Vertices[4];   // 0: Bottom-Left, 1: Bottom-Right, 2: Top-Right, 3: Top-Left
     glm::vec4 Color{ 1.0f };
-    std::shared_ptr<Texture> QuadTexture = nullptr; // Per-quad texture override (nullptr = solid color or widget default)
+    const Texture* QuadTexture = nullptr; // Non-owning texture override (nullptr = solid color or widget default)
 };
 
 class UIPanel final : public Component {
@@ -66,7 +66,13 @@ public:
     [[nodiscard]] float BorderTop() const noexcept { return nineSliceBordersPx.z; }
     [[nodiscard]] float BorderBottom() const noexcept { return nineSliceBordersPx.w; }
 
-    [[nodiscard]] std::vector<UIQuad> GenerateQuads(const glm::vec2& resolvedPos, const glm::vec2& resolvedSize, float borderScale = 1.0f) const;
+    void GenerateQuads(const glm::vec2& resolvedPos, const glm::vec2& resolvedSize, float borderScale, std::vector<UIQuad>& outQuads) const;
+
+    [[nodiscard]] std::vector<UIQuad> GenerateQuads(const glm::vec2& resolvedPos, const glm::vec2& resolvedSize, float borderScale = 1.0f) const {
+        std::vector<UIQuad> quads;
+        GenerateQuads(resolvedPos, resolvedSize, borderScale, quads);
+        return quads;
+    }
 };
 
 } // namespace Engine
