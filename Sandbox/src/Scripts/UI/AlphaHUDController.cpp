@@ -235,7 +235,7 @@ void AlphaHUDController::Update(float deltaTime) {
         NearestInteractableResult nearest;
         if (player) {
             const glm::vec3 pPos = player->GetTransform()->GetWorldPosition();
-            nearest = PlayerInteractionSensor::FindNearest(*scene, { pPos.x, pPos.y }, player);
+            nearest = PlayerInteractionSensor::FindNearest(*scene, { pPos.x, pPos.z }, player);
         }
         if (nearest.Station && nearest.PromptText && nearest.PromptText[0] != '\0') {
             if (m_LastPromptPtr != nearest.PromptText || m_LastPromptIsLowTorch) {
@@ -450,6 +450,10 @@ Engine::UILabel* AlphaHUDController::GetPhaseLabel() const noexcept {
 
 Engine::UILabel* AlphaHUDController::GetResourcesLabel() const noexcept {
     return m_ResourcesLabel;
+}
+
+Engine::UILabel* AlphaHUDController::GetPromptLabel() const noexcept {
+    return m_PromptLabel;
 }
 
 Engine::UIMinimapComponent* AlphaHUDController::GetMinimap() const noexcept {

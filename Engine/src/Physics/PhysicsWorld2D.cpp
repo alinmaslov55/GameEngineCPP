@@ -1,5 +1,6 @@
 #include "Engine/Physics/PhysicsWorld2D.h"
 #include "Engine/Scene/Scene.h"
+#include "Engine/Scene/EntityPoolManager.h"
 #include "Engine/Scene/ECS/GameObject.h"
 #include "Engine/Scene/ECS/Transform.h"
 #include "Engine/Physics/Components/PhysicsComponents.h"
@@ -988,6 +989,7 @@ void PhysicsWorld2D::OnRuntimeStop() {
         for (auto& go : m_Scene->GetPendingSpawnGameObjects()) {
             resetEntityRuntimeHandles(go.get());
         }
+        m_Scene->GetPoolManager().ForEachInactiveEntity(resetEntityRuntimeHandles);
     }
     m_StaticCollidersDirty = true;
 }

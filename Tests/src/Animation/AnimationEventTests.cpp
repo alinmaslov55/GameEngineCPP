@@ -294,4 +294,56 @@ TEST(AnimatorEventTest, SceneSerializerAnimationEventsRoundTrip) {
     EXPECT_FLOAT_EQ(restoredClip->GetEvents()[1].SocketOffset.y, 0.10f);
 }
 
+TEST(AnimatorEventTest, SelfRemoveAndClearListenersDuringDispatchSafe) {
+    auto scene = std::make_shared<Engine::Scene>();
+    auto* go = scene->CreateGameObject("Actor");
+    go->AddComponent<Engine::SpriteRenderer>();
+    auto* anim = go->AddComponent<Engine::Animator>();
+
+    auto clip = std::make_shared<Engine::AnimationClip>("Swing", 0.05f, false);
+    clip->AddFrame(nullptr, 0.05f);
+    clip->AddFrame(nullptr, 0.05f);
+    clip->AddEvent(1, "Hit");
+    anim->AddClip(clip);
+
+    auto guardState = std::make_shared<int>(42);
+    uint32_t secondCalls = 0;
+    uint32_t handle1 = 0;
+    handle1 = anim->AddEventListener([&anim, &handle1, guardState](std::string_view, const Engine::AnimationEvent&) {
+        anim->RemoveEventListener(handle1);
+        anim->ClearEventListeners();
+        EXPECT_EQ(*guardState, 42);
+    });
+    anim->AddEventListener([&secondCalls](std::string_view, const Engine::AnimationEvent&) {
+        ++secondCalls;
+    });
+
+    anim->Play("Swing");
+    EXPECT_NO_THROW(anim->Update(0.06f));
+    EXPECT_EQ(secondCalls, 0u);
+    EXPECT_EQ(anim->GetEventListenerCount(), 0u);
+}
+
+TEST(AnimatorEventTest, SpriteRendererReplacementRefreshesCachedPointer) {
+    auto scene = std::make_shared<Engine::Scene>();
+    auto* go = scene->CreateGameObject("SpriteSwapActor");
+    go->AddComponent<Engine::SpriteRenderer>();
+    auto* anim = go->AddComponent<Engine::Animator>();
+
+    auto clip = std::make_shared<Engine::AnimationClip>("Loop", 0.05f, true);
+    clip->AddFrame(nullptr, 0.05f);
+    clip->AddFrame(nullptr, 0.05f);
+    anim->AddClip(clip);
+    anim->Play("Loop");
+
+    anim->SetCurrentFlipX(true);
+    ASSERT_TRUE(go->RemoveComponent<Engine::SpriteRenderer>());
+    go->FlushPendingComponentRemovals();
+    auto* replacement = go->AddComponent<Engine::SpriteRenderer>();
+    ASSERT_NE(replacement, nullptr);
+
+    EXPECT_NO_THROW(anim->Update(0.06f));
+    EXPECT_TRUE(replacement->GetFlipX());
+}
+
 } // namespace

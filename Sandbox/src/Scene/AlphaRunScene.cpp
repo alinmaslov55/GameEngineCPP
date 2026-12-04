@@ -190,84 +190,87 @@ void AlphaRunScene::BindRuntimeGameplayScripts(const std::shared_ptr<Engine::Sce
 
     bool hasWaveDirector = false;
     bool hasAlphaHUD = false;
-    for (const auto& goPtr : runtimeScene->GetGameObjects()) {
-        if (!goPtr) {
-            continue;
-        }
-        if (goPtr->GetComponent<WaveDirectorComponent>()) {
-            hasWaveDirector = true;
-        }
-        if (goPtr->GetComponent<AlphaHUDController>()) {
-            hasAlphaHUD = true;
-        }
-        if (goPtr->GetName() == "Terrain") {
-            if (auto* chunkMgr = goPtr->GetComponent<Engine::TerrainChunkManager>()) {
-                chunkMgr->AutoStreamWithCamera = false;
+    {
+        Engine::Scene::ScopedIterationGuard iterGuard(*runtimeScene);
+        for (const auto& goPtr : runtimeScene->GetGameObjects()) {
+            if (!goPtr) {
+                continue;
             }
-        }
-        if (goPtr->GetName() == "Player") {
-            if (auto* rb = goPtr->GetComponent<Engine::Rigidbody2D>()) {
-                rb->UseTerrainFriction = true;
+            if (goPtr->GetComponent<WaveDirectorComponent>()) {
+                hasWaveDirector = true;
             }
-            if (!goPtr->GetComponent<PlayerController>()) {
-                goPtr->AddComponent<PlayerController>();
+            if (goPtr->GetComponent<AlphaHUDController>()) {
+                hasAlphaHUD = true;
             }
-            auto* stats = goPtr->GetComponent<PlayerStatsComponent>();
-            if (!stats) {
-                stats = goPtr->AddComponent<PlayerStatsComponent>();
-            }
-            auto* health = goPtr->GetComponent<HealthComponent>();
-            if (!health) {
-                health = goPtr->AddComponent<HealthComponent>();
-                health->DestroyOnDeath = false;
-                health->InvulnOnHitDuration = 0.25f;
-                health->ResetHealth(stats->MaxHP);
-            }
-            Engine::GameObject* playerPtr = goPtr.get();
-            health->OnDamaged = [playerPtr](const DamageEvent&, float) {
-                if (auto* pStats = playerPtr->GetComponent<PlayerStatsComponent>()) {
-                    if (auto* pHealth = playerPtr->GetComponent<HealthComponent>()) {
-                        pStats->HP = pHealth->CurrentHP;
-                        pStats->MaxHP = pHealth->MaxHP;
-                    }
-                }
-            };
-            if (!goPtr->GetComponent<WeaponController>()) {
-                goPtr->AddComponent<WeaponController>();
-            }
-            if (!goPtr->GetComponent<RuneCasterComponent>()) {
-                goPtr->AddComponent<RuneCasterComponent>();
-            }
-            if (!goPtr->GetComponent<StructurePlacerComponent>()) {
-                goPtr->AddComponent<StructurePlacerComponent>();
-            }
-            if (!goPtr->GetComponent<RunProgressionComponent>()) {
-                goPtr->AddComponent<RunProgressionComponent>();
-            }
-            if (!goPtr->GetComponent<Engine::CameraComponent>()) {
-                auto* camComp = goPtr->AddComponent<Engine::CameraComponent>();
-                camComp->FOV = 32.0f;
-                camComp->Distance = 15.0f;
-                camComp->Pitch = 40.0f;
-                camComp->SmoothFollow = true;
-                camComp->ResetToTarget(goPtr->GetTransform()->GetWorldPosition());
-            }
-            if (!goPtr->GetComponent<ArenaStreamingDriver>()) {
-                goPtr->AddComponent<ArenaStreamingDriver>();
-            }
-
-            ScenePrefabs::EnsureChildSocket(*runtimeScene, *goPtr, "TorchSocket");
-            ScenePrefabs::EnsureChildSocket(*runtimeScene, *goPtr, "WeaponSocket");
-            for (Engine::Transform* child : goPtr->GetTransform()->GetChildren()) {
-                if (child && child->GetGameObject() && child->GetGameObject()->GetName() == "TorchSocket") {
-                    if (!child->GetGameObject()->GetComponent<TorchComponent>()) {
-                        child->GetGameObject()->AddComponent<TorchComponent>();
-                    }
-                    break;
+            if (goPtr->GetName() == "Terrain") {
+                if (auto* chunkMgr = goPtr->GetComponent<Engine::TerrainChunkManager>()) {
+                    chunkMgr->AutoStreamWithCamera = false;
                 }
             }
+            if (goPtr->GetName() == "Player") {
+                if (auto* rb = goPtr->GetComponent<Engine::Rigidbody2D>()) {
+                    rb->UseTerrainFriction = true;
+                }
+                if (!goPtr->GetComponent<PlayerController>()) {
+                    goPtr->AddComponent<PlayerController>();
+                }
+                auto* stats = goPtr->GetComponent<PlayerStatsComponent>();
+                if (!stats) {
+                    stats = goPtr->AddComponent<PlayerStatsComponent>();
+                }
+                auto* health = goPtr->GetComponent<HealthComponent>();
+                if (!health) {
+                    health = goPtr->AddComponent<HealthComponent>();
+                    health->DestroyOnDeath = false;
+                    health->InvulnOnHitDuration = 0.25f;
+                    health->ResetHealth(stats->MaxHP);
+                }
+                Engine::GameObject* playerPtr = goPtr.get();
+                health->OnDamaged = [playerPtr](const DamageEvent&, float) {
+                    if (auto* pStats = playerPtr->GetComponent<PlayerStatsComponent>()) {
+                        if (auto* pHealth = playerPtr->GetComponent<HealthComponent>()) {
+                            pStats->HP = pHealth->CurrentHP;
+                            pStats->MaxHP = pHealth->MaxHP;
+                        }
+                    }
+                };
+                if (!goPtr->GetComponent<WeaponController>()) {
+                    goPtr->AddComponent<WeaponController>();
+                }
+                if (!goPtr->GetComponent<RuneCasterComponent>()) {
+                    goPtr->AddComponent<RuneCasterComponent>();
+                }
+                if (!goPtr->GetComponent<StructurePlacerComponent>()) {
+                    goPtr->AddComponent<StructurePlacerComponent>();
+                }
+                if (!goPtr->GetComponent<RunProgressionComponent>()) {
+                    goPtr->AddComponent<RunProgressionComponent>();
+                }
+                if (!goPtr->GetComponent<Engine::CameraComponent>()) {
+                    auto* camComp = goPtr->AddComponent<Engine::CameraComponent>();
+                    camComp->FOV = 32.0f;
+                    camComp->Distance = 15.0f;
+                    camComp->Pitch = 40.0f;
+                    camComp->SmoothFollow = true;
+                    camComp->ResetToTarget(goPtr->GetTransform()->GetWorldPosition());
+                }
+                if (!goPtr->GetComponent<ArenaStreamingDriver>()) {
+                    goPtr->AddComponent<ArenaStreamingDriver>();
+                }
 
-            RunSessionManager::Get().ApplyRootUpgradesToPlayer(*goPtr);
+                ScenePrefabs::EnsureChildSocket(*runtimeScene, *goPtr, "TorchSocket");
+                ScenePrefabs::EnsureChildSocket(*runtimeScene, *goPtr, "WeaponSocket");
+                for (Engine::Transform* child : goPtr->GetTransform()->GetChildren()) {
+                    if (child && child->GetGameObject() && child->GetGameObject()->GetName() == "TorchSocket") {
+                        if (!child->GetGameObject()->GetComponent<TorchComponent>()) {
+                            child->GetGameObject()->AddComponent<TorchComponent>();
+                        }
+                        break;
+                    }
+                }
+
+                RunSessionManager::Get().ApplyRootUpgradesToPlayer(*goPtr);
+            }
         }
     }
 
@@ -354,16 +357,19 @@ void AlphaRunScene::BindSanctuaryHubScripts(const std::shared_ptr<Engine::Scene>
     if (!Engine::GameplayData::IsInitialized()) {
         Engine::GameplayData::Init("Sandbox/assets/data");
     }
-    for (const auto& goPtr : runtimeScene->GetGameObjects()) {
-        if (!goPtr || goPtr->GetName() != "Player") {
-            continue;
+    {
+        Engine::Scene::ScopedIterationGuard iterGuard(*runtimeScene);
+        for (const auto& goPtr : runtimeScene->GetGameObjects()) {
+            if (!goPtr || goPtr->GetName() != "Player") {
+                continue;
+            }
+            if (!goPtr->GetComponent<PlayerController>()) goPtr->AddComponent<PlayerController>();
+            if (!goPtr->GetComponent<PlayerStatsComponent>()) goPtr->AddComponent<PlayerStatsComponent>();
+            if (!goPtr->GetComponent<WeaponController>()) goPtr->AddComponent<WeaponController>();
+            if (!goPtr->GetComponent<RuneCasterComponent>()) goPtr->AddComponent<RuneCasterComponent>();
+            ScenePrefabs::ConfigurePlayerVisualsAndCamera(*runtimeScene, *goPtr);
+            break;
         }
-        if (!goPtr->GetComponent<PlayerController>()) goPtr->AddComponent<PlayerController>();
-        if (!goPtr->GetComponent<PlayerStatsComponent>()) goPtr->AddComponent<PlayerStatsComponent>();
-        if (!goPtr->GetComponent<WeaponController>()) goPtr->AddComponent<WeaponController>();
-        if (!goPtr->GetComponent<RuneCasterComponent>()) goPtr->AddComponent<RuneCasterComponent>();
-        ScenePrefabs::ConfigurePlayerVisualsAndCamera(*runtimeScene, *goPtr);
-        break;
     }
     if (Engine::AudioManager::IsInitialized()) {
         Engine::MusicDirector::PlaySingleTrack("assets/audio/mus_sanctuary_hub.ogg", 1.2f);

@@ -44,6 +44,7 @@ public:
     [[nodiscard]] Engine::UILabel* GetClockLabel() const noexcept;
     [[nodiscard]] Engine::UILabel* GetPhaseLabel() const noexcept;
     [[nodiscard]] Engine::UILabel* GetResourcesLabel() const noexcept;
+    [[nodiscard]] Engine::UILabel* GetPromptLabel() const noexcept;
     [[nodiscard]] Engine::UIMinimapComponent* GetMinimap() const noexcept;
     [[nodiscard]] Engine::UIRadialWheelComponent* GetRadialWheel() const noexcept;
 

@@ -135,6 +135,7 @@ private:
     std::string m_CurrentBaseState = "";
 
     mutable SpriteRenderer* m_CachedSpriteRenderer = nullptr;
+    mutable uint32_t m_CachedComponentRevision = 0;
     const AnimationClip* m_LastAppliedClip = nullptr;
     uint32_t m_LastAppliedFrame = ~0u;
 

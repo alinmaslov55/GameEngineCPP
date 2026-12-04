@@ -197,7 +197,7 @@ void WaveDirectorComponent::PrewarmPools() {
                     { "ReceiveLighting", true }
                 } },
                 { "Rigidbody2D", {
-                    { "BodyType", 2 },
+                    { "BodyType", static_cast<int>(Engine::Rigidbody2D::BodyType::Dynamic) },
                     { "UseGravityY", true },
                     { "LinearDamping", 4.0f }
                 } },

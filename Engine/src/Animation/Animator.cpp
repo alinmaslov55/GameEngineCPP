@@ -284,7 +284,6 @@ bool Animator::RemoveEventListener(uint32_t handle) {
         for (auto& entry : m_EventListeners) {
             if (entry.Handle == handle && !entry.PendingRemoval) {
                 entry.PendingRemoval = true;
-                entry.Callback = nullptr;
                 m_EventListenersHavePendingRemovals = true;
                 return true;
             }
@@ -311,7 +310,6 @@ void Animator::ClearEventListeners() noexcept {
     if (m_EventDispatchDepth > 0) {
         for (auto& entry : m_EventListeners) {
             entry.PendingRemoval = true;
-            entry.Callback = nullptr;
         }
         m_PendingAddListeners.clear();
         m_EventListenersHavePendingRemovals = !m_EventListeners.empty();
@@ -445,6 +443,7 @@ void Animator::ResetState() noexcept {
     m_CurrentClipName.clear();
     m_CurrentBaseState.clear();
     m_CachedSpriteRenderer = nullptr;
+    m_CachedComponentRevision = 0;
     m_LastAppliedClip = nullptr;
     m_LastAppliedFrame = ~0u;
     m_CurrentTime = 0.0f;
@@ -914,10 +913,13 @@ SpriteRenderer* Animator::ResolveSpriteRenderer() const noexcept {
     auto* go = GetGameObject();
     if (!go || !go->HasComponent<SpriteRenderer>()) {
         m_CachedSpriteRenderer = nullptr;
+        m_CachedComponentRevision = 0;
         return nullptr;
     }
-    if (!m_CachedSpriteRenderer) {
+    const uint32_t revision = go->GetComponentRevision();
+    if (!m_CachedSpriteRenderer || m_CachedComponentRevision != revision) {
         m_CachedSpriteRenderer = go->GetComponent<SpriteRenderer>();
+        m_CachedComponentRevision = revision;
     }
     return m_CachedSpriteRenderer;
 }

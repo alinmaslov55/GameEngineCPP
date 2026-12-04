@@ -333,12 +333,14 @@ void EntityPoolManager::ClearAllPools() {
 void EntityPoolManager::OnGameObjectDestroyed(GameObject* instance) {
     if (!instance || !instance->IsPooled()) return;
     const PoolHandle handle = instance->GetPoolId();
+    std::unique_ptr<GameObject> owned;
     if (handle < m_Pools.size()) {
         auto& pool = m_Pools[handle];
         std::erase(pool.freeList, instance);
         std::erase(pool.allInstances, instance);
         for (size_t i = pool.inactiveStorage.size(); i > 0; --i) {
             if (pool.inactiveStorage[i - 1].get() == instance) {
+                owned = std::move(pool.inactiveStorage[i - 1]);
                 if (i - 1 != pool.inactiveStorage.size() - 1) {
                     pool.inactiveStorage[i - 1] = std::move(pool.inactiveStorage.back());
                 }
@@ -347,7 +349,22 @@ void EntityPoolManager::OnGameObjectDestroyed(GameObject* instance) {
             }
         }
     }
+    instance->SetPoolId(GameObject::kInvalidPoolId);
     instance->SetInFreeList(false);
+    if (owned && m_Scene) {
+        m_Scene->TransferPooledEntityOwnershipForDestroy(std::move(owned));
+    }
+}
+
+void EntityPoolManager::ForEachInactiveEntity(const std::function<void(GameObject*)>& callback) const {
+    if (!callback) return;
+    for (const auto& pool : m_Pools) {
+        for (const auto& owned : pool.inactiveStorage) {
+            if (owned) {
+                callback(owned.get());
+            }
+        }
+    }
 }
 
 } // namespace Engine

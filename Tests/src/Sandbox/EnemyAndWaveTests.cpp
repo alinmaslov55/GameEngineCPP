@@ -464,4 +464,75 @@ TEST(SandboxUnitTest, WaveDirectorPrunesDeadBossUUIDs) {
     Sandbox::SceneContext::Invalidate(scene);
 }
 
+TEST(SandboxUnitTest, WaveSpawnedEnemiesDynamicWithStaggeredSteeringAndWindupFlashReset) {
+    Engine::Scene scene("WaveDynamicAndAISafetyScene");
+    Sandbox::SceneContext::Invalidate(scene);
+
+    auto* player = scene.CreateGameObject("Player");
+    player->SetTag(Engine::EntityTag::Player);
+    player->GetTransform()->position = { 0.0f, 0.0f, 0.0f };
+
+    auto* wdGo = scene.CreateGameObject("WaveDirector");
+    auto* wd = wdGo->AddComponent<Sandbox::WaveDirectorComponent>();
+    scene.OnRuntimeStart();
+
+    // 1. Pooled wave enemies must have BodyType::Dynamic and move on knockback impulse
+    Engine::GameObject* enemyForFlashTest = nullptr;
+    Engine::GameObject* enemyForDynamicTest = nullptr;
+    for (int i = 0; i < 6; ++i) {
+        Engine::GameObject* enemy = wd->SpawnPooledEnemy("enemy_ghoul");
+        ASSERT_NE(enemy, nullptr);
+        auto* rb = enemy->GetComponent<Engine::Rigidbody2D>();
+        ASSERT_NE(rb, nullptr);
+        EXPECT_EQ(rb->Type, Engine::Rigidbody2D::BodyType::Dynamic);
+        if (i == 0) {
+            enemyForFlashTest = enemy;
+        } else if (i == 1) {
+            enemyForDynamicTest = enemy;
+        }
+        enemy->GetTransform()->position = { 8.0f + static_cast<float>(i), 0.0f, 0.0f };
+    }
+
+    ASSERT_NE(enemyForDynamicTest, nullptr);
+    ASSERT_NE(enemyForFlashTest, nullptr);
+    scene.UpdateRuntime(1.0f / 60.0f);
+
+    const float startX = enemyForDynamicTest->GetTransform()->position.x;
+    enemyForDynamicTest->GetComponent<Engine::Rigidbody2D>()->ApplyImpulseXZ(12.0f, 0.0f);
+    scene.UpdateRuntime(1.0f / 60.0f);
+    EXPECT_GT(enemyForDynamicTest->GetTransform()->position.x, startX + 0.005f);
+
+    // 2. Staggered steering keeps UUID % 4 spread instead of resetting every enemy to 0.08s on frame 1
+    std::vector<Engine::GameObject*> spawnedEnemies = scene.FindGameObjectsWithTag(Engine::EntityTag::Enemy);
+    float minTimer = 10.0f;
+    float maxTimer = 0.0f;
+    for (auto* e : spawnedEnemies) {
+        if (auto* ai = e->GetComponent<Sandbox::EnemyAIController>()) {
+            minTimer = std::min(minTimer, ai->GetSteeringTimer());
+            maxTimer = std::max(maxTimer, ai->GetSteeringTimer());
+        }
+    }
+    EXPECT_GT(maxTimer - minTimer, 0.01f);
+
+    // 3. Interrupting Windup via Stunned clears SpriteRenderer flash amount
+    enemyForFlashTest->GetTransform()->position = { 0.8f, 0.0f, 0.0f };
+    scene.Update(0.016f);
+    auto* ai = enemyForFlashTest->GetComponent<Sandbox::EnemyAIController>();
+    auto* sr = enemyForFlashTest->GetComponent<Engine::SpriteRenderer>();
+    ASSERT_NE(ai, nullptr);
+    ASSERT_NE(sr, nullptr);
+    EXPECT_EQ(ai->GetCurrentState(), Sandbox::EnemyAIState::Windup);
+    EXPECT_GT(sr->GetFlashAmount(), 0.5f);
+
+    if (auto* bowl = enemyForFlashTest->GetComponent<Sandbox::KineticBowlingComponent>()) {
+        bowl->Launch(0.5f);
+    }
+    scene.Update(0.016f);
+    EXPECT_EQ(ai->GetCurrentState(), Sandbox::EnemyAIState::Stunned);
+    EXPECT_FLOAT_EQ(sr->GetFlashAmount(), 0.0f);
+
+    scene.OnRuntimeStop();
+    Sandbox::SceneContext::Invalidate(scene);
+}
+
 } // namespace

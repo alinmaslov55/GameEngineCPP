@@ -13,6 +13,31 @@
 
 namespace Engine {
 
+Prefab::Prefab(const Prefab& other)
+    : m_Json(other.m_Json) {}
+
+Prefab& Prefab::operator=(const Prefab& other) {
+    if (this != &other) {
+        m_Json = other.m_Json;
+        m_CompiledTemplate.reset();
+    }
+    return *this;
+}
+
+Prefab::Prefab(Prefab&& other) noexcept
+    : m_Json(std::move(other.m_Json)) {
+    other.m_CompiledTemplate.reset();
+}
+
+Prefab& Prefab::operator=(Prefab&& other) noexcept {
+    if (this != &other) {
+        m_Json = std::move(other.m_Json);
+        m_CompiledTemplate.reset();
+        other.m_CompiledTemplate.reset();
+    }
+    return *this;
+}
+
 Prefab::Prefab(nlohmann::json rootHierarchyJson) {
     if (rootHierarchyJson.contains("Entities") && rootHierarchyJson["Entities"].is_array()) {
         m_Json = std::move(rootHierarchyJson);

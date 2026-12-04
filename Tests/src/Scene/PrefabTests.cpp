@@ -155,4 +155,32 @@ TEST(PrefabAndPoolingTest, InstantiatePrefabUUIDRemappingAndOffsets) {
     EXPECT_NEAR(cp2.z, 20.0f, 1e-4f);
 }
 
+TEST(PrefabTest, CopyAndMoveCompiledPrefabSafeAfterOriginalDestroyed) {
+    nlohmann::json prefabJson = {
+        { "Name", "CopiedProp" },
+        { "Components", {
+            { "SpriteRenderer", {
+                { "Color", { 0.5f, 0.75f, 1.0f, 1.0f } }
+            } }
+        } }
+    };
+
+    std::unique_ptr<Engine::Prefab> original = std::make_unique<Engine::Prefab>(prefabJson);
+    ASSERT_NE(original->GetCompiledTemplate(), nullptr);
+
+    Engine::Prefab copied(*original);
+    Engine::Prefab assigned;
+    assigned = *original;
+    original.reset();
+
+    auto scene = std::make_shared<Engine::Scene>("PrefabCopyScene");
+    Engine::GameObject* instCopy = scene->InstantiatePrefab(copied, { 3.0f, 0.0f, -2.0f });
+    Engine::GameObject* instAssigned = scene->InstantiatePrefab(assigned, { -1.0f, 0.0f, 4.0f });
+    ASSERT_NE(instCopy, nullptr);
+    ASSERT_NE(instAssigned, nullptr);
+    EXPECT_EQ(instCopy->GetName(), "CopiedProp");
+    EXPECT_NE(instCopy->GetComponent<Engine::SpriteRenderer>(), nullptr);
+    EXPECT_NE(instAssigned->GetComponent<Engine::SpriteRenderer>(), nullptr);
+}
+
 } // namespace

@@ -206,4 +206,72 @@ TEST(StateMachineTest, SharedStateTableAndInlineTransitionQueue) {
     EXPECT_EQ(fsmB.GetCurrentState(), 0);
 }
 
+TEST(StateMachineTest, SharedTableRegisterReentrantUpdateAndCopySafety) {
+    using FSM = Engine::StateMachine<MonsterAIContext>;
+    auto sharedA = std::make_shared<FSM::StateMap>();
+    (*sharedA)[0] = {
+        .OnEnter = nullptr,
+        .OnUpdate = [](MonsterAIContext& c, float) { c.Health += 3; },
+        .OnExit = nullptr
+    };
+
+    FSM fsm;
+    fsm.SetSharedStateTable(sharedA);
+    MonsterAIContext ctx;
+    fsm.SetInitialState(0, ctx);
+
+    // Registering a different state resets shared table and must not leave m_ActiveState dangling
+    fsm.RegisterState(2, {
+        .OnEnter = nullptr,
+        .OnUpdate = [](MonsterAIContext& c, float) { c.Health += 10; },
+        .OnExit = nullptr
+    });
+    EXPECT_NO_THROW(fsm.Update(ctx, 0.016f));
+    EXPECT_EQ(ctx.Health, 100);
+
+    // Reentrant SetSharedStateTable inside active OnUpdate must not destroy executing callback
+    auto sharedB = std::make_shared<FSM::StateMap>();
+    (*sharedB)[2] = {
+        .OnEnter = nullptr,
+        .OnUpdate = [](MonsterAIContext& c, float) { c.Health += 50; },
+        .OnExit = nullptr
+    };
+    auto payload = std::make_shared<int>(7);
+    fsm.RegisterState(1, {
+        .OnEnter = nullptr,
+        .OnUpdate = [&fsm, sharedB, payload](MonsterAIContext& c, float) {
+            fsm.SetSharedStateTable(sharedB);
+            c.Health += *payload;
+        },
+        .OnExit = nullptr
+    });
+    fsm.TransitionTo(1, ctx);
+    fsm.Update(ctx, 0.016f);
+    EXPECT_EQ(ctx.Health, 107);
+
+    // Copy-construct and copy-assign rebind m_ActiveState to copied maps rather than original
+    FSM original;
+    original.RegisterState(0, {
+        .OnEnter = nullptr,
+        .OnUpdate = [](MonsterAIContext& c, float) { c.Health += 11; },
+        .OnExit = nullptr
+    });
+    original.SetInitialState(0, ctx);
+
+    FSM copied(original);
+    FSM assigned;
+    assigned = original;
+
+    original.RegisterState(0, {
+        .OnEnter = nullptr,
+        .OnUpdate = [](MonsterAIContext& c, float) { c.Health += 999; },
+        .OnExit = nullptr
+    });
+
+    MonsterAIContext copyCtx;
+    copied.Update(copyCtx, 0.016f);
+    assigned.Update(copyCtx, 0.016f);
+    EXPECT_EQ(copyCtx.Health, 122);
+}
+
 } // namespace

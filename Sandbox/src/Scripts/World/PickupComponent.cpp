@@ -98,7 +98,7 @@ Engine::GameObject* PickupComponent::SpawnPickup(Engine::Scene& scene,
             { "Components", {
                 { "SpriteRenderer", nlohmann::json::object() },
                 { "Rigidbody2D", {
-                    { "Type", "Dynamic" },
+                    { "BodyType", static_cast<int>(Engine::Rigidbody2D::BodyType::Dynamic) },
                     { "UseGravityY", true },
                     { "GroundLevelY", 0.0f },
                     { "GroundRestitutionY", 0.45f },

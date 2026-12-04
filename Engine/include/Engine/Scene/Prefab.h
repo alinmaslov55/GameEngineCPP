@@ -35,6 +35,11 @@ public:
     };
 
     Prefab() = default;
+    ~Prefab() = default;
+    Prefab(const Prefab& other);
+    Prefab& operator=(const Prefab& other);
+    Prefab(Prefab&& other) noexcept;
+    Prefab& operator=(Prefab&& other) noexcept;
     explicit Prefab(nlohmann::json rootHierarchyJson);
 
     static std::shared_ptr<Prefab> LoadFromFile(const std::string& path);

@@ -296,6 +296,10 @@ void GameObject::SetPhysicsDirtyQueued(bool queued) noexcept {
     m_PhysicsDirtyQueued = queued;
 }
 
+uint32_t GameObject::GetComponentRevision() const noexcept {
+    return m_ComponentRevision;
+}
+
 bool GameObject::RemoveComponent(Component* instance) {
     if (!instance || instance == &m_Transform || instance->IsPendingRemoval()) {
         return false;
@@ -316,6 +320,7 @@ bool GameObject::RemoveComponent(Component* instance) {
 
     comp->m_Flags |= Component::kFlagPendingRemoval;
     ++m_PendingRemovalCount;
+    ++m_ComponentRevision;
     const bool wasEnabledAndActive = comp->IsEnabled() && IsActiveInHierarchy();
     comp->m_Flags &= static_cast<uint8_t>(~Component::kFlagEnabled);
     UnregisterComponentPhases(comp);

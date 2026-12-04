@@ -49,6 +49,7 @@ public:
     [[nodiscard]] EnemyAIState GetCurrentState() const noexcept;
     [[nodiscard]] bool HasLandingIndicator() const noexcept;
     [[nodiscard]] const glm::vec2& GetLastLandingSpotXZ() const noexcept;
+    [[nodiscard]] float GetSteeringTimer() const noexcept;
 
     void Update(float deltaTime) override;
 

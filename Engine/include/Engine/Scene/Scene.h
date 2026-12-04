@@ -239,6 +239,7 @@ private:
     friend class EntityPoolManager;
     std::unique_ptr<GameObject> ExtractEntityForPool(GameObject* go);
     void ReattachEntityFromPool(std::unique_ptr<GameObject> entity);
+    void TransferPooledEntityOwnershipForDestroy(std::unique_ptr<GameObject> entity);
 
 #ifndef NDEBUG
     std::thread::id m_OwnerThreadId{ std::this_thread::get_id() };
@@ -255,6 +256,7 @@ private:
     std::vector<Transform*> m_TempChildrenScratch;
     std::unordered_map<uint64_t, GameObject*> m_EntityUUIDMap;
     std::vector<GameObject*> m_PendingDestroyQueue;
+    std::vector<std::unique_ptr<GameObject>> m_PendingDestroyOwnedEntities;
     std::vector<std::unique_ptr<GameObject>> m_GameObjects;
     std::vector<std::unique_ptr<GameObject>> m_PendingSpawnQueue;
     uint32_t m_IterationDepth = 0;

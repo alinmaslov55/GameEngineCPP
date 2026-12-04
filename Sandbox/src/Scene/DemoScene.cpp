@@ -394,37 +394,40 @@ void DemoScene::BindRuntimeGameplayScripts(const std::shared_ptr<Engine::Scene>&
         Engine::GameplayData::Init("Sandbox/assets/data");
     }
 
-    for (const auto& goPtr : runtimeScene->GetGameObjects()) {
-        if (goPtr->GetName() == "Player") {
-            if (auto* rb = goPtr->GetComponent<Engine::Rigidbody2D>()) {
-                rb->UseTerrainFriction = true;
-            }
-            if (!goPtr->GetComponent<PlayerController>()) {
-                goPtr->AddComponent<PlayerController>();
-            }
-            if (!goPtr->GetComponent<WeaponController>()) {
-                goPtr->AddComponent<WeaponController>();
-            }
-            if (!goPtr->GetComponent<Engine::CameraComponent>()) {
-                auto* camComp = goPtr->AddComponent<Engine::CameraComponent>();
-                camComp->FOV = 32.0f;
-                camComp->Distance = 15.0f;
-                camComp->Pitch = 40.0f;
-                camComp->SmoothFollow = true;
-                camComp->ResetToTarget(goPtr->GetTransform()->GetWorldPosition());
-            }
-
-            auto ensureChildSocket = [&](const char* socketName) {
-                for (Engine::Transform* child : goPtr->GetTransform()->GetChildren()) {
-                    if (child && child->GetGameObject() && child->GetGameObject()->GetName() == socketName) {
-                        return;
-                    }
+    {
+        Engine::Scene::ScopedIterationGuard iterGuard(*runtimeScene);
+        for (const auto& goPtr : runtimeScene->GetGameObjects()) {
+            if (goPtr->GetName() == "Player") {
+                if (auto* rb = goPtr->GetComponent<Engine::Rigidbody2D>()) {
+                    rb->UseTerrainFriction = true;
                 }
-                Engine::GameObject* socketGo = runtimeScene->CreateGameObject(socketName);
-                socketGo->GetTransform()->SetParent(goPtr->GetTransform(), false);
-            };
-            ensureChildSocket("TorchSocket");
-            ensureChildSocket("WeaponSocket");
+                if (!goPtr->GetComponent<PlayerController>()) {
+                    goPtr->AddComponent<PlayerController>();
+                }
+                if (!goPtr->GetComponent<WeaponController>()) {
+                    goPtr->AddComponent<WeaponController>();
+                }
+                if (!goPtr->GetComponent<Engine::CameraComponent>()) {
+                    auto* camComp = goPtr->AddComponent<Engine::CameraComponent>();
+                    camComp->FOV = 32.0f;
+                    camComp->Distance = 15.0f;
+                    camComp->Pitch = 40.0f;
+                    camComp->SmoothFollow = true;
+                    camComp->ResetToTarget(goPtr->GetTransform()->GetWorldPosition());
+                }
+
+                auto ensureChildSocket = [&](const char* socketName) {
+                    for (Engine::Transform* child : goPtr->GetTransform()->GetChildren()) {
+                        if (child && child->GetGameObject() && child->GetGameObject()->GetName() == socketName) {
+                            return;
+                        }
+                    }
+                    Engine::GameObject* socketGo = runtimeScene->CreateGameObject(socketName);
+                    socketGo->GetTransform()->SetParent(goPtr->GetTransform(), false);
+                };
+                ensureChildSocket("TorchSocket");
+                ensureChildSocket("WeaponSocket");
+            }
         }
     }
 }

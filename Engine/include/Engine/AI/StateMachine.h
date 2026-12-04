@@ -25,20 +25,81 @@ public:
     StateMachine() = default;
     ~StateMachine() = default;
 
+    StateMachine(const StateMachine& other)
+        : m_OwnedStates(other.m_OwnedStates)
+        , m_SharedStates(other.m_SharedStates)
+        , m_PendingTransitions(other.m_PendingTransitions)
+        , m_PendingHead(other.m_PendingHead)
+        , m_PendingCount(other.m_PendingCount)
+        , m_CurrentState(other.m_CurrentState)
+        , m_PreviousState(other.m_PreviousState)
+        , m_ElapsedInState(other.m_ElapsedInState)
+        , m_HasInitialState(other.m_HasInitialState)
+        , m_IsTransitioning(false) {
+        m_ActiveState = m_HasInitialState ? FindStatePtr(m_CurrentState) : nullptr;
+    }
+
+    StateMachine& operator=(const StateMachine& other) {
+        if (this != &other) {
+            m_OwnedStates = other.m_OwnedStates;
+            m_SharedStates = other.m_SharedStates;
+            m_PendingTransitions = other.m_PendingTransitions;
+            m_PendingHead = other.m_PendingHead;
+            m_PendingCount = other.m_PendingCount;
+            m_CurrentState = other.m_CurrentState;
+            m_PreviousState = other.m_PreviousState;
+            m_ElapsedInState = other.m_ElapsedInState;
+            m_HasInitialState = other.m_HasInitialState;
+            m_IsTransitioning = false;
+            m_ActiveState = m_HasInitialState ? FindStatePtr(m_CurrentState) : nullptr;
+        }
+        return *this;
+    }
+
+    StateMachine(StateMachine&& other) noexcept
+        : m_OwnedStates(std::move(other.m_OwnedStates))
+        , m_SharedStates(std::move(other.m_SharedStates))
+        , m_PendingTransitions(other.m_PendingTransitions)
+        , m_PendingHead(other.m_PendingHead)
+        , m_PendingCount(other.m_PendingCount)
+        , m_CurrentState(other.m_CurrentState)
+        , m_PreviousState(other.m_PreviousState)
+        , m_ElapsedInState(other.m_ElapsedInState)
+        , m_HasInitialState(other.m_HasInitialState)
+        , m_IsTransitioning(false) {
+        other.m_ActiveState = nullptr;
+        other.m_HasInitialState = false;
+        m_ActiveState = m_HasInitialState ? FindStatePtr(m_CurrentState) : nullptr;
+    }
+
+    StateMachine& operator=(StateMachine&& other) noexcept {
+        if (this != &other) {
+            m_OwnedStates = std::move(other.m_OwnedStates);
+            m_SharedStates = std::move(other.m_SharedStates);
+            m_PendingTransitions = other.m_PendingTransitions;
+            m_PendingHead = other.m_PendingHead;
+            m_PendingCount = other.m_PendingCount;
+            m_CurrentState = other.m_CurrentState;
+            m_PreviousState = other.m_PreviousState;
+            m_ElapsedInState = other.m_ElapsedInState;
+            m_HasInitialState = other.m_HasInitialState;
+            m_IsTransitioning = false;
+            other.m_ActiveState = nullptr;
+            other.m_HasInitialState = false;
+            m_ActiveState = m_HasInitialState ? FindStatePtr(m_CurrentState) : nullptr;
+        }
+        return *this;
+    }
+
     void SetSharedStateTable(std::shared_ptr<const StateMap> sharedTable) noexcept {
         m_SharedStates = std::move(sharedTable);
-        m_ActiveState = nullptr;
-        if (m_HasInitialState) {
-            m_ActiveState = FindStatePtr(m_CurrentState);
-        }
+        m_ActiveState = m_HasInitialState ? FindStatePtr(m_CurrentState) : nullptr;
     }
 
     void RegisterState(int stateID, State state) {
         m_SharedStates.reset();
         m_OwnedStates[stateID] = std::move(state);
-        if (m_HasInitialState && m_CurrentState == stateID) {
-            m_ActiveState = &m_OwnedStates[stateID];
-        }
+        m_ActiveState = m_HasInitialState ? FindStatePtr(m_CurrentState) : nullptr;
     }
 
     template<typename TEnum>
@@ -137,7 +198,8 @@ public:
         m_ElapsedInState += safeDt;
 
         if (m_ActiveState->OnUpdate) {
-            m_ActiveState->OnUpdate(ctx, safeDt);
+            auto onUpdate = m_ActiveState->OnUpdate;
+            onUpdate(ctx, safeDt);
         }
     }
 

@@ -258,7 +258,13 @@ void EnemyAIController::RegisterStates() {
                 self->Transition(EnemyAIState::Attack);
             }
         },
-        .OnExit = nullptr
+        .OnExit = [](EnemyAIController* self) {
+            if (auto* go = self->GetGameObject()) {
+                if (auto* sr = go->GetComponent<Engine::SpriteRenderer>()) {
+                    sr->SetFlashAmount(0.0f);
+                }
+            }
+        }
     });
 
     m_StateMachine.RegisterState(EnemyAIState::Attack, {
@@ -344,7 +350,9 @@ void EnemyAIController::UpdateChase(float dt) {
     // while computing immediately on the first Chase frame (!m_HasCachedSteering).
     m_SteeringTimer -= dt;
     if (!m_HasCachedSteering || m_SteeringTimer <= 0.0f) {
-        m_SteeringTimer = 0.08f;
+        m_SteeringTimer = !m_HasCachedSteering
+            ? (0.02f + static_cast<float>(go->GetUUID() % 4ULL) * 0.02f)
+            : 0.08f;
         m_HasCachedSteering = true;
 
         targetXZ = archetype.ModifyChaseTarget(*scene, selfXZ, targetXZ, dist);
@@ -523,6 +531,10 @@ void EnemyAIController::OnEnemyKilled() {
         return;
     }
     ActiveArchetype().OnKilled(*scene, go->GetTransform()->GetWorldPosition());
+}
+
+float EnemyAIController::GetSteeringTimer() const noexcept {
+    return m_SteeringTimer;
 }
 
 } // namespace Sandbox

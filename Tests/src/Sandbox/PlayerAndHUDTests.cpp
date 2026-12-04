@@ -435,4 +435,33 @@ TEST(SandboxUnitTest, AlphaHUDControllerUpdatesLabelsWhenValuesChange) {
     EXPECT_EQ(hud->GetResourcesLabel()->text, "Wood: 12   Ashes: 25");
 }
 
+TEST(SandboxUnitTest, AlphaHUDPromptDetectsStationOffsetAlongZ) {
+    Engine::Scene scene("HUDPromptZOffsetScene");
+    Sandbox::SceneContext::Invalidate(scene);
+
+    auto* player = scene.CreateGameObject("Player");
+    player->SetTag(Engine::EntityTag::Player);
+    player->GetTransform()->position = { 0.0f, 0.0f, 0.0f };
+
+    auto* stationGo = scene.CreateGameObject("UmbralGateStation");
+    stationGo->GetTransform()->position = { 0.0f, 0.0f, -2.0f };
+    auto* station = stationGo->AddComponent<Sandbox::SanctuaryStationComponent>();
+    station->Kind = Sandbox::SanctuaryStationKind::UmbralGate;
+    station->InteractRadius = 3.0f;
+
+    auto* hudGo = scene.CreateGameObject("HUD");
+    auto* hud = hudGo->AddComponent<Sandbox::AlphaHUDController>();
+    scene.Update(0.016f);
+
+    ASSERT_NE(hud->GetPromptLabel(), nullptr);
+    EXPECT_FALSE(hud->GetPromptLabel()->text.empty());
+
+    // Move player far away along Z -> prompt clears
+    player->GetTransform()->position = { 0.0f, 0.0f, 20.0f };
+    scene.Update(0.016f);
+    EXPECT_TRUE(hud->GetPromptLabel()->text.empty());
+
+    Sandbox::SceneContext::Invalidate(scene);
+}
+
 } // namespace

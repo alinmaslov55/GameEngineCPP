@@ -318,7 +318,7 @@ Scene::~Scene() {
 
     clearTransientSceneCaches();
 
-    while (!m_PendingDestroyQueue.empty() || !m_GameObjects.empty() || !m_PendingSpawnQueue.empty()) {
+    while (!m_PendingDestroyQueue.empty() || !m_PendingDestroyOwnedEntities.empty() || !m_GameObjects.empty() || !m_PendingSpawnQueue.empty()) {
         if (!m_PendingDestroyQueue.empty()) {
             auto queuedDestroys = std::move(m_PendingDestroyQueue);
             m_PendingDestroyQueue.clear();
@@ -330,9 +330,11 @@ Scene::~Scene() {
         m_GameObjects.clear();
         auto pendingSpawns = std::move(m_PendingSpawnQueue);
         m_PendingSpawnQueue.clear();
+        auto pendingDestroyOwned = std::move(m_PendingDestroyOwnedEntities);
+        m_PendingDestroyOwnedEntities.clear();
 
         std::vector<GameObject*> rawSurviving;
-        rawSurviving.reserve(surviving.size() + pendingSpawns.size());
+        rawSurviving.reserve(surviving.size() + pendingSpawns.size() + pendingDestroyOwned.size());
         for (auto& go : surviving) {
             if (go) {
                 rawSurviving.push_back(go.get());
@@ -341,6 +343,11 @@ Scene::~Scene() {
         for (auto& pending : pendingSpawns) {
             if (pending) {
                 rawSurviving.push_back(pending.get());
+            }
+        }
+        for (auto& ownedDestroyed : pendingDestroyOwned) {
+            if (ownedDestroyed) {
+                rawSurviving.push_back(ownedDestroyed.get());
             }
         }
         destroyBatch(rawSurviving);
@@ -582,6 +589,9 @@ void Scene::FlushEntityLifecycleQueues() {
 
             std::erase_if(m_GameObjects, [](const std::unique_ptr<GameObject>& ptr) {
                 return ptr->IsDestroyed();
+            });
+            std::erase_if(m_PendingDestroyOwnedEntities, [](const std::unique_ptr<GameObject>& ptr) {
+                return !ptr || ptr->IsDestroyed();
             });
 
             if (staticColliderDestroyed && m_PhysicsWorld) {
@@ -856,6 +866,13 @@ void Scene::ReattachEntityFromPool(std::unique_ptr<GameObject> entity) {
         entity->m_LifecycleState = EntityLifecycle::Alive;
         m_GameObjects.push_back(std::move(entity));
     }
+}
+
+void Scene::TransferPooledEntityOwnershipForDestroy(std::unique_ptr<GameObject> entity) {
+    if (!entity) {
+        return;
+    }
+    m_PendingDestroyOwnedEntities.push_back(std::move(entity));
 }
 
 void Scene::PrewarmPool(std::string_view poolKey, const Prefab& prefab, uint32_t count) {

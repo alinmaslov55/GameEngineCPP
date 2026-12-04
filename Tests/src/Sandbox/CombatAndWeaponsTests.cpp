@@ -679,4 +679,27 @@ TEST(SandboxUnitTest, PooledSplintersAndRingsReusePoolSlots) {
     Sandbox::SceneContext::Invalidate(scene);
 }
 
+TEST(SandboxUnitTest, SplinterPrefabKinematicAndPickupPrefabDynamic) {
+    Engine::Scene scene("PrefabBodyTypeVerificationScene");
+    Sandbox::SceneContext::Invalidate(scene);
+
+    Sandbox::SplinterProjectileComponent::SpawnBurst(scene, { 0.0f, 0.5f, 0.0f }, { 1.0f, 0.0f }, 5);
+    std::vector<Engine::GameObject*> projectiles = scene.FindGameObjectsWithTag(Engine::EntityTag::Projectile);
+    ASSERT_FALSE(projectiles.empty());
+    for (auto* proj : projectiles) {
+        auto* rb = proj->GetComponent<Engine::Rigidbody2D>();
+        ASSERT_NE(rb, nullptr);
+        EXPECT_EQ(rb->Type, Engine::Rigidbody2D::BodyType::Kinematic);
+    }
+
+    auto* pickupGo = Sandbox::PickupComponent::SpawnPickup(
+        scene, Sandbox::PickupKind::WoodLog, { 2.0f, 0.5f, -3.0f }, { 0.0f, 0.0f }, 3.0f);
+    ASSERT_NE(pickupGo, nullptr);
+    auto* pickupRb = pickupGo->GetComponent<Engine::Rigidbody2D>();
+    ASSERT_NE(pickupRb, nullptr);
+    EXPECT_EQ(pickupRb->Type, Engine::Rigidbody2D::BodyType::Dynamic);
+
+    Sandbox::SceneContext::Invalidate(scene);
+}
+
 } // namespace

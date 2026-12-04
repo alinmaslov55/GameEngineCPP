@@ -59,6 +59,7 @@ public:
     void ClearPool(std::string_view poolKey);
     void ClearAllPools();
     void OnGameObjectDestroyed(GameObject* instance);
+    void ForEachInactiveEntity(const std::function<void(GameObject*)>& callback) const;
 
 private:
     struct TransparentStringHash {

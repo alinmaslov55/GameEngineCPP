@@ -99,6 +99,7 @@ public:
         component->m_TypeID = typeID;
 
         m_Components.push_back(std::move(component));
+        ++m_ComponentRevision;
         m_ComponentMask |= ComponentMask128::FromBit(typeID);
 
         if constexpr (Detail::HasComponentBaseType<CleanT>) {
@@ -422,6 +423,7 @@ public:
             // 2. Mark pending removal immediately so queries/reentrancy immediately recognize removed state
             comp->m_Flags |= Component::kFlagPendingRemoval;
             ++m_PendingRemovalCount;
+            ++m_ComponentRevision;
             const bool wasEnabledAndActive = comp->IsEnabled() && IsActiveInHierarchy();
             comp->m_Flags &= static_cast<uint8_t>(~Component::kFlagEnabled);
             UnregisterComponentPhases(comp);
@@ -504,6 +506,7 @@ public:
     }
 
     bool RemoveComponent(Component* instance);
+    [[nodiscard]] uint32_t GetComponentRevision() const noexcept;
 
 private:
     friend class Scene;
@@ -533,6 +536,7 @@ private:
     uint32_t m_TagBucketIndex{ kInvalidRegistryIndex };
     uint32_t m_FixedUpdateIndex{ kInvalidRegistryIndex };
     uint32_t m_PointLightIndex{ kInvalidRegistryIndex };
+    uint32_t m_ComponentRevision{ 0 };
     bool m_PendingFixedUpdateAdd{ false };
     bool m_PhysicsDirtyQueued{ false };
 };

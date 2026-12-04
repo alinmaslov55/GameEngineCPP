@@ -40,7 +40,7 @@ void SplinterProjectileComponent::SpawnBurst(Engine::Scene& scene,
             { "Name", "BarricadeSplinter" },
             { "Components", {
                 { "Rigidbody2D", {
-                    { "Type", "Kinematic" },
+                    { "BodyType", static_cast<int>(Engine::Rigidbody2D::BodyType::Kinematic) },
                     { "IsBullet", true }
                 } },
                 { "CircleCollider2D", {

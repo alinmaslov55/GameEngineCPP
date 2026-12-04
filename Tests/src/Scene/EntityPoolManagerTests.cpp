@@ -30,6 +30,15 @@ struct ReentrantReleaseComp : public Engine::Component {
     }
 };
 
+struct DestroyCounterComp : public Engine::Component {
+    int* destroyedCount = nullptr;
+    void OnDestroy() override {
+        if (destroyedCount) {
+            ++(*destroyedCount);
+        }
+    }
+};
+
 TEST(PrefabAndPoolingTest, PrewarmAndObjectPoolSteadyStateZeroAllocations) {
     auto scene = std::make_shared<Engine::Scene>("PoolScene");
 
@@ -708,6 +717,81 @@ TEST(PrefabAndPoolingTest, HandleBasedPoolAndSeparateInactiveStorage) {
     EXPECT_EQ(poolMgr.GetPoolTotalCount(handle), 0u);
     EXPECT_EQ(poolMgr.GetPoolFreeCount(handle), 0u);
     EXPECT_EQ(scene->GetGameObjects().size(), 0u);
+}
+
+TEST(PrefabAndPoolingTest, DestroyInactivePooledEntityRunsOnDestroyWithoutUAF) {
+    auto scene = std::make_shared<Engine::Scene>("DestroyInactivePoolScene");
+    nlohmann::json prefabJson = {
+        { "Name", "PooledCrate" },
+        { "Components", {
+            { "SpriteRenderer", nlohmann::json::object() }
+        } }
+    };
+    Engine::Prefab prefab(std::move(prefabJson));
+    auto* go = scene->AcquirePooled("DestroyPool", prefab, { 0.0f, 0.0f, 0.0f });
+    ASSERT_NE(go, nullptr);
+
+    int destroyedCount = 0;
+    auto* tracker = go->AddComponent<DestroyCounterComp>();
+    tracker->destroyedCount = &destroyedCount;
+    const uint64_t uuid = go->GetUUID();
+
+    scene->ReleaseToPool("DestroyPool", go);
+    EXPECT_EQ(scene->GetGameObjects().size(), 0u);
+    EXPECT_EQ(scene->GetPoolFreeCount("DestroyPool"), 1u);
+
+    Engine::GameObject* inactiveGo = scene->FindGameObjectByUUID(uuid);
+    ASSERT_EQ(inactiveGo, go);
+
+    scene->DestroyGameObject(inactiveGo);
+    scene->FlushEntityLifecycleQueues();
+    EXPECT_EQ(destroyedCount, 1);
+    EXPECT_EQ(scene->FindGameObjectByUUID(uuid), nullptr);
+    EXPECT_EQ(scene->GetPoolTotalCount("DestroyPool"), 0u);
+}
+
+TEST(PrefabAndPoolingTest, InactivePooledEntityResetsPhysicsHandlesAcrossRuntimeStopRestart) {
+    auto scene = std::make_shared<Engine::Scene>("RuntimeStopPooledPhysicsScene");
+    nlohmann::json prefabJson = {
+        { "Name", "PooledActor" },
+        { "Components", {
+            { "Rigidbody2D", {
+                { "BodyType", 1 },
+                { "LinearDamping", 0.0f }
+            } },
+            { "CircleCollider2D", {
+                { "Radius", 0.4f }
+            } }
+        } }
+    };
+    Engine::Prefab prefab(std::move(prefabJson));
+    auto& poolMgr = scene->GetPoolManager();
+    const auto handle = poolMgr.GetOrCreateHandle("PhysPool");
+    poolMgr.PrewarmPool(handle, prefab, 2u);
+
+    scene->OnRuntimeStart();
+    auto* activeA = poolMgr.AcquirePooled(handle, prefab, { 0.0f, 0.0f, 0.0f });
+    ASSERT_NE(activeA, nullptr);
+    scene->UpdateRuntime(1.0f / 60.0f);
+    EXPECT_TRUE(activeA->GetComponent<Engine::Rigidbody2D>()->RuntimeBody.IsValid());
+    poolMgr.ReleaseToPool(handle, activeA);
+
+    scene->OnRuntimeStop();
+    scene->OnRuntimeStart();
+
+    auto* reacquiredA = poolMgr.AcquirePooled(handle, prefab, { 1.0f, 0.0f, 2.0f });
+    ASSERT_NE(reacquiredA, nullptr);
+    scene->UpdateRuntime(1.0f / 60.0f);
+    auto* rb = reacquiredA->GetComponent<Engine::Rigidbody2D>();
+    ASSERT_NE(rb, nullptr);
+    EXPECT_TRUE(rb->RuntimeBody.IsValid());
+
+    rb->ApplyImpulseXZ(8.0f, 0.0f);
+    for (int i = 0; i < 6; ++i) {
+        scene->UpdateRuntime(1.0f / 60.0f);
+    }
+    EXPECT_GT(reacquiredA->GetTransform()->position.x, 1.01f);
+    scene->OnRuntimeStop();
 }
 
 } // namespace
