@@ -8,11 +8,17 @@
 #include "Engine/Scene/ECS/GameObject.h"
 #include "EmbeddedTestOgg.h"
 
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
+#include <stdexcept>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -1409,6 +1415,72 @@ TEST(MusicDirectorTest, StressStartStopAndStemSwitchingWithoutDeadlockOrLeak) {
     }
 
     EXPECT_EQ(Engine::AudioManager::GetActiveVoiceCount(), 0u);
+    Engine::MusicDirector::Shutdown();
+    Engine::AudioManager::Shutdown();
+}
+
+TEST(AudioManagerTest, StreamThreadSurvivesThrowingTaskAndConcurrentShutdownEnqueue) {
+    Engine::AudioManager::Init();
+
+    Engine::AudioManager::EnqueueStreamingTask([]() {
+        throw std::runtime_error("intentional streaming test exception");
+    });
+
+    std::mutex mtx;
+    std::condition_variable cv;
+    bool secondCompleted = false;
+    Engine::AudioManager::EnqueueStreamingTask([&]() {
+        std::lock_guard lock(mtx);
+        secondCompleted = true;
+        cv.notify_all();
+    });
+
+    {
+        std::unique_lock lock(mtx);
+        EXPECT_TRUE(cv.wait_for(lock, std::chrono::seconds(2), [&]() { return secondCompleted; }));
+    }
+
+    std::atomic<bool> stopProducer{ false };
+    std::atomic<uint64_t> completedTasks{ 0 };
+    std::thread producer([&]() {
+        while (!stopProducer.load(std::memory_order_acquire)) {
+            Engine::AudioManager::EnqueueStreamingTask([&completedTasks]() {
+                completedTasks.fetch_add(1, std::memory_order_relaxed);
+            });
+            std::this_thread::yield();
+        }
+    });
+
+    for (int cycle = 0; cycle < 8; ++cycle) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        Engine::AudioManager::Shutdown();
+        Engine::AudioManager::Init();
+    }
+
+    stopProducer.store(true, std::memory_order_release);
+    producer.join();
+    Engine::AudioManager::Shutdown();
+
+    EXPECT_GT(completedTasks.load(std::memory_order_relaxed), 0u);
+}
+
+TEST(MusicDirectorTest, OffloadedStemRefillAdvancesFramesAndShutsDownCleanly) {
+    Engine::AudioManager::Init();
+    Engine::MusicDirector::Shutdown();
+
+    const auto oggSpan = std::span<const uint8_t>(Engine::TestFixtures::kTestOggData);
+    const std::array<std::span<const uint8_t>, 3> buffers = { oggSpan, oggSpan, oggSpan };
+    Engine::MusicDirector::PlaySynchronizedStemsFromMemory(buffers, /*fadeInSec=*/0.2f);
+
+    for (int i = 0; i < 10; ++i) {
+        Engine::MusicDirector::Update(0.05f);
+        Engine::AudioManager::PauseBus(Engine::AudioBus::Music);
+        Engine::AudioManager::ResumeBus(Engine::AudioBus::Music);
+    }
+
+    EXPECT_EQ(Engine::MusicDirector::GetStemFrame(0), Engine::MusicDirector::GetStemFrame(1));
+    EXPECT_EQ(Engine::MusicDirector::GetStemFrame(1), Engine::MusicDirector::GetStemFrame(2));
+
     Engine::MusicDirector::Shutdown();
     Engine::AudioManager::Shutdown();
 }

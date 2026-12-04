@@ -2,8 +2,11 @@
 #include "Engine/Core/Jobs/JobSystem.h"
 #include "Engine/Particles/ParticleSystem.h"
 #include "Engine/Scene/Components/SquashStretchComponent.h"
+#include "Engine/Scene/ECS/Component.h"
 #include "Engine/Scene/ECS/GameObject.h"
+#include "Engine/Scene/ECS/Transform.h"
 #include "Engine/Scene/Scene.h"
+#include "../Scene/Helpers/CallbackLifecycleComponent.h"
 
 #include <atomic>
 #include <chrono>
@@ -711,6 +714,138 @@ TEST(JobSystemTest, ParallelSceneUpdateMatchesSerialDeterminism) {
     const auto parallel = runScenario(true);
     EXPECT_NEAR(parallel.first, serial.first, 1e-5f);
     EXPECT_EQ(parallel.second, serial.second);
+}
+
+TEST(JobSystemTest, ConcurrentShutdownAndReaderStressSafe) {
+    std::atomic<bool> stop{ false };
+    std::atomic<uint64_t> jobsCompleted{ 0 };
+    std::mutex handlesMutex;
+    std::vector<Engine::JobHandle> delayedHandles;
+
+    auto noopRaw = [](void* ptr) {
+        static_cast<std::atomic<uint64_t>*>(ptr)->fetch_add(1, std::memory_order_relaxed);
+    };
+
+    std::vector<std::thread> readers;
+    readers.reserve(3);
+    for (int t = 0; t < 3; ++t) {
+        readers.emplace_back([&, t]() {
+            while (!stop.load(std::memory_order_acquire)) {
+                (void)Engine::JobSystem::IsInitialized();
+                (void)Engine::JobSystem::GetWorkerCount();
+                (void)Engine::JobSystem::GetPendingJobCount();
+                auto h = Engine::JobSystem::Dispatch([&jobsCompleted]() {
+                    jobsCompleted.fetch_add(1, std::memory_order_relaxed);
+                });
+                if (t == 0 && h.IsValid()) {
+                    std::lock_guard lock(handlesMutex);
+                    if (delayedHandles.size() < 64) {
+                        delayedHandles.push_back(std::move(h));
+                    }
+                }
+                Engine::JobSystem::SubmitRawJob(noopRaw, &jobsCompleted);
+                (void)Engine::JobSystem::ExecuteOneJob();
+                std::this_thread::yield();
+            }
+        });
+    }
+
+    for (int cycle = 0; cycle < 10; ++cycle) {
+        Engine::JobSystem::Init(4);
+        std::this_thread::sleep_for(std::chrono::milliseconds(3));
+        Engine::JobSystem::Shutdown();
+    }
+
+    stop.store(true, std::memory_order_release);
+    for (auto& reader : readers) {
+        reader.join();
+    }
+
+    // Release delayed JobHandles after Shutdown() to exercise post-shutdown pool recycling safety
+    {
+        std::lock_guard lock(handlesMutex);
+        delayedHandles.clear();
+    }
+    EXPECT_GT(jobsCompleted.load(std::memory_order_relaxed), 0u);
+    EXPECT_FALSE(Engine::JobSystem::IsInitialized());
+}
+
+TEST(JobSystemTest, ParallelForExceptionPreservesCompletionAndRethrows) {
+    Engine::JobSystem::Init(4);
+
+    std::atomic<int> completedNonThrowing{ 0 };
+    EXPECT_THROW(
+        Engine::JobSystem::ParallelFor(size_t(512), [&](size_t idx) {
+            if (idx == 17) {
+                throw std::runtime_error("intentional parallel chunk error");
+            }
+            completedNonThrowing.fetch_add(1, std::memory_order_relaxed);
+        }, 8),
+        std::runtime_error);
+
+    const int completed = completedNonThrowing.load(std::memory_order_relaxed);
+    EXPECT_GE(completed, 504);
+    EXPECT_LE(completed, 511);
+
+    std::atomic<int> completedBatches{ 0 };
+    EXPECT_THROW(
+        Engine::JobSystem::ParallelForBatched(size_t(0), size_t(512), [&](size_t s, size_t e) {
+            if (s <= 17 && 17 < e) {
+                throw std::runtime_error("intentional batched chunk error");
+            }
+            completedBatches.fetch_add(1, std::memory_order_relaxed);
+        }, 8),
+        std::runtime_error);
+    EXPECT_EQ(completedBatches.load(std::memory_order_relaxed), 63);
+
+    Engine::JobSystem::Shutdown();
+}
+
+TEST(JobSystemTest, ParallelSceneUpdateFlushesDirtyTransformsAndFiltersRemovedComponents) {
+    Engine::JobSystem::Init(4);
+    Engine::Scene scene("ParallelSafetyScene");
+
+    auto* parentGo = scene.CreateGameObject("MovingRoot");
+    std::vector<Engine::GameObject*> children;
+    children.reserve(140);
+    for (int i = 0; i < 140; ++i) {
+        auto* child = scene.CreateGameObject("Child_" + std::to_string(i));
+        child->GetTransform()->SetParent(parentGo->GetTransform(), false);
+        child->GetTransform()->position = { static_cast<float>(i % 10), 0.0f, 0.0f };
+        child->AddComponent<Engine::SquashStretchComponent>();
+        auto* ps = child->AddComponent<Engine::ParticleSystem>();
+        ps->AutoEmit = true;
+        ps->EmitRate = 120.0f;
+        children.push_back(child);
+    }
+
+    bool triggered = false;
+    auto* scriptGo = scene.CreateGameObject("Mutator");
+    auto* mut = scriptGo->AddComponent<Engine::TestHelpers::CallbackLifecycleComponent>();
+    mut->onUpdate = [&](Engine::GameObject*, float) {
+        if (triggered) {
+            return;
+        }
+        triggered = true;
+        parentGo->GetTransform()->position = { 12.0f, 0.0f, -6.0f };
+        parentGo->GetTransform()->SetDirty();
+        children[10]->RemoveComponent<Engine::ParticleSystem>();
+        children[11]->SetActive(false);
+        if (auto* ps = children[12]->GetComponent<Engine::ParticleSystem>()) {
+            ps->SetEnabled(false);
+        }
+    };
+
+    scene.Update(1.0f / 60.0f);
+
+    EXPECT_EQ(children[10]->GetComponent<Engine::ParticleSystem>(), nullptr);
+    EXPECT_FALSE(children[11]->IsActiveInHierarchy());
+    EXPECT_EQ(children[11]->GetComponent<Engine::ParticleSystem>()->GetActiveParticleCount(), 0u);
+    EXPECT_EQ(children[12]->GetComponent<Engine::ParticleSystem>()->GetActiveParticleCount(), 0u);
+    EXPECT_FLOAT_EQ(children[139]->GetTransform()->GetWorldPosition().x, 12.0f + 9.0f);
+    EXPECT_FLOAT_EQ(children[139]->GetTransform()->GetWorldPosition().z, -6.0f);
+
+    Engine::JobSystem::Shutdown();
 }
 
 } // namespace

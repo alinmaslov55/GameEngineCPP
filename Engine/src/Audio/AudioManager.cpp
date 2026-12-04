@@ -29,7 +29,9 @@ std::mutex s_AudioMutex;
 // Stream Tracks (SDOF-safe Meyer's singleton; ordered after s_MusicMutex and before m_TrackMutex)
 struct TrackRegistryState {
     std::mutex Mutex;
+    std::condition_variable TrackIdleCV;
     std::vector<AudioStreamTrack*> Tracks;
+    AudioStreamTrack* UpdatingTrack{ nullptr };
     std::atomic<bool> Alive{ true };
     ~TrackRegistryState();
 };
@@ -39,6 +41,7 @@ std::atomic<bool> s_TrackRegistryDestroyed{ false };
 TrackRegistryState::~TrackRegistryState() {
     Alive.store(false, std::memory_order_release);
     s_TrackRegistryDestroyed.store(true, std::memory_order_release);
+    TrackIdleCV.notify_all();
 }
 
 TrackRegistryState& GetTrackRegistry() {
@@ -345,7 +348,7 @@ void PutVoiceData(VoiceSlot& slot,
 
 void StreamThreadMain() {
     std::vector<AudioStreamTrack*> trackSnapshot;
-    while (s_StreamThreadRunning.load(std::memory_order_acquire)) {
+    for (;;) {
         std::function<void()> task;
         {
             std::unique_lock qlock(s_StreamQueueMutex);
@@ -362,22 +365,57 @@ void StreamThreadMain() {
         }
 
         if (task) {
-            task();
+            try {
+                task();
+            } catch (const std::exception& e) {
+                ENGINE_CORE_ERROR("AudioManager: Unhandled exception in streaming task: {}", e.what());
+            } catch (...) {
+                ENGINE_CORE_ERROR("AudioManager: Unhandled unknown exception in streaming task");
+            }
             continue;
         }
 
         if (!s_TrackRegistryDestroyed.load(std::memory_order_acquire)) {
             auto& registry = GetTrackRegistry();
             if (registry.Alive.load(std::memory_order_acquire)) {
-                std::lock_guard trackLock(registry.Mutex);
                 trackSnapshot.clear();
-                for (AudioStreamTrack* track : registry.Tracks) {
-                    if (track && track->IsPlaying() && track->IsAutoUpdateEnabled() && !track->IsBusPaused()) {
-                        trackSnapshot.push_back(track);
-                    }
+                {
+                    std::lock_guard trackLock(registry.Mutex);
+                    trackSnapshot.assign(registry.Tracks.begin(), registry.Tracks.end());
                 }
-                for (AudioStreamTrack* track : trackSnapshot) {
-                    track->Update();
+
+                for (AudioStreamTrack* candidate : trackSnapshot) {
+                    if (!s_StreamThreadRunning.load(std::memory_order_acquire) ||
+                        s_TrackRegistryDestroyed.load(std::memory_order_acquire) ||
+                        !registry.Alive.load(std::memory_order_acquire))
+                    {
+                        break;
+                    }
+
+                    AudioStreamTrack* claimedTrack = nullptr;
+                    {
+                        std::lock_guard trackLock(registry.Mutex);
+                        if (std::find(registry.Tracks.begin(), registry.Tracks.end(), candidate) != registry.Tracks.end()) {
+                            registry.UpdatingTrack = candidate;
+                            claimedTrack = candidate;
+                        }
+                    }
+
+                    if (claimedTrack) {
+                        try {
+                            if (claimedTrack->IsAutoUpdateEnabled()) {
+                                claimedTrack->Update();
+                            }
+                        } catch (const std::exception& e) {
+                            ENGINE_CORE_ERROR("AudioManager: Unhandled exception in AudioStreamTrack::Update(): {}", e.what());
+                        } catch (...) {
+                            ENGINE_CORE_ERROR("AudioManager: Unhandled unknown exception in AudioStreamTrack::Update()");
+                        }
+
+                        std::lock_guard trackLock(registry.Mutex);
+                        registry.UpdatingTrack = nullptr;
+                        registry.TrackIdleCV.notify_all();
+                    }
                 }
             }
         }
@@ -571,7 +609,11 @@ void AudioManager::Init(uint32_t maxVoices) {
         ENGINE_CORE_INFO("AudioManager initialized successfully with {} voices", clampedVoices);
     }
 
-    s_StreamThreadRunning.store(true, std::memory_order_release);
+    {
+        std::lock_guard qlock(s_StreamQueueMutex);
+        s_StreamTasks.clear();
+        s_StreamThreadRunning.store(true, std::memory_order_release);
+    }
     s_StreamThread = std::thread(StreamThreadMain);
 }
 
@@ -585,7 +627,11 @@ void AudioManager::Shutdown() {
     }
 
     // Stop background streaming thread before tearing down tracks/streams/device
-    s_StreamThreadRunning.store(false, std::memory_order_release);
+    {
+        std::lock_guard qlock(s_StreamQueueMutex);
+        s_StreamThreadRunning.store(false, std::memory_order_release);
+        s_StreamTasks.clear();
+    }
     s_StreamCV.notify_all();
     if (s_StreamThread.joinable()) {
         s_StreamThread.join();
@@ -1098,7 +1144,10 @@ void AudioManager::UnregisterStreamTrack(AudioStreamTrack* track) {
     if (!registry.Alive.load(std::memory_order_acquire)) {
         return;
     }
-    std::lock_guard lock(registry.Mutex);
+    std::unique_lock lock(registry.Mutex);
+    while (registry.UpdatingTrack == track) {
+        registry.TrackIdleCV.wait(lock);
+    }
     registry.Tracks.erase(
         std::remove(registry.Tracks.begin(), registry.Tracks.end(), track),
         registry.Tracks.end()
@@ -1119,15 +1168,25 @@ void AudioManager::EnqueueStreamingTask(std::function<void()> task) {
     if (!task) {
         return;
     }
-    if (!s_StreamThreadRunning.load(std::memory_order_acquire)) {
-        task();
-        return;
-    }
+    bool enqueued = false;
     {
         std::lock_guard qlock(s_StreamQueueMutex);
-        s_StreamTasks.push_back(std::move(task));
+        if (s_StreamThreadRunning.load(std::memory_order_acquire)) {
+            s_StreamTasks.push_back(std::move(task));
+            enqueued = true;
+        }
     }
-    s_StreamCV.notify_one();
+    if (enqueued) {
+        s_StreamCV.notify_one();
+    } else {
+        try {
+            task();
+        } catch (const std::exception& e) {
+            ENGINE_CORE_ERROR("AudioManager: Unhandled exception in inline streaming task: {}", e.what());
+        } catch (...) {
+            ENGINE_CORE_ERROR("AudioManager: Unhandled unknown exception in inline streaming task");
+        }
+    }
 }
 
 void AudioManager::NotifyStreamThread() noexcept {

@@ -679,5 +679,49 @@ TEST(PhysicsTest, MarkPhysicsDirtyDeduplicatesInO1AndResetsOnSync) {
     scene.OnRuntimeStop();
 }
 
+TEST(Box2DPhysicsTest, Box2DWorkerSlotsStayWithin63UnderOversubscribedJobPool) {
+    Engine::JobSystem::Shutdown();
+    Engine::JobSystem::Init(65);
+    ASSERT_TRUE(Engine::JobSystem::IsInitialized());
+    EXPECT_EQ(Engine::JobSystem::GetWorkerCount(), 65u);
+
+    {
+        Engine::Scene scene("Oversubscribed65WorkerScene");
+        constexpr int kNumBodies = 120;
+        std::vector<Engine::GameObject*> bodies;
+        bodies.reserve(kNumBodies);
+
+        for (int i = 0; i < kNumBodies; ++i) {
+            auto* ball = scene.CreateGameObject("Body_" + std::to_string(i));
+            const float x = (static_cast<float>(i % 15) - 7.0f) * 1.1f;
+            const float z = (static_cast<float>(i / 15) - 4.0f) * 1.1f;
+            ball->GetTransform()->position = { x, 0.0f, z };
+
+            auto* rb = ball->AddComponent<Engine::Rigidbody2D>();
+            rb->Type = Engine::Rigidbody2D::BodyType::Dynamic;
+            rb->InitialLinearVelocityXZ = { -x * 0.4f, -z * 0.4f };
+
+            auto* col = ball->AddComponent<Engine::CircleCollider2D>();
+            col->Radius = 0.45f;
+            bodies.push_back(ball);
+        }
+
+        scene.OnRuntimeStart();
+        for (int step = 0; step < 10; ++step) {
+            scene.UpdateRuntime(0.016f);
+        }
+
+        for (auto* body : bodies) {
+            const glm::vec3& pos = body->GetTransform()->position;
+            EXPECT_FALSE(std::isnan(pos.x));
+            EXPECT_FALSE(std::isnan(pos.z));
+        }
+
+        scene.OnRuntimeStop();
+    }
+
+    Engine::JobSystem::Shutdown();
+}
+
 } // namespace
 

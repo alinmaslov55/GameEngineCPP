@@ -45,8 +45,8 @@ public:
 
     PhysicsWorld2D(const PhysicsWorld2D&) = delete;
     PhysicsWorld2D& operator=(const PhysicsWorld2D&) = delete;
-    PhysicsWorld2D(PhysicsWorld2D&&) noexcept = default;
-    PhysicsWorld2D& operator=(PhysicsWorld2D&&) noexcept = default;
+    PhysicsWorld2D(PhysicsWorld2D&&) = delete;
+    PhysicsWorld2D& operator=(PhysicsWorld2D&&) = delete;
 
     // Simulation lifecycle
     void OnRuntimeStart();
@@ -161,6 +161,7 @@ private:
     // Box2D v3 multithreaded task management pool (zero heap allocation, cache-line isolated)
     alignas(64) std::array<Box2DTask, kMaxBox2DTasks> m_Box2DTasks;
     std::array<std::array<Box2DTask::ChunkPacket, kMaxChunksPerTask>, kMaxBox2DTasks> m_Box2DTaskChunks{};
+    alignas(64) std::atomic<uint64_t> m_ActiveBox2DSlots{ 0 };
     alignas(64) std::atomic<uint64_t> m_Box2DParallelTasksDispatched{ 0 };
     alignas(64) std::atomic<uint64_t> m_Box2DSerialTasksExecuted{ 0 };
 

@@ -930,20 +930,23 @@ void Scene::Update(float deltaTime) {
         FlushPendingComponentStarts();
 
         if (!m_UpdateComponents.empty()) {
-            m_ParallelSquashScratch.clear();
-            m_ParallelParticleScratch.clear();
-            m_ParallelAnimatorScratch.clear();
             const uint16_t squashTypeID = Detail::GetComponentTypeID<SquashStretchComponent>();
             const uint16_t particleTypeID = Detail::GetComponentTypeID<ParticleSystem>();
             const uint16_t animatorTypeID = Detail::GetComponentTypeID<Animator>();
             const bool canParallelize = (m_UpdateComponents.size() >= 128u) && JobSystem::IsInitialized();
 
+            auto isComponentActive = [](const Component* c) noexcept -> bool {
+                if (!c || !c->IsEnabled() || c->IsPendingRemoval()) {
+                    return false;
+                }
+                const GameObject* go = c->GetGameObject();
+                return go && go->IsActiveInHierarchy();
+            };
+
             m_IteratingUpdatePhase = true;
             for (size_t i = 0; i < m_UpdateComponents.size(); ++i) {
                 Component* comp = m_UpdateComponents[i];
-                if (!comp || !comp->IsEnabled() || comp->IsPendingRemoval()) continue;
-                GameObject* go = comp->GetGameObject();
-                if (!go || !go->IsActiveInHierarchy()) continue;
+                if (!isComponentActive(comp)) continue;
                 if (!comp->HasStarted()) {
                     comp->SetStarted(true);
                     if (comp->HasOverriddenStart()) {
@@ -951,19 +954,10 @@ void Scene::Update(float deltaTime) {
                         SyncComponentPhases(comp);
                     }
                 }
-                if (go->IsActiveInHierarchy() && comp->IsEnabled() && !comp->IsPendingRemoval()) {
+                if (isComponentActive(comp)) {
                     if (canParallelize) {
                         const uint16_t tid = comp->GetTypeID();
-                        if (tid == squashTypeID) {
-                            m_ParallelSquashScratch.push_back(comp);
-                            continue;
-                        }
-                        if (tid == particleTypeID) {
-                            m_ParallelParticleScratch.push_back(comp);
-                            continue;
-                        }
-                        if (tid == animatorTypeID) {
-                            m_ParallelAnimatorScratch.push_back(comp);
+                        if (tid == squashTypeID || tid == particleTypeID || tid == animatorTypeID) {
                             continue;
                         }
                     }
@@ -972,6 +966,32 @@ void Scene::Update(float deltaTime) {
             }
 
             if (canParallelize) {
+                m_ParallelSquashScratch.clear();
+                m_ParallelParticleScratch.clear();
+                m_ParallelAnimatorScratch.clear();
+
+                for (size_t i = 0; i < m_UpdateComponents.size(); ++i) {
+                    Component* comp = m_UpdateComponents[i];
+                    if (!isComponentActive(comp)) continue;
+                    const uint16_t tid = comp->GetTypeID();
+                    if (tid == squashTypeID) {
+                        m_ParallelSquashScratch.push_back(comp);
+                    } else if (tid == particleTypeID) {
+                        m_ParallelParticleScratch.push_back(comp);
+                    } else if (tid == animatorTypeID) {
+                        m_ParallelAnimatorScratch.push_back(comp);
+                    }
+                }
+
+                const bool willDispatchParallel =
+                    (m_ParallelSquashScratch.size() >= 128u) ||
+                    (m_ParallelParticleScratch.size() >= 128u) ||
+                    (m_ParallelAnimatorScratch.size() >= 128u);
+                if (willDispatchParallel) {
+                    // Flush dirty parent/child world matrices on the main thread before workers read GetWorldPosition().
+                    UpdateWorldTransforms();
+                }
+
                 if (m_ParallelSquashScratch.size() >= 128u) {
                     JobSystem::ParallelForBatched(size_t(0), m_ParallelSquashScratch.size(), [&](size_t s, size_t e) {
                         for (size_t i = s; i < e; ++i) {
@@ -980,7 +1000,9 @@ void Scene::Update(float deltaTime) {
                     });
                 } else {
                     for (Component* c : m_ParallelSquashScratch) {
-                        c->Update(deltaTime);
+                        if (isComponentActive(c)) {
+                            c->Update(deltaTime);
+                        }
                     }
                 }
 
@@ -992,7 +1014,9 @@ void Scene::Update(float deltaTime) {
                     });
                 } else {
                     for (Component* c : m_ParallelParticleScratch) {
-                        c->Update(deltaTime);
+                        if (isComponentActive(c)) {
+                            c->Update(deltaTime);
+                        }
                     }
                 }
 
@@ -1007,13 +1031,15 @@ void Scene::Update(float deltaTime) {
                         }
                     });
                     for (size_t i = 0; i < m_ParallelAnimatorScratch.size(); ++i) {
-                        if (m_ParallelAnimatorDeferred[i]) {
+                        if (m_ParallelAnimatorDeferred[i] && isComponentActive(m_ParallelAnimatorScratch[i])) {
                             m_ParallelAnimatorScratch[i]->Update(deltaTime);
                         }
                     }
                 } else {
                     for (Component* c : m_ParallelAnimatorScratch) {
-                        c->Update(deltaTime);
+                        if (isComponentActive(c)) {
+                            c->Update(deltaTime);
+                        }
                     }
                 }
             }

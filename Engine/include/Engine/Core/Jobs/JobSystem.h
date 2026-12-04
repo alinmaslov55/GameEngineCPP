@@ -84,6 +84,11 @@ public:
     static void SubmitRawJob(QueuedJob::RawCallback callback, void* userData);
     static void SubmitRawJobsBatch(std::span<const QueuedJob> jobs);
 
+private:
+    static size_t TrySubmitRawJobsBatch(std::span<const QueuedJob> jobs, std::exception_ptr& outError) noexcept;
+
+public:
+
     friend class PhysicsWorld2D;
 
     JobSystem(uint32_t workerCount);
@@ -273,24 +278,43 @@ private:
         }
 
         // Synchronize with all workers before stack packets and ParallelContext leave scope
+        std::exception_ptr submitError;
         {
             struct LatchWaitGuard {
                 std::latch& latch;
+                size_t expectedCount;
+                size_t actualSubmitted = 0;
                 ~LatchWaitGuard() {
+                    if (actualSubmitted < expectedCount) {
+                        latch.count_down(static_cast<ptrdiff_t>(expectedCount - actualSubmitted));
+                    }
                     while (!latch.try_wait()) {
-                        if (!ExecuteOneJob()) {
+                        bool executed = false;
+                        try {
+                            executed = ExecuteOneJob();
+                        } catch (...) {
+                            // Never exit before worker chunks complete (they reference stack memory)
+                            executed = false;
+                        }
+                        if (!executed) {
                             latch.wait();
                             break;
                         }
                     }
                 }
-            } waitGuard{ ctx.workDone };
+            } waitGuard{ ctx.workDone, remoteChunkCount, 0 };
 
-            SubmitRawJobsBatch(std::span<const QueuedJob>(queuedJobs.data(), remoteChunkCount));
-            // Execute the final chunk inline on the caller thread
-            executeChunk(&packets[remoteChunkCount]);
+            waitGuard.actualSubmitted = TrySubmitRawJobsBatch(
+                std::span<const QueuedJob>(queuedJobs.data(), remoteChunkCount), submitError);
+            if (!submitError) {
+                // Execute the final chunk inline on the caller thread
+                executeChunk(&packets[remoteChunkCount]);
+            }
         }
 
+        if (submitError) {
+            std::rethrow_exception(submitError);
+        }
         if (ctx.firstException) {
             std::rethrow_exception(ctx.firstException);
         }
@@ -300,7 +324,7 @@ private:
     QueuedJob FindWork(uint32_t workerIndex);
     void SubmitJob(std::shared_ptr<JobState> job);
     void SubmitQueuedJob(QueuedJob&& job);
-    void SubmitQueuedJobsBatch(std::span<const QueuedJob> jobs);
+    void SubmitQueuedJobsBatch(std::span<const QueuedJob> jobs, size_t* outPushed = nullptr);
     static std::shared_ptr<JobState> AcquireJobState();
     static void SubmitOrExecuteJobState(std::shared_ptr<JobState> jobState);
     static void ExecuteJobState(const std::shared_ptr<JobState>& jobState);

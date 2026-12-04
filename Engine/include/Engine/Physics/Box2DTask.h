@@ -7,6 +7,8 @@
 
 namespace Engine {
 
+class PhysicsWorld2D;
+
 inline constexpr size_t kMaxChunksPerBox2DTask = 64;
 inline constexpr size_t kMaxBox2DTasks = 16;
 
@@ -20,6 +22,7 @@ struct alignas(64) Box2DTask {
         int endIndex = 0;
         void* taskContext = nullptr;
         Box2DTask* parentTask = nullptr;
+        PhysicsWorld2D* physWorld = nullptr;
         uint32_t workerLimit = 0;
     };
 

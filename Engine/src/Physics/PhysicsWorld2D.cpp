@@ -25,16 +25,71 @@ namespace Engine {
 
 namespace {
 
-inline uint32_t ResolveBox2DWorkerSlot(uint32_t workerLimit) noexcept {
-    if (workerLimit <= 1u) {
-        return 0u;
+struct ScopedBox2DSlot {
+    std::atomic<uint64_t>* activeMask = nullptr;
+    uint32_t slot = 0;
+
+    ScopedBox2DSlot(std::atomic<uint64_t>* maskAtom, uint32_t workerLimit) noexcept
+        : activeMask(maskAtom)
+    {
+        const uint32_t limit = std::clamp<uint32_t>(
+            workerLimit, 1u, static_cast<uint32_t>(PhysicsWorld2D::kMaxBox2DWorkers));
+        const int32_t workerIdx = JobSystem::GetCurrentWorkerIndex();
+        uint32_t preferred = 0u;
+        if (limit <= 1u) {
+            preferred = 0u;
+        } else if (workerIdx >= 0 && static_cast<uint32_t>(workerIdx) < limit - 1u) {
+            preferred = static_cast<uint32_t>(workerIdx);
+        } else if (workerIdx < 0) {
+            preferred = limit - 1u;
+        } else {
+            preferred = static_cast<uint32_t>(workerIdx) % limit;
+        }
+        preferred = std::min(preferred, 63u);
+
+        if (!activeMask) {
+            slot = preferred;
+            return;
+        }
+
+        const uint64_t validMask = (limit >= 64u) ? ~0ULL : ((1ULL << limit) - 1ULL);
+        const uint64_t prefBit = 1ULL << preferred;
+        uint64_t observed = activeMask->load(std::memory_order_relaxed);
+        if ((observed & prefBit) == 0ULL &&
+            activeMask->compare_exchange_weak(
+                observed, observed | prefBit, std::memory_order_acquire, std::memory_order_relaxed))
+        {
+            slot = preferred;
+            return;
+        }
+
+        for (;;) {
+            const uint64_t freeMask = validMask & ~observed;
+            if (freeMask != 0ULL) {
+                const uint32_t candidate = std::min(static_cast<uint32_t>(std::countr_zero(freeMask)), 63u);
+                const uint64_t bit = 1ULL << candidate;
+                if (activeMask->compare_exchange_weak(
+                        observed, observed | bit, std::memory_order_acquire, std::memory_order_relaxed))
+                {
+                    slot = candidate;
+                    return;
+                }
+            } else {
+                std::this_thread::yield();
+                observed = activeMask->load(std::memory_order_relaxed);
+            }
+        }
     }
-    const int32_t workerIdx = JobSystem::GetCurrentWorkerIndex();
-    if (workerIdx >= 0) {
-        return static_cast<uint32_t>(workerIdx) % (workerLimit - 1u);
+
+    ~ScopedBox2DSlot() noexcept {
+        if (activeMask) {
+            activeMask->fetch_and(~(1ULL << slot), std::memory_order_release);
+        }
     }
-    return workerLimit - 1u;
-}
+
+    ScopedBox2DSlot(const ScopedBox2DSlot&) = delete;
+    ScopedBox2DSlot& operator=(const ScopedBox2DSlot&) = delete;
+};
 
 } // namespace
 
@@ -774,8 +829,10 @@ void PhysicsWorld2D::ExecuteBox2DChunk(void* userData) noexcept {
     }
 
     Box2DTask* const parentTask = packet->parentTask;
-    const uint32_t slot = ResolveBox2DWorkerSlot(packet->workerLimit);
-    packet->task(packet->startIndex, packet->endIndex, slot, packet->taskContext);
+    {
+        ScopedBox2DSlot slotLease(packet->physWorld ? &packet->physWorld->m_ActiveBox2DSlots : nullptr, packet->workerLimit);
+        packet->task(packet->startIndex, packet->endIndex, slotLease.slot, packet->taskContext);
+    }
 
     if (parentTask->remaining.fetch_sub(1, std::memory_order_acq_rel) == 1) {
         parentTask->notifying.store(true, std::memory_order_release);
@@ -802,8 +859,10 @@ void* PhysicsWorld2D::Box2DEnqueueTask(b2TaskCallback* task, int itemCount, int 
     const int chunkCount = std::min({ availableThreads, maxChunks, static_cast<int>(kMaxChunksPerTask) });
 
     if (chunkCount <= 1 || !JobSystem::IsInitialized() || workers == 0 || !physWorld) {
-        const uint32_t slot = ResolveBox2DWorkerSlot(physWorld ? physWorld->m_Box2DWorkerCount : 1u);
-        task(0, itemCount, slot, taskContext);
+        ScopedBox2DSlot slotLease(
+            physWorld ? &physWorld->m_ActiveBox2DSlots : nullptr,
+            physWorld ? physWorld->m_Box2DWorkerCount : 1u);
+        task(0, itemCount, slotLease.slot, taskContext);
         if (physWorld) {
             physWorld->m_Box2DSerialTasksExecuted.fetch_add(1, std::memory_order_relaxed);
         }
@@ -821,8 +880,8 @@ void* PhysicsWorld2D::Box2DEnqueueTask(b2TaskCallback* task, int itemCount, int 
 
     if (!taskSlot) {
         ENGINE_CORE_TRACE("PhysicsWorld2D: Box2D task slots exhausted; executing {} items inline", itemCount);
-        const uint32_t slot = ResolveBox2DWorkerSlot(physWorld->m_Box2DWorkerCount);
-        task(0, itemCount, slot, taskContext);
+        ScopedBox2DSlot slotLease(&physWorld->m_ActiveBox2DSlots, physWorld->m_Box2DWorkerCount);
+        task(0, itemCount, slotLease.slot, taskContext);
         physWorld->m_Box2DSerialTasksExecuted.fetch_add(1, std::memory_order_relaxed);
         return nullptr;
     }
@@ -846,6 +905,7 @@ void* PhysicsWorld2D::Box2DEnqueueTask(b2TaskCallback* task, int itemCount, int 
         packet.endIndex = end;
         packet.taskContext = taskContext;
         packet.parentTask = taskSlot;
+        packet.physWorld = physWorld;
         packet.workerLimit = physWorld->m_Box2DWorkerCount;
 
         queuedJobs[c].callback = &PhysicsWorld2D::ExecuteBox2DChunk;
@@ -906,6 +966,7 @@ void PhysicsWorld2D::OnRuntimeStart() {
     m_PhysicsWorldId = b2StoreWorldId(worldId);
     ++m_RuntimeGeneration;
     m_IsRuntimeRunning = true;
+    m_ActiveBox2DSlots.store(0ULL, std::memory_order_release);
     for (auto* queuedGo : m_PendingPhysicsSync) {
         if (queuedGo) queuedGo->SetPhysicsDirtyQueued(false);
     }

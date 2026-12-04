@@ -4,7 +4,9 @@
 #include "Engine/Utils/Logger.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <memory>
 #include <mutex>
 
@@ -14,6 +16,8 @@ namespace {
 
 struct MusicState {
     std::mutex Mutex;
+    std::mutex StemPumpMutex;
+    std::condition_variable StemRefillCV;
 
     MusicMode Mode = MusicMode::Stopped;
     CombatMusicTier CombatTier = CombatMusicTier::MediumTorchExploration;
@@ -25,10 +29,11 @@ struct MusicState {
     bool InTransition = false;
     float MasterVolume = 1.0f;
     uint64_t LoadGeneration = 1;
+    std::atomic<uint64_t> ActiveLoadGeneration{ 1 };
     std::atomic<bool> StemRefillPending{ false };
 
     // 3 Synchronized Stems
-    std::array<std::unique_ptr<AudioStreamTrack>, MusicDirector::kNumStems> Stems;
+    std::array<std::shared_ptr<AudioStreamTrack>, MusicDirector::kNumStems> Stems;
     std::array<float, MusicDirector::kNumStems> StemWeights = { 0.0f, 0.0f, 0.0f };
     std::array<float, MusicDirector::kNumStems> StemTargetWeights = { 0.3f, 1.0f, 0.0f };
 
@@ -43,10 +48,20 @@ MusicState& GetMusicState() {
     return state;
 }
 
+void WaitForPendingStemRefill(MusicState& state) noexcept {
+    if (!state.StemRefillPending.load(std::memory_order_acquire)) {
+        return;
+    }
+    std::unique_lock pumpLock(state.StemPumpMutex);
+    state.StemRefillCV.wait(pumpLock, [&state]() {
+        return !state.StemRefillPending.load(std::memory_order_acquire);
+    });
+}
+
 void EnsureInitializedLocked(MusicState& state) {
     for (size_t i = 0; i < MusicDirector::kNumStems; ++i) {
         if (!state.Stems[i]) {
-            state.Stems[i] = std::make_unique<AudioStreamTrack>();
+            state.Stems[i] = std::make_shared<AudioStreamTrack>();
         }
     }
     if (!state.SingleTrack) {
@@ -177,11 +192,23 @@ void ApplyGainsInternal(MusicState& state) noexcept {
     }
 }
 
-void RefillSynchronizedStemsInternal(MusicState& state) {
+struct PendingStemRefillRequest {
+    std::array<std::shared_ptr<AudioStreamTrack>, MusicDirector::kNumStems> Stems;
+    uint32_t FramesToPump = 0;
+    uint64_t LoadGeneration = 0;
+    bool Valid = false;
+};
+
+PendingStemRefillRequest PrepareSynchronizedStemRefillLocked(MusicState& state) {
+    PendingStemRefillRequest req;
+    if (state.StemRefillPending.load(std::memory_order_acquire)) {
+        return req;
+    }
+
     // Keep refilling stems while all 3 are actively playing (including during crossfade/fade-out)
     for (size_t i = 0; i < MusicDirector::kNumStems; ++i) {
         if (!state.Stems[i] || !state.Stems[i]->IsOpen() || !state.Stems[i]->IsPlaying()) {
-            return;
+            return req;
         }
     }
 
@@ -191,20 +218,57 @@ void RefillSynchronizedStemsInternal(MusicState& state) {
     }
 
     constexpr uint32_t targetFrames = AudioStreamTrack::kDefaultTargetBufferedFrames;
-    if (minQueued < targetFrames) {
-        const uint32_t need = targetFrames - minQueued;
-        const uint32_t framesToPump = ((need + AudioStreamTrack::kChunkFrames - 1) / AudioStreamTrack::kChunkFrames)
-                                      * AudioStreamTrack::kChunkFrames;
+    if (minQueued >= targetFrames) {
+        return req;
+    }
+
+    bool expected = false;
+    if (!state.StemRefillPending.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+        return req;
+    }
+
+    const uint32_t need = targetFrames - minQueued;
+    req.FramesToPump = ((need + AudioStreamTrack::kChunkFrames - 1) / AudioStreamTrack::kChunkFrames)
+                       * AudioStreamTrack::kChunkFrames;
+    req.Stems = state.Stems;
+    req.LoadGeneration = state.LoadGeneration;
+    req.Valid = true;
+    return req;
+}
+
+void DispatchSynchronizedStemRefill(PendingStemRefillRequest req) {
+    if (!req.Valid) {
+        return;
+    }
+
+    AudioManager::EnqueueStreamingTask([stems = std::move(req.Stems), framesToPump = req.FramesToPump, gen = req.LoadGeneration]() {
+        auto& s = GetMusicState();
+        std::unique_lock pumpLock(s.StemPumpMutex);
+        struct PendingResetGuard {
+            MusicState& state;
+            std::unique_lock<std::mutex>& lock;
+            ~PendingResetGuard() noexcept {
+                state.StemRefillPending.store(false, std::memory_order_release);
+                lock.unlock();
+                state.StemRefillCV.notify_all();
+            }
+        } resetGuard{ s, pumpLock };
 
         for (size_t i = 0; i < MusicDirector::kNumStems; ++i) {
-            state.Stems[i]->PumpFrames(framesToPump);
+            if (s.ActiveLoadGeneration.load(std::memory_order_acquire) != gen) {
+                return;
+            }
+            if (!stems[i] || !stems[i]->IsOpen() || !stems[i]->IsPlaying()) {
+                return;
+            }
+            stems[i]->PumpFrames(framesToPump);
         }
-    }
+    });
 }
 
 void CommitSynchronizedStemsLocked(
     MusicState& state,
-    std::array<std::unique_ptr<AudioStreamTrack>, MusicDirector::kNumStems>& stagedStems,
+    std::array<std::shared_ptr<AudioStreamTrack>, MusicDirector::kNumStems>& stagedStems,
     float fadeInSec)
 {
     for (size_t i = 0; i < MusicDirector::kNumStems; ++i) {
@@ -286,6 +350,7 @@ void MusicDirector::PlaySynchronizedStems(const std::array<std::string, kNumStem
         std::lock_guard lock(state.Mutex);
         EnsureInitializedLocked(state);
         loadGen = ++state.LoadGeneration;
+        state.ActiveLoadGeneration.store(loadGen, std::memory_order_release);
         deviceId = AudioManager::GetPlaybackDevice();
 
         state.CombatTier = EvaluateCombatTier(state.TorchFuel, state.NearbyEnemyCount);
@@ -302,9 +367,12 @@ void MusicDirector::PlaySynchronizedStems(const std::array<std::string, kNumStem
     }
 
     AudioManager::EnqueueStreamingTask([oggFilepaths, fadeInSec, loadGen, deviceId]() {
-        std::array<std::unique_ptr<AudioStreamTrack>, kNumStems> staged;
+        std::array<std::shared_ptr<AudioStreamTrack>, kNumStems> staged;
         for (size_t i = 0; i < kNumStems; ++i) {
-            staged[i] = std::make_unique<AudioStreamTrack>();
+            if (GetMusicState().ActiveLoadGeneration.load(std::memory_order_acquire) != loadGen) {
+                return;
+            }
+            staged[i] = std::make_shared<AudioStreamTrack>();
             if (!staged[i]->OpenFile(oggFilepaths[i], /*loop=*/true)) {
                 ENGINE_CORE_ERROR("MusicDirector: Failed to open stem {} ('{}')", i, oggFilepaths[i]);
                 return;
@@ -339,12 +407,13 @@ void MusicDirector::PlaySynchronizedStemsFromMemory(
     auto& state = GetMusicState();
     std::lock_guard lock(state.Mutex);
     ++state.LoadGeneration;
+    state.ActiveLoadGeneration.store(state.LoadGeneration, std::memory_order_release);
     EnsureInitializedLocked(state);
     const SDL_AudioDeviceID deviceId = AudioManager::GetPlaybackDevice();
 
-    std::array<std::unique_ptr<AudioStreamTrack>, kNumStems> staged;
+    std::array<std::shared_ptr<AudioStreamTrack>, kNumStems> staged;
     for (size_t i = 0; i < kNumStems; ++i) {
-        staged[i] = std::make_unique<AudioStreamTrack>();
+        staged[i] = std::make_shared<AudioStreamTrack>();
         if (!staged[i]->OpenMemory(oggBuffers[i], /*loop=*/true, debugNames[i])) {
             ENGINE_CORE_ERROR("MusicDirector: Failed to open stem {} from memory ('{}')", i, debugNames[i]);
             return;
@@ -373,6 +442,7 @@ void MusicDirector::PlaySingleTrack(const std::string& oggFilepath, float crossf
         std::lock_guard lock(state.Mutex);
         EnsureInitializedLocked(state);
         loadGen = ++state.LoadGeneration;
+        state.ActiveLoadGeneration.store(loadGen, std::memory_order_release);
         deviceId = AudioManager::GetPlaybackDevice();
 
         state.SingleTrackTargetWeight = 1.0f;
@@ -420,6 +490,7 @@ void MusicDirector::PlaySingleTrackFromMemory(std::span<const uint8_t> oggBuffer
     auto& state = GetMusicState();
     std::lock_guard lock(state.Mutex);
     ++state.LoadGeneration;
+    state.ActiveLoadGeneration.store(state.LoadGeneration, std::memory_order_release);
     EnsureInitializedLocked(state);
     const SDL_AudioDeviceID deviceId = AudioManager::GetPlaybackDevice();
 
@@ -440,32 +511,41 @@ void MusicDirector::PlaySingleTrackFromMemory(std::span<const uint8_t> oggBuffer
 
 void MusicDirector::UpdateCombatState(float torchFuel01, uint32_t nearbyEnemyCount, float unscaledDt) {
     auto& state = GetMusicState();
-    std::lock_guard lock(state.Mutex);
-    state.TorchFuel = std::clamp(torchFuel01, 0.0f, 1.0f);
-    state.NearbyEnemyCount = nearbyEnemyCount;
+    PendingStemRefillRequest refillReq;
+    {
+        std::lock_guard lock(state.Mutex);
+        state.TorchFuel = std::clamp(torchFuel01, 0.0f, 1.0f);
+        state.NearbyEnemyCount = nearbyEnemyCount;
 
-    state.CombatTier = EvaluateCombatTier(state.TorchFuel, state.NearbyEnemyCount);
-    if (state.Mode == MusicMode::SynchronizedStems) {
-        state.StemTargetWeights = GetTierTargetWeights(state.CombatTier);
+        state.CombatTier = EvaluateCombatTier(state.TorchFuel, state.NearbyEnemyCount);
+        if (state.Mode == MusicMode::SynchronizedStems) {
+            state.StemTargetWeights = GetTierTargetWeights(state.CombatTier);
+        }
+
+        SlewWeightsInternal(state, unscaledDt);
+        ApplyGainsInternal(state);
+        refillReq = PrepareSynchronizedStemRefillLocked(state);
     }
-
-    SlewWeightsInternal(state, unscaledDt);
-    ApplyGainsInternal(state);
-    RefillSynchronizedStemsInternal(state);
+    DispatchSynchronizedStemRefill(std::move(refillReq));
 }
 
 void MusicDirector::Update(float unscaledDt) {
     auto& state = GetMusicState();
-    std::lock_guard lock(state.Mutex);
-    SlewWeightsInternal(state, unscaledDt);
-    ApplyGainsInternal(state);
-    RefillSynchronizedStemsInternal(state);
+    PendingStemRefillRequest refillReq;
+    {
+        std::lock_guard lock(state.Mutex);
+        SlewWeightsInternal(state, unscaledDt);
+        ApplyGainsInternal(state);
+        refillReq = PrepareSynchronizedStemRefillLocked(state);
+    }
+    DispatchSynchronizedStemRefill(std::move(refillReq));
 }
 
 void MusicDirector::Stop(float fadeOutSec) {
     auto& state = GetMusicState();
     std::lock_guard lock(state.Mutex);
     ++state.LoadGeneration;
+    state.ActiveLoadGeneration.store(state.LoadGeneration, std::memory_order_release);
     if (fadeOutSec <= 0.0f) {
         state.StemWeights.fill(0.0f);
         state.StemTargetWeights.fill(0.0f);
@@ -493,9 +573,16 @@ void MusicDirector::Stop(float fadeOutSec) {
 
 void MusicDirector::Shutdown() {
     auto& state = GetMusicState();
+    {
+        std::lock_guard lock(state.Mutex);
+        ++state.LoadGeneration;
+        state.ActiveLoadGeneration.store(state.LoadGeneration, std::memory_order_release);
+    }
+    WaitForPendingStemRefill(state);
+
     std::lock_guard lock(state.Mutex);
     ++state.LoadGeneration;
-    state.StemRefillPending.store(false, std::memory_order_release);
+    state.ActiveLoadGeneration.store(state.LoadGeneration, std::memory_order_release);
     for (auto& stem : state.Stems) {
         if (stem) {
             stem->Close();
@@ -574,6 +661,7 @@ float MusicDirector::GetStemGain(size_t stemIndex) noexcept {
 
 uint64_t MusicDirector::GetStemFrame(size_t stemIndex) noexcept {
     auto& state = GetMusicState();
+    WaitForPendingStemRefill(state);
     std::lock_guard lock(state.Mutex);
     if (stemIndex >= kNumStems || !state.Stems[stemIndex]) {
         return 0u;
