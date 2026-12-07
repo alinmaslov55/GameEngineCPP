@@ -16,6 +16,7 @@ constexpr float kDeviceSwitchAxisThreshold = 0.25f;
 constexpr float kDeviceSwitchMouseMotionThreshold = 2.0f;
 constexpr float kLegacySingleAxisDeadzone = 8000.0f / 32767.0f;
 constexpr float kAimStickDeadzone = 0.20f;
+constexpr float kCursorFootDeadzone = 0.35f;
 
 struct InputState {
     std::array<bool, SDL_SCANCODE_COUNT> CurrKeys{};
@@ -648,7 +649,12 @@ glm::vec2 Input::ResolveAimDirectionXZ(const PerspectiveCamera& camera,
         return safeFallback;
     }
 
-    return NormalizeXZOrDefault(hitXZ - characterWorldXZ, safeFallback);
+    const glm::vec2 delta = hitXZ - characterWorldXZ;
+    if ((delta.x * delta.x + delta.y * delta.y) < (kCursorFootDeadzone * kCursorFootDeadzone)) {
+        return safeFallback;
+    }
+
+    return NormalizeXZOrDefault(delta, safeFallback);
 }
 
 void Input::TriggerGamepadRumble(float lowFreq01, float highFreq01, uint32_t durationMs) {

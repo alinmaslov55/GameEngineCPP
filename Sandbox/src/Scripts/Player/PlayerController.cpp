@@ -399,13 +399,13 @@ void PlayerController::UpdateAimAndSockets(Engine::Transform* transform, const E
         m_AimDirectionXZ = m_DodgeDirXZ;
     } else if (selfCam && selfCam->IsEnabled()) {
         m_AimDirectionXZ = Engine::Input::ResolveAimDirectionXZ(
-            selfCam->Camera, posXZ, m_LastFacingXZ);
+            selfCam->Camera, posXZ, m_AimDirectionXZ);
     } else if (auto* scene = go ? go->GetScene() : nullptr) {
         m_AimDirectionXZ = Engine::Input::ResolveAimDirectionXZ(
-            scene->GetActiveCamera(), posXZ, m_LastFacingXZ);
+            scene->GetActiveCamera(), posXZ, m_AimDirectionXZ);
     } else if (auto activeScene = Engine::SceneManager::GetActiveScene()) {
         m_AimDirectionXZ = Engine::Input::ResolveAimDirectionXZ(
-            activeScene->GetActiveCamera(), posXZ, m_LastFacingXZ);
+            activeScene->GetActiveCamera(), posXZ, m_AimDirectionXZ);
     } else {
         m_AimDirectionXZ = m_LastFacingXZ;
     }
@@ -414,9 +414,9 @@ void PlayerController::UpdateAimAndSockets(Engine::Transform* transform, const E
 
     if (!facingLocked) {
         if (auto* sr = go->GetComponent<Engine::SpriteRenderer>()) {
-            if (m_AimDirectionXZ.x < -0.05f) {
+            if (m_AimDirectionXZ.x < -0.08f) {
                 sr->SetFlipX(true);
-            } else if (m_AimDirectionXZ.x > 0.05f) {
+            } else if (m_AimDirectionXZ.x > 0.08f) {
                 sr->SetFlipX(false);
             }
         }

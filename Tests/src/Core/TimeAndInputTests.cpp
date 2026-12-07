@@ -627,5 +627,29 @@ TEST(InputTest, BindActionIfUnboundPreservesExistingAndGameplayGateToggles) {
     EXPECT_FALSE(Engine::Input::IsGameplayInputBlocked());
 }
 
+TEST(InputTest, ResolveAimDirectionXZCursorFootDeadzoneRetainsFallback) {
+    ScopedInputSession input;
+
+    Engine::PerspectiveCamera cam(32.0f, 16.0f / 9.0f, 0.1f, 250.0f);
+    cam.SetFocalPoint({ 0.0f, 0.0f, 0.0f });
+    cam.SetDistance(15.0f);
+    cam.SetPitchDegrees(45.0f);
+    cam.SetYawDegrees(0.0f);
+
+    Engine::Input::SetViewportRect({ 0.0f, 0.0f }, { 1280.0f, 720.0f });
+    Engine::Input::SetMousePositionForTesting({ 640.0f, 360.0f }); // Hits (0, 0)
+
+    const glm::vec2 fallback{ 0.0f, 1.0f };
+    // Character at (0.1, 0.1) is within 0.35m of (0, 0) -> must return fallback
+    const glm::vec2 inside = Engine::Input::ResolveAimDirectionXZ(cam, { 0.1f, 0.1f }, fallback);
+    EXPECT_NEAR(inside.x, fallback.x, 1e-4f);
+    EXPECT_NEAR(inside.y, fallback.y, 1e-4f);
+
+    // Character at (2.0, 0.0) is outside 0.35m -> must aim toward (0, 0) = (-1, 0)
+    const glm::vec2 outside = Engine::Input::ResolveAimDirectionXZ(cam, { 2.0f, 0.0f }, fallback);
+    EXPECT_NEAR(outside.x, -1.0f, 1e-3f);
+    EXPECT_NEAR(outside.y, 0.0f, 1e-3f);
+}
+
 } // namespace
 
