@@ -651,5 +651,27 @@ TEST(InputTest, ResolveAimDirectionXZCursorFootDeadzoneRetainsFallback) {
     EXPECT_NEAR(outside.y, 0.0f, 1e-3f);
 }
 
+TEST(InputTest, ConsumeMouseButtonBlocksActionAndResetsNextFrame) {
+    ScopedInputSession input;
+
+    Engine::Input::BindAction("Attack", {
+        .MouseButton = SDL_BUTTON_LEFT
+    });
+
+    Engine::Input::BeginFrame();
+    Engine::Input::SetMouseButtonStateForTesting(SDL_BUTTON_LEFT, true);
+    EXPECT_TRUE(Engine::Input::IsActionJustPressed("Attack"));
+    EXPECT_FALSE(Engine::Input::IsMouseButtonConsumed(SDL_BUTTON_LEFT));
+
+    Engine::Input::ConsumeMouseButton(SDL_BUTTON_LEFT);
+    EXPECT_TRUE(Engine::Input::IsMouseButtonConsumed(SDL_BUTTON_LEFT));
+    EXPECT_FALSE(Engine::Input::IsActionPressed("Attack"));
+    EXPECT_FALSE(Engine::Input::IsActionJustPressed("Attack"));
+
+    Engine::Input::BeginFrame();
+    EXPECT_FALSE(Engine::Input::IsMouseButtonConsumed(SDL_BUTTON_LEFT));
+    EXPECT_TRUE(Engine::Input::IsActionPressed("Attack"));
+}
+
 } // namespace
 

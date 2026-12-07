@@ -304,7 +304,18 @@ void PlayerController::Update(float deltaTime) {
 
     // CameraComponent look-ahead & pack-density dynamic zoom (throttled to ~8 Hz)
     if (camComp) {
-        camComp->SetAimDirectionXZ(m_AimDirectionXZ);
+        float lookAheadWeight = 1.0f;
+        if (!IsDodging() && Engine::Input::GetActiveDeviceMode() == Engine::InputDeviceMode::KeyboardMouse) {
+            glm::vec2 hitXZ{ 0.0f };
+            const glm::vec3 worldPos = transform->GetWorldPosition();
+            const glm::vec2 posXZ{ worldPos.x, worldPos.z };
+            if (Engine::Input::GetMouseGroundHitXZ(camComp->Camera, 0.0f, hitXZ)) {
+                const float dist = glm::length(hitXZ - posXZ);
+                const float t = std::clamp((dist - 1.0f) / 6.0f, 0.0f, 1.0f);
+                lookAheadWeight = t * t * (3.0f - 2.0f * t);
+            }
+        }
+        camComp->SetAimDirectionXZ(m_AimDirectionXZ * lookAheadWeight);
         m_PackZoomTimer += deltaTime;
         if (!m_PackZoomInitialized || m_PackZoomTimer >= 0.125f) {
             m_PackZoomInitialized = true;

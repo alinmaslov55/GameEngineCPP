@@ -184,8 +184,12 @@ void UIRadialWheelComponent::Update(float deltaTime) {
     }
 
     // Mouse click or Gamepad South confirm
-    if (Input::IsMouseButtonJustPressed(SDL_BUTTON_LEFT) ||
-        Input::IsGamepadButtonJustPressed(SDL_GAMEPAD_BUTTON_SOUTH)) {
+    if (Input::IsMouseButtonJustPressed(SDL_BUTTON_LEFT)) {
+        if (ActiveWedge >= 0) {
+            Input::ConsumeMouseButton(SDL_BUTTON_LEFT);
+            ConfirmSelection(ActiveWedge);
+        }
+    } else if (Input::IsGamepadButtonJustPressed(SDL_GAMEPAD_BUTTON_SOUTH)) {
         if (ActiveWedge >= 0) {
             ConfirmSelection(ActiveWedge);
         }

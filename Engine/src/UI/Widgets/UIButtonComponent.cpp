@@ -260,6 +260,7 @@ void UIButtonComponent::Update(float /*deltaTime*/) {
         : ContainsScreenPoint(mousePos, vpW, vpH);
     if (inside) {
         if (Input::IsMouseButtonJustPressed(SDL_BUTTON_LEFT)) {
+            Input::ConsumeMouseButton(SDL_BUTTON_LEFT);
             SetFocusedButton(this);
             SetState(ButtonState::Pressed);
         } else if (Input::IsMouseButtonJustReleased(SDL_BUTTON_LEFT)) {

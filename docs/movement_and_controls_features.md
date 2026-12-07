@@ -30,8 +30,8 @@
 | **`MOV-03`** | **Attack–Movement Coupling & Facing Lock Windows** | All | **P1** | `DONE` | `WeaponController.h/.cpp`, `PlayerController.cpp` |
 | **`MOV-04`** | **Input Binding Hygiene, Action Isolation & Radial Wheel Gate** | All | **P0** | `DONE` | `InputActionMap.cpp`, `UIRadialWheelComponent.cpp`, `StructurePlacerComponent.cpp`, `TorchComponent.cpp`, `SanctuaryStationComponent.cpp` |
 | **`MOV-05`** | **Cursor Foot-Deadzone & Anti-Spin Aim Hysteresis** | Mouse + KB | **P0** | `DONE` | `Input.cpp`, `PlayerController.cpp` |
-| **`MOV-06`** | **Distance-Weighted Cursor Camera Look-Ahead** | Mouse + KB | **P1** | `TODO` | `PlayerController.cpp`, `CameraComponent.cpp` |
-| **`MOV-07`** | **UI / Radial Wheel Pointer Input Consumption** | Mouse + KB | **P0** | `TODO` | `Input.h/.cpp`, `UIRadialWheelComponent.cpp`, `WeaponController.cpp` |
+| **`MOV-06`** | **Distance-Weighted Cursor Camera Look-Ahead** | Mouse + KB | **P1** | `DONE` | `PlayerController.cpp`, `CameraComponent.cpp` |
+| **`MOV-07`** | **UI / Radial Wheel Pointer Input Consumption** | Mouse + KB | **P0** | `DONE` | `Input.h/.cpp`, `UIRadialWheelComponent.cpp`, `WeaponController.cpp` |
 | **`MOV-08`** | **`KeyboardOnly` Device Mode & Mouse-Idle Aim Fallback** | Keyboard-Only | **P0** | `TODO` | `Input.h/.cpp`, `PlayerController.cpp` |
 | **`MOV-09`** | **Rebindable Movement, Arrow-Key / Twin-Stick Keyboard Layouts** | Keyboard-Only | **P0** | `TODO` | `Input.h/.cpp`, `InputActionMap.cpp`, `RuneCasterComponent.cpp`, `TorchComponent.cpp`, `SanctuaryStationComponent.cpp` |
 | **`MOV-10`** | **8-Way Aim Smoothing, Strafe-Lock & Forward Cone Aim-Assist** | Keyboard-Only | **P1** | `TODO` | `PlayerController.cpp`, `WeaponController.cpp`, `UIRadialWheelComponent.cpp` |
@@ -154,7 +154,7 @@ flowchart TD
   - Holding the mouse cursor directly over the player while walking or standing produces zero sprite flipping or socket jitter.
 
 #### `MOV-06` — Distance-Weighted Cursor Camera Look-Ahead
-- **Status:** `TODO` | **Priority:** `P1`
+- **Status:** `DONE` | **Priority:** `P1`
 - **Problem:**
   - `PlayerController` passes unit-length `m_AimDirectionXZ` to `CameraComponent::SetAimDirectionXZ()`, so the camera shifts by the full `AimLookAheadDistance` even when the cursor is only a few pixels away from the character.
 - **Feature Requirements:**
@@ -164,7 +164,7 @@ flowchart TD
   - Close-range kiting around the player keeps the camera calm and centered; moving the cursor toward screen edges smoothly pans ahead in the aim direction.
 
 #### `MOV-07` — UI / Radial Wheel Pointer Input Consumption
-- **Status:** `TODO` | **Priority:** `P0`
+- **Status:** `DONE` | **Priority:** `P0`
 - **Problem:**
   - Clicking `LMB` to confirm a radial wheel wedge (`UIRadialWheelComponent.cpp:192`) or interact with HUD/overlay buttons also fires `WeaponController`'s `"Attack"` (`SDL_BUTTON_LEFT`) in the same frame.
 - **Feature Requirements:**

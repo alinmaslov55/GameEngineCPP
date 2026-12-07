@@ -28,6 +28,7 @@ struct InputState {
     std::array<bool, kMaxMouseButtons> CurrMouseButtons{};
     std::array<bool, kMaxMouseButtons> PrevMouseButtons{};
     std::array<bool, kMaxMouseButtons> LatchedMouseButtonsDown{};
+    std::array<bool, kMaxMouseButtons> ConsumedMouseButtons{};
     glm::vec2 MousePosition{0.0f, 0.0f};
     float ScrollDeltaX = 0.0f;
     float ScrollDeltaY = 0.0f;
@@ -61,6 +62,7 @@ struct InputState {
         CurrMouseButtons.fill(false);
         PrevMouseButtons.fill(false);
         LatchedMouseButtonsDown.fill(false);
+        ConsumedMouseButtons.fill(false);
         MousePosition = { 0.0f, 0.0f };
         ScrollDeltaX = 0.0f;
         ScrollDeltaY = 0.0f;
@@ -131,8 +133,11 @@ bool EvaluateBinding(const ActionBinding& binding, bool usePrevious) noexcept {
     if (IsValidScancode(binding.SecondaryKey) && keys[static_cast<size_t>(binding.SecondaryKey)]) {
         return true;
     }
-    if (IsValidMouseButton(binding.MouseButton) && mouse[static_cast<size_t>(binding.MouseButton)]) {
-        return true;
+    if (IsValidMouseButton(binding.MouseButton)) {
+        const size_t btnIdx = static_cast<size_t>(binding.MouseButton);
+        if (mouse[btnIdx] && (usePrevious || !s_State.ConsumedMouseButtons[btnIdx])) {
+            return true;
+        }
     }
     if (IsValidGamepadButton(binding.PadButton) && padBtns[static_cast<size_t>(binding.PadButton)]) {
         return true;
@@ -182,6 +187,7 @@ void Input::BeginFrame() {
     s_State.ScrollDeltaY = 0.0f;
     s_State.LatchedKeysDown.fill(false);
     s_State.LatchedMouseButtonsDown.fill(false);
+    s_State.ConsumedMouseButtons.fill(false);
     s_State.LatchedPadButtonsDown.fill(false);
 }
 
@@ -493,6 +499,19 @@ void Input::SetGameplayInputBlocked(bool blocked) noexcept {
 
 bool Input::IsGameplayInputBlocked() noexcept {
     return s_State.GameplayInputBlocked;
+}
+
+void Input::ConsumeMouseButton(int button) noexcept {
+    if (IsValidMouseButton(button)) {
+        s_State.ConsumedMouseButtons[static_cast<size_t>(button)] = true;
+    }
+}
+
+bool Input::IsMouseButtonConsumed(int button) noexcept {
+    if (!IsValidMouseButton(button)) {
+        return false;
+    }
+    return s_State.ConsumedMouseButtons[static_cast<size_t>(button)];
 }
 
 void Input::UnbindAction(std::string_view actionName) {
