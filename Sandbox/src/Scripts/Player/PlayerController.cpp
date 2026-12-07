@@ -2,6 +2,7 @@
 
 #include "Scripts/Combat/CombatMath.h"
 #include "Scripts/Player/PlayerStatsComponent.h"
+#include "Scripts/Weapons/WeaponController.h"
 
 #include <Engine/Animation/Animator.h>
 #include <Engine/Audio/AudioSource.h>
@@ -80,14 +81,27 @@ bool PlayerController::TriggerDodgeRoll(const glm::vec2& directionXZ) {
     m_LastFacingXZ = dir;
     m_DodgeTimer = dodgeDuration;
     m_DodgeCooldownTimer = dodgeCooldown;
+    m_DodgeBufferTimer = 0.0f;
     m_InvulnTimer = dodgeDuration;
 
     auto* go = GetGameObject();
+    if (go) {
+        if (auto* wc = go->GetComponent<WeaponController>()) {
+            wc->CancelForDodge();
+        }
+        if (auto* sr = go->GetComponent<Engine::SpriteRenderer>()) {
+            if (m_DodgeDirXZ.x < -0.05f) {
+                sr->SetFlipX(true);
+            } else if (m_DodgeDirXZ.x > 0.05f) {
+                sr->SetFlipX(false);
+            }
+        }
+    }
     auto* transform = go ? go->GetTransform() : nullptr;
     auto* rb = go ? go->GetComponent<Engine::Rigidbody2D>() : nullptr;
     if (rb && rb->Type == Engine::Rigidbody2D::BodyType::Dynamic) {
         rb->SetLinearDampingRuntime(dodgeLinearDamping);
-        rb->SetVelocityXZ(m_DodgeDirXZ * dodgeSpeed);
+        rb->SetVelocityXZ(m_DodgeDirXZ * (dodgeSpeed * 1.15f));
         if (rb->UseGravityY && (!transform || rb->IsGrounded(transform->position.y))) {
             rb->LaunchVertical(dodgeHopVelocity);
         }
@@ -176,11 +190,22 @@ void PlayerController::FixedUpdate(float fixedDt) {
             speedMultiplier *= effectiveMove;
         }
     }
+    if (auto* wc = go->GetComponent<WeaponController>()) {
+        speedMultiplier *= wc->GetMovementSpeedMultiplier();
+    }
     m_EffectiveMoveSpeed = moveSpeed * speedMultiplier;
 
     if (m_DodgeTimer > 0.0f) {
         rb->SetLinearDampingRuntime(dodgeLinearDamping);
-        rb->SetVelocityXZ(m_DodgeDirXZ * dodgeSpeed);
+        const float progress = std::clamp(1.0f - (m_DodgeTimer / std::max(1e-4f, dodgeDuration)), 0.0f, 1.0f);
+        const float curveScale = 1.15f - 0.50f * (progress * progress);
+        const float targetDodgeSpeed = dodgeSpeed * curveScale;
+
+        // Preserve perpendicular tangent velocity from Box2D wall contacts so diagonal dodges slide smoothly
+        const glm::vec2 curVel = rb->GetVelocityXZ();
+        const float alongSpeed = glm::dot(curVel, m_DodgeDirXZ);
+        const glm::vec2 tangentVel = curVel - m_DodgeDirXZ * alongSpeed;
+        rb->SetVelocityXZ(m_DodgeDirXZ * targetDodgeSpeed + tangentVel * 0.85f);
         return;
     }
 
@@ -229,6 +254,9 @@ void PlayerController::Update(float deltaTime) {
     if (m_DodgeCooldownTimer > 0.0f) {
         m_DodgeCooldownTimer = std::max(0.0f, m_DodgeCooldownTimer - deltaTime);
     }
+    if (m_DodgeBufferTimer > 0.0f) {
+        m_DodgeBufferTimer = std::max(0.0f, m_DodgeBufferTimer - deltaTime);
+    }
     if (m_InvulnTimer > 0.0f) {
         m_InvulnTimer = std::max(0.0f, m_InvulnTimer - deltaTime);
     }
@@ -239,12 +267,20 @@ void PlayerController::Update(float deltaTime) {
         m_LastFacingXZ = glm::normalize(glm::vec2(movement.x, movement.z));
     }
 
-    // Dodge Roll (Space / Left Shift / Gamepad A)
+    // Dodge Roll (Space / Left Shift / Gamepad A) with 120ms input buffer
     if (Engine::Input::IsActionJustPressed("Dodge")) {
         const glm::vec2 dashDir = isMoving
             ? glm::normalize(glm::vec2(movement.x, movement.z))
             : m_AimDirectionXZ;
-        TriggerDodgeRoll(dashDir);
+        if (!TriggerDodgeRoll(dashDir)) {
+            m_DodgeBufferTimer = dodgeBufferWindow;
+            m_BufferedDodgeDirXZ = dashDir;
+        }
+    } else if (m_DodgeBufferTimer > 0.0f && m_DodgeTimer <= 0.0f && m_DodgeCooldownTimer <= 0.0f) {
+        const glm::vec2 execDir = isMoving
+            ? glm::normalize(glm::vec2(movement.x, movement.z))
+            : m_BufferedDodgeDirXZ;
+        TriggerDodgeRoll(execDir);
     }
 
     // Fallback vertical integration if no dynamic Rigidbody2D handles vertical physics
@@ -353,7 +389,12 @@ void PlayerController::UpdateAimAndSockets(Engine::Transform* transform, const E
     const glm::vec3 worldPos = transform->GetWorldPosition();
     const glm::vec2 posXZ{ worldPos.x, worldPos.z };
 
-    if (selfCam && selfCam->IsEnabled()) {
+    auto* wc = go ? go->GetComponent<WeaponController>() : nullptr;
+    const bool facingLocked = IsDodging() || (wc && wc->IsFacingLocked());
+
+    if (IsDodging()) {
+        m_AimDirectionXZ = m_DodgeDirXZ;
+    } else if (selfCam && selfCam->IsEnabled()) {
         m_AimDirectionXZ = Engine::Input::ResolveAimDirectionXZ(
             selfCam->Camera, posXZ, m_LastFacingXZ);
     } else if (auto* scene = go ? go->GetScene() : nullptr) {
@@ -368,11 +409,13 @@ void PlayerController::UpdateAimAndSockets(Engine::Transform* transform, const E
 
     m_AimDirectionXZ = Sandbox::CombatMath::SafeNormalizeXZ(m_AimDirectionXZ, m_LastFacingXZ);
 
-    if (auto* sr = go->GetComponent<Engine::SpriteRenderer>()) {
-        if (m_AimDirectionXZ.x < -0.05f) {
-            sr->SetFlipX(true);
-        } else if (m_AimDirectionXZ.x > 0.05f) {
-            sr->SetFlipX(false);
+    if (!facingLocked) {
+        if (auto* sr = go->GetComponent<Engine::SpriteRenderer>()) {
+            if (m_AimDirectionXZ.x < -0.05f) {
+                sr->SetFlipX(true);
+            } else if (m_AimDirectionXZ.x > 0.05f) {
+                sr->SetFlipX(false);
+            }
         }
     }
 

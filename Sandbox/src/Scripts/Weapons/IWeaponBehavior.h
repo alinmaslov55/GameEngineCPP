@@ -16,6 +16,8 @@ struct WeaponArchetypeConfig {
     bool IsFire = false;
     int MaxFrenzyStacks = 0;
     float FrenzyDecaySec = 3.0f;
+    float WindupMoveSpeedMultiplier = 0.80f;
+    float CleaveLungeImpulse = 2.5f;
     const char* SwingSfxPath = "assets/audio/sfx_maul_swing.wav";
 };
 

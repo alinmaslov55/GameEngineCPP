@@ -26,6 +26,7 @@ public:
     float dodgeSpeed = 11.5f;
     float dodgeDuration = 0.22f;
     float dodgeCooldown = 0.65f;
+    float dodgeBufferWindow = 0.12f;
     float dodgeHopVelocity = 4.2f;
     float dodgeLinearDamping = 1.5f;
 
@@ -66,6 +67,7 @@ private:
     float m_DustTimer = 0.0f;
     float m_DodgeTimer = 0.0f;
     float m_DodgeCooldownTimer = 0.0f;
+    float m_DodgeBufferTimer = 0.0f;
     float m_InvulnTimer = 0.0f;
     float m_EffectiveMoveSpeed = 4.2f;
     float m_PackZoomTimer = 0.0f;
@@ -78,6 +80,7 @@ private:
     glm::vec2 m_LastFacingXZ{ 0.0f, 1.0f };
     glm::vec2 m_AimDirectionXZ{ 0.0f, 1.0f };
     glm::vec2 m_DodgeDirXZ{ 0.0f, 1.0f };
+    glm::vec2 m_BufferedDodgeDirXZ{ 0.0f, 1.0f };
     std::vector<Engine::GameObject*> m_NearbyEnemiesScratch;
 };
 

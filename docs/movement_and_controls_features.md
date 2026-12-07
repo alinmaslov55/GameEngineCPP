@@ -26,8 +26,8 @@
 | ID | Feature Name | Control Scheme | Priority | Status | Primary Files |
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | **`MOV-01`** | **Counter-Steering Acceleration & SOCD (Last-Key-Wins)** | All | **P0** | `DONE` | `Input.cpp`, `PlayerController.cpp` |
-| **`MOV-02`** | **Dodge Input Buffering, Velocity Curve & Wall-Slide** | All | **P0** | `TODO` | `PlayerController.h/.cpp`, `WeaponController.cpp` |
-| **`MOV-03`** | **Attack–Movement Coupling & Facing Lock Windows** | All | **P1** | `TODO` | `WeaponController.h/.cpp`, `PlayerController.cpp` |
+| **`MOV-02`** | **Dodge Input Buffering, Velocity Curve & Wall-Slide** | All | **P0** | `DONE` | `PlayerController.h/.cpp`, `WeaponController.cpp` |
+| **`MOV-03`** | **Attack–Movement Coupling & Facing Lock Windows** | All | **P1** | `DONE` | `WeaponController.h/.cpp`, `PlayerController.cpp` |
 | **`MOV-04`** | **Input Binding Hygiene, Action Isolation & Radial Wheel Gate** | All | **P0** | `TODO` | `InputActionMap.cpp`, `UIRadialWheelComponent.cpp`, `StructurePlacerComponent.cpp`, `TorchComponent.cpp`, `SanctuaryStationComponent.cpp` |
 | **`MOV-05`** | **Cursor Foot-Deadzone & Anti-Spin Aim Hysteresis** | Mouse + KB | **P0** | `TODO` | `Input.cpp`, `PlayerController.cpp` |
 | **`MOV-06`** | **Distance-Weighted Cursor Camera Look-Ahead** | Mouse + KB | **P1** | `TODO` | `PlayerController.cpp`, `CameraComponent.cpp` |
@@ -98,7 +98,7 @@ flowchart TD
   - Reversing 180° reaches opposite max speed noticeably faster than starting from rest, without erasing knockback impulses.
 
 #### `MOV-02` — Dodge Input Buffering, Velocity Curve & Wall-Slide
-- **Status:** `TODO` | **Priority:** `P0`
+- **Status:** `DONE` | **Priority:** `P0`
 - **Problem:**
   - Pressing `Dodge` slightly before `m_DodgeCooldownTimer` expires drops the input completely (unlike `WeaponController::m_AttackBuffered`).
   - During dodge, `FixedUpdate()` unconditionally overwrites `rb->SetVelocityXZ(m_DodgeDirXZ * dodgeSpeed)` every tick for `0.22s`, creating an abrupt stop and slamming dead-on into corners instead of sliding.
@@ -112,7 +112,7 @@ flowchart TD
   - Dodging during weapon recovery immediately aborts recovery and launches the roll.
 
 #### `MOV-03` — Attack–Movement Coupling & Facing Lock Windows
-- **Status:** `TODO` | **Priority:** `P1`
+- **Status:** `DONE` | **Priority:** `P1`
 - **Problem:**
   - `WeaponController` has no movement feel modifiers (no subtle forward lunge step, no speed modulation during heavy windups, and no facing/flip lock during active swing or dodge).
   - Players can trigger attacks mid-dodge or visually flip backward mid-swing if the aim vector crosses behind them.

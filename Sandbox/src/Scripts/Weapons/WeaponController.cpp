@@ -13,6 +13,7 @@
 #include <Engine/Core/Input/Input.h>
 #include <Engine/Core/Time.h>
 #include <Engine/Data/GameplayData.h>
+#include <Engine/Physics/Components/PhysicsComponents.h>
 #include <Engine/Physics/PhysicsLayer.h>
 #include <Engine/Physics/PhysicsQueries.h>
 #include <Engine/Scene/Components/FoliageWindComponents.h>
@@ -80,6 +81,18 @@ int WeaponController::GetFrenzyStacks() const noexcept {
     return m_FrenzyStacks;
 }
 
+float WeaponController::GetMovementSpeedMultiplier() const noexcept {
+    if (m_Phase == SwingPhase::Windup || m_Phase == SwingPhase::ActiveCleave) {
+        const auto& cfg = (m_Behavior ? *m_Behavior : WeaponArchetypeRegistry::Resolve(m_Weapon.WeaponType)).GetConfig();
+        return cfg.WindupMoveSpeedMultiplier;
+    }
+    return 1.0f;
+}
+
+bool WeaponController::IsFacingLocked() const noexcept {
+    return m_Phase == SwingPhase::Windup || m_Phase == SwingPhase::ActiveCleave;
+}
+
 void WeaponController::AddSwingArcBonus(float extraDeg) noexcept {
     if (std::isfinite(extraDeg) && extraDeg > 0.0f) {
         m_Weapon.SwingArcDeg = std::min(360.0f, m_Weapon.SwingArcDeg + extraDeg);
@@ -96,11 +109,28 @@ void WeaponController::ClearAimOverrideXZ() noexcept {
 }
 
 bool WeaponController::RequestAttack() {
+    if (auto* go = GetGameObject()) {
+        if (auto* pc = go->GetComponent<PlayerController>(); pc && pc->IsDodging()) {
+            m_AttackBuffered = true;
+            return false;
+        }
+    }
     if (m_Phase == SwingPhase::Idle) {
         StartSwing();
         return true;
     }
     m_AttackBuffered = true;
+    return false;
+}
+
+bool WeaponController::CancelForDodge() noexcept {
+    if (m_Phase == SwingPhase::Recovery || m_Phase == SwingPhase::Windup) {
+        m_Phase = SwingPhase::Idle;
+        m_PhaseTimer = 0.0f;
+        m_AttackBuffered = false;
+        m_HasCommittedSwingAim = false;
+        return true;
+    }
     return false;
 }
 
@@ -121,6 +151,14 @@ void WeaponController::Update(float deltaTime) {
     }
 
     if (m_Phase == SwingPhase::Idle) {
+        if (m_AttackBuffered) {
+            auto* go = GetGameObject();
+            auto* pc = go ? go->GetComponent<PlayerController>() : nullptr;
+            if (!pc || !pc->IsDodging()) {
+                m_AttackBuffered = false;
+                StartSwing();
+            }
+        }
         return;
     }
 
@@ -133,9 +171,14 @@ void WeaponController::Update(float deltaTime) {
     } else if (m_Phase == SwingPhase::Recovery && m_PhaseTimer <= 0.0f) {
         m_Phase = SwingPhase::Idle;
         m_PhaseTimer = 0.0f;
+        m_HasCommittedSwingAim = false;
         if (m_AttackBuffered) {
-            m_AttackBuffered = false;
-            StartSwing();
+            auto* go = GetGameObject();
+            auto* pc = go ? go->GetComponent<PlayerController>() : nullptr;
+            if (!pc || !pc->IsDodging()) {
+                m_AttackBuffered = false;
+                StartSwing();
+            }
         }
     }
 }
@@ -162,6 +205,16 @@ void WeaponController::StartSwing() {
     m_Phase = SwingPhase::Windup;
     m_PhaseTimer = m_WindupDuration;
     m_AttackBuffered = false;
+
+    if (m_HasAimOverride) {
+        m_CommittedSwingAimXZ = m_AimOverrideXZ;
+        m_HasCommittedSwingAim = true;
+    } else if (auto* go = GetGameObject()) {
+        if (auto* pc = go->GetComponent<PlayerController>()) {
+            m_CommittedSwingAimXZ = pc->GetAimDirectionXZ();
+            m_HasCommittedSwingAim = true;
+        }
+    }
 
     if (auto* go = GetGameObject()) {
         if (auto* ss = go->GetComponent<Engine::SquashStretchComponent>()) {
@@ -192,10 +245,22 @@ void WeaponController::ExecuteActiveCleave() {
     glm::vec2 aimXZ{ 1.0f, 0.0f };
     if (m_HasAimOverride) {
         aimXZ = m_AimOverrideXZ;
+    } else if (m_HasCommittedSwingAim) {
+        aimXZ = m_CommittedSwingAimXZ;
     } else if (auto* pc = go->GetComponent<PlayerController>()) {
         aimXZ = pc->GetAimDirectionXZ();
     }
     aimXZ = SafeNormalizeXZ(aimXZ);
+
+    const auto& behavior = m_Behavior ? *m_Behavior : WeaponArchetypeRegistry::Resolve(m_Weapon.WeaponType);
+    const auto& cfg = behavior.GetConfig();
+
+    if (cfg.CleaveLungeImpulse > 0.0f) {
+        if (auto* rb = go->GetComponent<Engine::Rigidbody2D>();
+            rb && rb->Type == Engine::Rigidbody2D::BodyType::Dynamic && rb->RuntimeBody.IsValid()) {
+            rb->ApplyImpulseXZ(aimXZ * cfg.CleaveLungeImpulse);
+        }
+    }
 
     m_HitScratch.clear();
     const uint64_t hitMask = Engine::PhysicsLayer::Enemy |
@@ -203,9 +268,6 @@ void WeaponController::ExecuteActiveCleave() {
                              Engine::PhysicsLayer::LowObstacle;
     Engine::PhysicsQueries::OverlapArcXZ(
         *scene, originXZ, aimXZ, m_Weapon.Reach, m_Weapon.SwingArcDeg * 0.5f, hitMask, m_HitScratch);
-
-    const auto& behavior = m_Behavior ? *m_Behavior : WeaponArchetypeRegistry::Resolve(m_Weapon.WeaponType);
-    const auto& cfg = behavior.GetConfig();
 
     float bonusDamage = 0.0f;
     float bonusKnockback = 0.0f;
