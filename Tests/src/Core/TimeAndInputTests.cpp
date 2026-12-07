@@ -159,8 +159,8 @@ TEST(InputTest, ActiveDeviceAutoSwitching) {
     Engine::Input::OnMouseMotionEvent(0.5f, 0.5f);
     EXPECT_EQ(Engine::Input::GetActiveDeviceMode(), Engine::InputDeviceMode::Gamepad);
 
-    // Intentional mouse movement switches back to KeyboardMouse
-    Engine::Input::OnMouseMotionEvent(4.0f, 1.0f);
+    // Intentional mouse movement (> 25px) switches back to KeyboardMouse
+    Engine::Input::OnMouseMotionEvent(20.0f, 10.0f);
     EXPECT_EQ(Engine::Input::GetActiveDeviceMode(), Engine::InputDeviceMode::KeyboardMouse);
 
     // Gamepad button switches to Gamepad, wheel scroll switches back to KeyboardMouse
@@ -671,6 +671,35 @@ TEST(InputTest, ConsumeMouseButtonBlocksActionAndResetsNextFrame) {
     Engine::Input::BeginFrame();
     EXPECT_FALSE(Engine::Input::IsMouseButtonConsumed(SDL_BUTTON_LEFT));
     EXPECT_TRUE(Engine::Input::IsActionPressed("Attack"));
+}
+
+TEST(InputTest, KeyboardOnlyModeAndMouseIdleFallback) {
+    ScopedInputSession input;
+
+    Engine::PerspectiveCamera cam(32.0f, 16.0f / 9.0f, 0.1f, 250.0f);
+    cam.SetFocalPoint({ 0.0f, 0.0f, 0.0f });
+    cam.SetDistance(15.0f);
+    cam.SetPitchDegrees(45.0f);
+    cam.SetYawDegrees(0.0f);
+    Engine::Input::SetViewportRect({ 0.0f, 0.0f }, { 1280.0f, 720.0f });
+    Engine::Input::SetMousePositionForTesting({ 1200.0f, 360.0f }); // Parked far right
+
+    // Auto mode: keyboard activity + >1.25s idle transitions KeyboardMouse -> KeyboardOnly
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_W, true);
+    Engine::Input::AdvanceDeviceIdleTimers(1.30f);
+    EXPECT_EQ(Engine::Input::GetActiveDeviceMode(), Engine::InputDeviceMode::KeyboardOnly);
+
+    // In KeyboardOnly, parked mouse is ignored and fallback (or arrow keys) is used
+    const glm::vec2 fallback{ 0.0f, 1.0f };
+    const glm::vec2 aim = Engine::Input::ResolveAimDirectionXZ(cam, { 0.0f, 0.0f }, fallback);
+    EXPECT_NEAR(aim.x, fallback.x, 1e-4f);
+    EXPECT_NEAR(aim.y, fallback.y, 1e-4f);
+
+    // Mouse click switches back to KeyboardMouse
+    Engine::Input::BeginFrame();
+    Engine::Input::OnMouseButtonEvent(SDL_BUTTON_LEFT, true);
+    EXPECT_EQ(Engine::Input::GetActiveDeviceMode(), Engine::InputDeviceMode::KeyboardMouse);
 }
 
 } // namespace

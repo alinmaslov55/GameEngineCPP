@@ -248,6 +248,8 @@ void PlayerController::Update(float deltaTime) {
     auto* transform = go ? go->GetTransform() : nullptr;
     if (!transform || !std::isfinite(deltaTime) || deltaTime <= 0.0f) return;
 
+    Engine::Input::AdvanceDeviceIdleTimers(deltaTime);
+
     auto* animator = go->GetComponent<Engine::Animator>();
     auto* rb = go->GetComponent<Engine::Rigidbody2D>();
 
@@ -406,17 +408,21 @@ void PlayerController::UpdateAimAndSockets(Engine::Transform* transform, const E
     auto* wc = go ? go->GetComponent<WeaponController>() : nullptr;
     const bool facingLocked = IsDodging() || (wc && wc->IsFacingLocked());
 
+    const glm::vec2 aimFallback = (Engine::Input::GetActiveDeviceMode() == Engine::InputDeviceMode::KeyboardOnly)
+        ? m_LastFacingXZ
+        : m_AimDirectionXZ;
+
     if (IsDodging()) {
         m_AimDirectionXZ = m_DodgeDirXZ;
     } else if (selfCam && selfCam->IsEnabled()) {
         m_AimDirectionXZ = Engine::Input::ResolveAimDirectionXZ(
-            selfCam->Camera, posXZ, m_AimDirectionXZ);
+            selfCam->Camera, posXZ, aimFallback);
     } else if (auto* scene = go ? go->GetScene() : nullptr) {
         m_AimDirectionXZ = Engine::Input::ResolveAimDirectionXZ(
-            scene->GetActiveCamera(), posXZ, m_AimDirectionXZ);
+            scene->GetActiveCamera(), posXZ, aimFallback);
     } else if (auto activeScene = Engine::SceneManager::GetActiveScene()) {
         m_AimDirectionXZ = Engine::Input::ResolveAimDirectionXZ(
-            activeScene->GetActiveCamera(), posXZ, m_AimDirectionXZ);
+            activeScene->GetActiveCamera(), posXZ, aimFallback);
     } else {
         m_AimDirectionXZ = m_LastFacingXZ;
     }

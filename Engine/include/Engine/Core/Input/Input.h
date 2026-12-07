@@ -16,7 +16,15 @@ class PerspectiveCamera;
 
 enum class InputDeviceMode : uint8_t {
     KeyboardMouse = 0,
-    Gamepad = 1
+    Gamepad = 1,
+    KeyboardOnly = 2
+};
+
+enum class ControlSchemePreference : uint8_t {
+    Auto = 0,
+    KeyboardMouse = 1,
+    KeyboardOnly = 2,
+    Gamepad = 3
 };
 
 class Input {
@@ -38,6 +46,9 @@ public:
     static float GetMouseScrollDeltaX() noexcept;
     static float GetMouseScrollDeltaY() noexcept;
     static InputDeviceMode GetActiveDeviceMode() noexcept;
+    static void SetControlSchemePreference(ControlSchemePreference pref) noexcept;
+    [[nodiscard]] static ControlSchemePreference GetControlSchemePreference() noexcept;
+    static void AdvanceDeviceIdleTimers(float deltaTime) noexcept;
 
     // Gamepad (one player)
     static bool IsGamepadConnected();

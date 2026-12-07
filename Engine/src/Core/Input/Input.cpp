@@ -13,7 +13,8 @@ namespace {
 constexpr size_t kMaxMouseButtons = InputActionMap::kMaxMouseButtons;
 constexpr float kTriggerPressThreshold = 0.5f;
 constexpr float kDeviceSwitchAxisThreshold = 0.25f;
-constexpr float kDeviceSwitchMouseMotionThreshold = 2.0f;
+constexpr float kDeviceSwitchMouseMotionThreshold = 25.0f;
+constexpr float kMouseIdleToKeyboardOnlySec = 1.25f;
 constexpr float kLegacySingleAxisDeadzone = 8000.0f / 32767.0f;
 constexpr float kAimStickDeadzone = 0.20f;
 constexpr float kCursorFootDeadzone = 0.35f;
@@ -40,6 +41,10 @@ struct InputState {
     std::array<float, SDL_GAMEPAD_AXIS_COUNT> PrevPadAxes{};
 
     InputDeviceMode ActiveDeviceMode = InputDeviceMode::KeyboardMouse;
+    ControlSchemePreference SchemePreference = ControlSchemePreference::Auto;
+    float MouseIdleTimer = 0.0f;
+    float AccumulatedMouseTravelPx = 0.0f;
+    bool KeyboardActivityThisFrame = false;
     bool GamepadConnectedForTesting = false;
     bool GameplayInputBlocked = false;
 
@@ -72,6 +77,10 @@ struct InputState {
         CurrPadAxes.fill(0.0f);
         PrevPadAxes.fill(0.0f);
         ActiveDeviceMode = InputDeviceMode::KeyboardMouse;
+        SchemePreference = ControlSchemePreference::Auto;
+        MouseIdleTimer = 0.0f;
+        AccumulatedMouseTravelPx = 0.0f;
+        KeyboardActivityThisFrame = false;
         GamepadConnectedForTesting = false;
         GameplayInputBlocked = false;
         ViewportTopLeft = { 0.0f, 0.0f };
@@ -259,7 +268,13 @@ void Input::OnMouseWheel(float wheelX, float wheelY) {
 
 void Input::OnKeyEvent(bool pressed) {
     if (pressed) {
-        s_State.ActiveDeviceMode = InputDeviceMode::KeyboardMouse;
+        s_State.KeyboardActivityThisFrame = true;
+        if (s_State.SchemePreference == ControlSchemePreference::Auto &&
+            s_State.ActiveDeviceMode == InputDeviceMode::Gamepad) {
+            s_State.ActiveDeviceMode = (s_State.MouseIdleTimer >= kMouseIdleToKeyboardOnlySec)
+                ? InputDeviceMode::KeyboardOnly
+                : InputDeviceMode::KeyboardMouse;
+        }
     }
 }
 
@@ -269,7 +284,13 @@ void Input::OnKeyEvent(SDL_Scancode key, bool pressed) {
     }
     const size_t idx = static_cast<size_t>(key);
     if (pressed) {
-        s_State.ActiveDeviceMode = InputDeviceMode::KeyboardMouse;
+        s_State.KeyboardActivityThisFrame = true;
+        if (s_State.SchemePreference == ControlSchemePreference::Auto &&
+            s_State.ActiveDeviceMode == InputDeviceMode::Gamepad) {
+            s_State.ActiveDeviceMode = (s_State.MouseIdleTimer >= kMouseIdleToKeyboardOnlySec)
+                ? InputDeviceMode::KeyboardOnly
+                : InputDeviceMode::KeyboardMouse;
+        }
         s_State.LatchedKeysDown[idx] = true;
         if (!s_State.CurrKeys[idx] && s_State.KeyPressOrder[idx] == 0) {
             s_State.KeyPressOrder[idx] = s_State.NextKeyPressSeq++;
@@ -281,13 +302,21 @@ void Input::OnKeyEvent(SDL_Scancode key, bool pressed) {
 
 void Input::OnMouseButtonEvent(bool pressed) {
     if (pressed) {
-        s_State.ActiveDeviceMode = InputDeviceMode::KeyboardMouse;
+        s_State.MouseIdleTimer = 0.0f;
+        s_State.AccumulatedMouseTravelPx = 0.0f;
+        if (s_State.SchemePreference == ControlSchemePreference::Auto) {
+            s_State.ActiveDeviceMode = InputDeviceMode::KeyboardMouse;
+        }
     }
 }
 
 void Input::OnMouseButtonEvent(int button, bool pressed) {
     if (pressed) {
-        s_State.ActiveDeviceMode = InputDeviceMode::KeyboardMouse;
+        s_State.MouseIdleTimer = 0.0f;
+        s_State.AccumulatedMouseTravelPx = 0.0f;
+        if (s_State.SchemePreference == ControlSchemePreference::Auto) {
+            s_State.ActiveDeviceMode = InputDeviceMode::KeyboardMouse;
+        }
         if (button >= 1 && static_cast<size_t>(button) < kMaxMouseButtons) {
             s_State.LatchedMouseButtonsDown[static_cast<size_t>(button)] = true;
         }
@@ -443,6 +472,45 @@ float Input::GetMouseScrollDeltaY() noexcept {
 
 InputDeviceMode Input::GetActiveDeviceMode() noexcept {
     return s_State.ActiveDeviceMode;
+}
+
+void Input::SetControlSchemePreference(ControlSchemePreference pref) noexcept {
+    s_State.SchemePreference = pref;
+    switch (pref) {
+    case ControlSchemePreference::KeyboardMouse:
+        s_State.ActiveDeviceMode = InputDeviceMode::KeyboardMouse;
+        break;
+    case ControlSchemePreference::KeyboardOnly:
+        s_State.ActiveDeviceMode = InputDeviceMode::KeyboardOnly;
+        break;
+    case ControlSchemePreference::Gamepad:
+        s_State.ActiveDeviceMode = InputDeviceMode::Gamepad;
+        break;
+    case ControlSchemePreference::Auto:
+    default:
+        break;
+    }
+}
+
+ControlSchemePreference Input::GetControlSchemePreference() noexcept {
+    return s_State.SchemePreference;
+}
+
+void Input::AdvanceDeviceIdleTimers(float deltaTime) noexcept {
+    if (s_State.SchemePreference != ControlSchemePreference::Auto) {
+        SetControlSchemePreference(s_State.SchemePreference);
+        s_State.KeyboardActivityThisFrame = false;
+        return;
+    }
+    if (std::isfinite(deltaTime) && deltaTime > 0.0f) {
+        s_State.MouseIdleTimer += deltaTime;
+        if (s_State.ActiveDeviceMode == InputDeviceMode::KeyboardMouse &&
+            s_State.KeyboardActivityThisFrame &&
+            s_State.MouseIdleTimer >= kMouseIdleToKeyboardOnlySec) {
+            s_State.ActiveDeviceMode = InputDeviceMode::KeyboardOnly;
+        }
+    }
+    s_State.KeyboardActivityThisFrame = false;
 }
 
 bool Input::IsGamepadConnected() {
@@ -662,6 +730,29 @@ glm::vec2 Input::ResolveAimDirectionXZ(const PerspectiveCamera& camera,
         return safeFallback;
     }
 
+    if (s_State.ActiveDeviceMode == InputDeviceMode::KeyboardOnly) {
+        auto resolveAimAxis = [](SDL_Scancode negKey, SDL_Scancode posKey) noexcept -> float {
+            const bool negHeld = IsKeyPressed(negKey);
+            const bool posHeld = IsKeyPressed(posKey);
+            if (negHeld && posHeld) {
+                const uint64_t negSeq = s_State.KeyPressOrder[static_cast<size_t>(negKey)];
+                const uint64_t posSeq = s_State.KeyPressOrder[static_cast<size_t>(posKey)];
+                return (posSeq >= negSeq) ? 1.0f : -1.0f;
+            }
+            if (posHeld) return 1.0f;
+            if (negHeld) return -1.0f;
+            return 0.0f;
+        };
+        const glm::vec2 aimKeys(
+            resolveAimAxis(SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT),
+            resolveAimAxis(SDL_SCANCODE_DOWN, SDL_SCANCODE_UP)
+        );
+        if ((aimKeys.x * aimKeys.x + aimKeys.y * aimKeys.y) > 1e-6f) {
+            return NormalizeXZOrDefault(ProjectStickToCameraXZ(camera, aimKeys), safeFallback);
+        }
+        return safeFallback;
+    }
+
     glm::vec2 hitXZ{ 0.0f };
     if (!GetMouseGroundHitXZ(camera, planeY, hitXZ) ||
         !std::isfinite(characterWorldXZ.x) || !std::isfinite(characterWorldXZ.y)) {
@@ -722,7 +813,13 @@ void Input::SetKeyStateForTesting(SDL_Scancode key, bool down) {
     const bool wasDown = s_State.CurrKeys[idx];
     s_State.CurrKeys[idx] = down;
     if (down) {
-        s_State.ActiveDeviceMode = InputDeviceMode::KeyboardMouse;
+        s_State.KeyboardActivityThisFrame = true;
+        if (s_State.SchemePreference == ControlSchemePreference::Auto &&
+            s_State.ActiveDeviceMode == InputDeviceMode::Gamepad) {
+            s_State.ActiveDeviceMode = (s_State.MouseIdleTimer >= kMouseIdleToKeyboardOnlySec)
+                ? InputDeviceMode::KeyboardOnly
+                : InputDeviceMode::KeyboardMouse;
+        }
         if (!wasDown) {
             s_State.KeyPressOrder[idx] = s_State.NextKeyPressSeq++;
         }

@@ -32,7 +32,7 @@
 | **`MOV-05`** | **Cursor Foot-Deadzone & Anti-Spin Aim Hysteresis** | Mouse + KB | **P0** | `DONE` | `Input.cpp`, `PlayerController.cpp` |
 | **`MOV-06`** | **Distance-Weighted Cursor Camera Look-Ahead** | Mouse + KB | **P1** | `DONE` | `PlayerController.cpp`, `CameraComponent.cpp` |
 | **`MOV-07`** | **UI / Radial Wheel Pointer Input Consumption** | Mouse + KB | **P0** | `DONE` | `Input.h/.cpp`, `UIRadialWheelComponent.cpp`, `WeaponController.cpp` |
-| **`MOV-08`** | **`KeyboardOnly` Device Mode & Mouse-Idle Aim Fallback** | Keyboard-Only | **P0** | `TODO` | `Input.h/.cpp`, `PlayerController.cpp` |
+| **`MOV-08`** | **`KeyboardOnly` Device Mode & Mouse-Idle Aim Fallback** | Keyboard-Only | **P0** | `DONE` | `Input.h/.cpp`, `PlayerController.cpp` |
 | **`MOV-09`** | **Rebindable Movement, Arrow-Key / Twin-Stick Keyboard Layouts** | Keyboard-Only | **P0** | `TODO` | `Input.h/.cpp`, `InputActionMap.cpp`, `RuneCasterComponent.cpp`, `TorchComponent.cpp`, `SanctuaryStationComponent.cpp` |
 | **`MOV-10`** | **8-Way Aim Smoothing, Strafe-Lock & Forward Cone Aim-Assist** | Keyboard-Only | **P1** | `TODO` | `PlayerController.cpp`, `WeaponController.cpp`, `UIRadialWheelComponent.cpp` |
 | **`MOV-11`** | **Right-Stick Sticky Aim Hold (Anti-Snap-Back Kiting)** | Controller | **P0** | `TODO` | `Input.h/.cpp`, `PlayerController.cpp` |
@@ -178,7 +178,7 @@ flowchart TD
 ### C. Keyboard-Only Features (`MOV-08` – `MOV-10`)
 
 #### `MOV-08` — `KeyboardOnly` Device Mode & Mouse-Idle Aim Fallback
-- **Status:** `TODO` | **Priority:** `P0`
+- **Status:** `DONE` | **Priority:** `P0`
 - **Problem:**
   - `InputDeviceMode` only has `KeyboardMouse` and `Gamepad`. Any keyboard input forces `KeyboardMouse`, causing `ResolveAimDirectionXZ()` to permanently aim toward the stationary parked mouse cursor even if the user never touches the mouse.
 - **Feature Requirements:**
