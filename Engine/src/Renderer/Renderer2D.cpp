@@ -142,15 +142,16 @@ void SubmitStandeesInternal(
             }
 
             const auto& cmd = commands[batchEnd];
-            const auto* sprite = cmd.sprite;
-            uint32_t texID = 0;
-            if (sprite) {
-                if (const auto& subTexture = sprite->GetSubTexture()) {
-                    if (subTexture->GetTexture()) {
-                        texID = subTexture->GetTexture()->GetRendererID();
+            uint32_t texID = cmd.texID;
+            if (texID == 0) {
+                if (const auto* sprite = cmd.sprite) {
+                    if (const auto& subTexture = sprite->GetSubTexture()) {
+                        if (subTexture->GetTexture()) {
+                            texID = subTexture->GetTexture()->GetRendererID();
+                        }
+                    } else if (const auto& texture = sprite->GetTexture()) {
+                        texID = texture->GetRendererID();
                     }
-                } else if (const auto& texture = sprite->GetTexture()) {
-                    texID = texture->GetRendererID();
                 }
             }
 

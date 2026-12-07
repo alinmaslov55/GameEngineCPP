@@ -1,5 +1,6 @@
 #include "Engine/Terrain/TerrainComponent.h"
 #include "Engine/Terrain/TerrainHelpers.h"
+#include "Engine/Core/Assets/ResourceManager.h"
 #include "Engine/Physics/PhysicsWorld2D.h"
 #include "Engine/Scene/ECS/GameObject.h"
 #include "Engine/Scene/Scene.h"
@@ -143,6 +144,7 @@ void TerrainComponent::SetEdgeDarkening(float darkening) {
 
 void TerrainComponent::SetLayerTexture(uint32_t layerIndex, const std::shared_ptr<Texture>& texture) {
     TerrainHelpers::SetLayerTexture(m_Layers, layerIndex, texture);
+    m_LayerSetHashDirty = true;
     if (layerIndex < MaxLayers) {
         ENGINE_CORE_DEBUG("TerrainComponent: Set layer {} texture '{}'", layerIndex, texture ? texture->GetFilepath() : "nullptr");
     }
@@ -150,6 +152,7 @@ void TerrainComponent::SetLayerTexture(uint32_t layerIndex, const std::shared_pt
 
 void TerrainComponent::SetLayerTexturePath(uint32_t layerIndex, const std::string& path) {
     TerrainHelpers::SetLayerTexturePath(m_Layers, layerIndex, path);
+    m_LayerSetHashDirty = true;
     if (layerIndex < MaxLayers) {
         ENGINE_CORE_DEBUG("TerrainComponent: Set layer {} texture path '{}'", layerIndex, path);
     }
@@ -157,10 +160,12 @@ void TerrainComponent::SetLayerTexturePath(uint32_t layerIndex, const std::strin
 
 void TerrainComponent::SetLayerHeightMapPath(uint32_t layerIndex, const std::string& path) {
     TerrainHelpers::SetLayerHeightMapPath(m_Layers, layerIndex, path);
+    m_LayerSetHashDirty = true;
 }
 
 void TerrainComponent::SetLayerNormalMapPath(uint32_t layerIndex, const std::string& path) {
     TerrainHelpers::SetLayerNormalMapPath(m_Layers, layerIndex, path);
+    m_LayerSetHashDirty = true;
 }
 
 void TerrainComponent::SetLayerTilingScale(uint32_t layerIndex, float tilingScale) {
@@ -176,11 +181,22 @@ const TerrainLayer& TerrainComponent::GetLayer(uint32_t layerIndex) const {
 }
 
 TerrainLayer& TerrainComponent::GetLayer(uint32_t layerIndex) {
+    m_LayerSetHashDirty = true;
     return m_Layers[std::min(layerIndex, MaxLayers - 1u)];
 }
 
 const std::array<TerrainLayer, TerrainComponent::MaxLayers>& TerrainComponent::GetLayers() const {
     return m_Layers;
+}
+
+uint64_t TerrainComponent::GetLayerSetSignatureHash() const noexcept {
+    const uint64_t epoch = ResourceManager::GetPathCacheEpoch();
+    if (m_LayerSetHashDirty || m_CachedLayerHashEpoch != epoch) {
+        m_CachedLayerSetHash = TerrainHelpers::ComputeLayerSetSignatureHash(m_Layers);
+        m_CachedLayerHashEpoch = epoch;
+        m_LayerSetHashDirty = false;
+    }
+    return m_CachedLayerSetHash;
 }
 
 std::array<uint8_t, TerrainComponent::MaxLayers> TerrainComponent::NormalizeWeights8(

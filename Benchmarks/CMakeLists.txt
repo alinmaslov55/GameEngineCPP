@@ -13,6 +13,7 @@ target_link_libraries(EngineBenchmarks PRIVATE
     Engine
     SandboxGameplay
 )
+target_precompile_headers(EngineBenchmarks REUSE_FROM Engine)
 
 set_target_properties(EngineBenchmarks PROPERTIES
     VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"

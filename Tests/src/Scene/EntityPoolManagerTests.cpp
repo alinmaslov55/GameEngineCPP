@@ -794,4 +794,53 @@ TEST(PrefabAndPoolingTest, InactivePooledEntityResetsPhysicsHandlesAcrossRuntime
     scene->OnRuntimeStop();
 }
 
+TEST(PrefabAndPoolingTest, O1PoolIndexTrackingAndPhaseCyclesStayConsistent) {
+    auto scene = std::make_shared<Engine::Scene>("O1PoolTrackingScene");
+    for (int i = 0; i < 64; ++i) {
+        scene->CreateGameObject("BgProp_" + std::to_string(i));
+    }
+
+    nlohmann::json prefabJson = {
+        { "Name", "PooledParticleFx" },
+        { "Components", {
+            { "ParticleSystem", { { "MaxParticles", 16 } } }
+        } }
+    };
+    Engine::Prefab prefab(std::move(prefabJson));
+    auto& poolMgr = scene->GetPoolManager();
+    const auto handle = poolMgr.GetOrCreateHandle("FxPool");
+    poolMgr.PrewarmPool(handle, prefab, 6u);
+    EXPECT_EQ(poolMgr.GetPoolFreeCount(handle), 6u);
+    EXPECT_EQ(poolMgr.GetPoolTotalCount(handle), 6u);
+
+    std::vector<Engine::GameObject*> active;
+    for (int i = 0; i < 4; ++i) {
+        auto* inst = poolMgr.AcquirePooled(handle, prefab, { static_cast<float>(i), 0.0f, 0.0f });
+        ASSERT_NE(inst, nullptr);
+        active.push_back(inst);
+    }
+    EXPECT_EQ(poolMgr.GetPoolFreeCount(handle), 2u);
+    EXPECT_EQ(poolMgr.GetPoolTotalCount(handle), 6u);
+
+    // Release middle active item (O(1) Scene extraction) and step scene Update
+    poolMgr.ReleaseToPool(handle, active[1]);
+    EXPECT_EQ(poolMgr.GetPoolFreeCount(handle), 3u);
+    scene->Update(1.0f / 60.0f);
+
+    // Destroy an active pooled entity (active[2]) and an inactive released entity (active[1])
+    {
+        Engine::Scene::ScopedIterationGuard guard(*scene);
+        scene->DestroyGameObject(active[2]);
+        scene->DestroyGameObject(active[1]);
+    }
+    EXPECT_EQ(poolMgr.GetPoolTotalCount(handle), 4u);
+    EXPECT_EQ(poolMgr.GetPoolFreeCount(handle), 2u);
+
+    // Clear pool cleans up remaining pooled entities cleanly
+    poolMgr.ClearPool(handle);
+    scene->FlushEntityLifecycleQueues();
+    EXPECT_EQ(poolMgr.GetPoolFreeCount(handle), 0u);
+    EXPECT_EQ(poolMgr.GetPoolTotalCount(handle), 0u);
+}
+
 } // namespace

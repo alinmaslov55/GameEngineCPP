@@ -24,7 +24,7 @@ namespace Engine {
 
 namespace {
 std::filesystem::path s_AssetRoot{};
-uint64_t s_AssetRootEpoch = 0;
+std::atomic<uint64_t> s_AssetRootEpoch{ 1 };
 std::unordered_map<std::string, ResourceManager::ResolvedPathInfo, TransparentAssetHash, std::equal_to<>> s_PathResolutionCache;
 std::shared_mutex s_PathMutex;
 
@@ -234,7 +234,7 @@ void ResourceManager::SetAssetRoot(const std::filesystem::path& rootPath) {
     {
         std::lock_guard lock(s_PathMutex);
         s_AssetRoot = normalizedRoot;
-        ++s_AssetRootEpoch;
+        s_AssetRootEpoch.fetch_add(1, std::memory_order_acq_rel);
         s_PathResolutionCache.clear();
     }
     ENGINE_CORE_INFO("ResourceManager: Asset root set to '{}'", normalizedRoot.generic_string());
@@ -340,7 +340,7 @@ ResourceManager::ResolvedPathInfo ResourceManager::ResolvePathInfo(std::string_v
             return it->second;
         }
         assetRoot = s_AssetRoot;
-        epoch = s_AssetRootEpoch;
+        epoch = s_AssetRootEpoch.load(std::memory_order_acquire);
     }
 
     std::string filepathStr(filepath);
@@ -349,12 +349,16 @@ ResourceManager::ResolvedPathInfo ResourceManager::ResolvePathInfo(std::string_v
     ResolvedPathInfo info{ resolved, key };
 
     std::error_code ec;
-    if (std::filesystem::exists(resolved, ec)) {
+    const bool existsOnDisk = std::filesystem::exists(resolved, ec);
+    if (existsOnDisk || s_PathResolutionCache.size() < 4096u) {
         std::unique_lock lock(s_PathMutex);
-        if (s_AssetRootEpoch == epoch) {
+        if (s_AssetRootEpoch.load(std::memory_order_acquire) == epoch &&
+            (existsOnDisk || s_PathResolutionCache.size() < 4096u)) {
             s_PathResolutionCache.try_emplace(std::move(filepathStr), info);
         }
-        ENGINE_CORE_TRACE("ResourceManager: Cached path '{}' -> '{}' (key '{}')", filepath, resolved, key);
+        if (existsOnDisk) {
+            ENGINE_CORE_TRACE("ResourceManager: Cached path '{}' -> '{}' (key '{}')", filepath, resolved, key);
+        }
     }
     return info;
 }
@@ -364,9 +368,14 @@ void ResourceManager::ClearPathCache() {
     {
         std::unique_lock lock(s_PathMutex);
         prevCount = s_PathResolutionCache.size();
+        s_AssetRootEpoch.fetch_add(1, std::memory_order_acq_rel);
         s_PathResolutionCache.clear();
     }
     ENGINE_CORE_DEBUG("ResourceManager: Clearing path resolution cache ({} entries)", prevCount);
+}
+
+uint64_t ResourceManager::GetPathCacheEpoch() noexcept {
+    return s_AssetRootEpoch.load(std::memory_order_acquire);
 }
 
 void ResourceManager::SetAsyncTextureLoading(bool enabled) noexcept {

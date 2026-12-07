@@ -2,7 +2,6 @@
 #include "Engine/Scene/Scene.h"
 #include "Engine/Scene/Components/LightComponents.h"
 #include "Engine/Scene/ECS/GameObject.h"
-#include "Engine/Terrain/Streaming/TerrainChunkManager.h"
 #include <algorithm>
 #include <cmath>
 
@@ -388,65 +387,67 @@ void MinimapFogSystem::SyncGpuTexture() {
 }
 
 void MinimapFogSystem::UpdateFromScene(const Scene& scene, const glm::vec2& viewerWorldXZ) {
-    std::vector<glm::vec3> lights;
-    std::vector<MinimapPOIPin> candidatePins;
+    m_SceneLightsScratch.clear();
+    m_CandidatePinsScratch.clear();
     m_ActivePins.clear();
 
-    // 1. Gather live lights, biome generator, and candidate POIs from scene entities
+    // 1. Query O(1) biome generator & O(N_lights) active PointLight entities
     float heroTorchRadius = 0.0f;
-    const WorldBiomeGenerator* biomeGen = nullptr;
+    const WorldBiomeGenerator* biomeGen = scene.GetActiveBiomeGenerator();
 
-    for (const auto& go : scene.GetGameObjects()) {
-        if (!go || !go->IsActiveInHierarchy()) continue;
-
-        if (!biomeGen) {
-            if (const auto* tcm = go->GetComponent<TerrainChunkManager>()) {
-                biomeGen = tcm->GetBiomeGenerator();
-            }
+    for (GameObject* go : scene.GetPointLightEntities()) {
+        if (!go || go->IsPendingDestroy() || !go->IsActiveInHierarchy()) {
+            continue;
         }
-
         const auto* pointLight = go->GetComponent<PointLightComponent>();
-        const glm::vec3 worldPos = go->GetTransform() ? go->GetTransform()->GetWorldPosition() : glm::vec3(0.0f);
-        const glm::vec2 worldXZ(worldPos.x, worldPos.z);
-
-        if (pointLight && pointLight->IsEnabled() && pointLight->Intensity > 0.0f) {
-            if (pointLight->Priority == LightPriority::Critical_HeroTorch) {
-                heroTorchRadius = pointLight->Radius;
-            } else if (pointLight->Semantic == LightSemantic::SafeLifeline) {
-                lights.emplace_back(worldXZ.x, worldXZ.y, pointLight->Radius);
-            }
+        if (!pointLight || !pointLight->IsEnabled() || pointLight->Intensity <= 0.0f) {
+            continue;
         }
-
-        // Collect candidate POI pins
-        const std::string& name = go->GetName();
-        const bool isIgnited = (pointLight && pointLight->IsEnabled() && pointLight->Intensity > 0.1f && pointLight->Semantic == LightSemantic::SafeLifeline);
-
-        if (name.find("Brazier") != std::string::npos || name.find("brazier") != std::string::npos) {
-            MinimapPOIPin pin{};
-            pin.EntityUUID = go->GetUUID();
-            pin.Type = isIgnited ? POIType::IgnitedBrazier : POIType::DormantBrazier;
-            pin.WorldXZ = worldXZ;
-            pin.Label = name;
-            pin.IconColor = isIgnited ? glm::vec4(1.0f, 0.75f, 0.2f, 1.0f) : glm::vec4(0.45f, 0.45f, 0.5f, 0.8f);
-            pin.MinimapLocalPos = ProjectAndClampPOIPin(worldXZ, viewerWorldXZ, WorldRadius, pin.IsClampedToRim);
-            candidatePins.push_back(std::move(pin));
-        } else if (name.find("Shrine") != std::string::npos || name.find("shrine") != std::string::npos) {
-            MinimapPOIPin pin{};
-            pin.EntityUUID = go->GetUUID();
-            pin.Type = POIType::UmbralShrine;
-            pin.WorldXZ = worldXZ;
-            pin.Label = name;
-            pin.IconColor = glm::vec4(0.3f, 0.85f, 0.95f, 1.0f);
-            pin.MinimapLocalPos = ProjectAndClampPOIPin(worldXZ, viewerWorldXZ, WorldRadius, pin.IsClampedToRim);
-            candidatePins.push_back(std::move(pin));
+        if (pointLight->Priority == LightPriority::Critical_HeroTorch) {
+            heroTorchRadius = pointLight->Radius;
+        } else if (pointLight->Semantic == LightSemantic::SafeLifeline) {
+            const glm::vec3 worldPos = go->GetTransform() ? go->GetTransform()->GetWorldPosition() : glm::vec3(0.0f);
+            m_SceneLightsScratch.emplace_back(worldPos.x, worldPos.z, pointLight->Radius);
         }
     }
 
-    // 2. Stamp exploration & illumination first so discovery state is up to date
-    Update(viewerWorldXZ, heroTorchRadius, lights, biomeGen);
+    // 2. Query O(N_pois) tagged POI buckets directly
+    auto collectTaggedPOIs = [&](EntityTag tag, bool isShrine) {
+        for (GameObject* go : scene.GetActiveEntitiesWithTag(tag)) {
+            if (!go || go->IsPendingDestroy() || !go->IsActiveInHierarchy()) {
+                continue;
+            }
+            const glm::vec3 worldPos = go->GetTransform() ? go->GetTransform()->GetWorldPosition() : glm::vec3(0.0f);
+            const glm::vec2 worldXZ(worldPos.x, worldPos.z);
 
-    // 3. Emit only discovered POI pins (excluding undiscovered shrines/braziers)
-    for (auto& pin : candidatePins) {
+            MinimapPOIPin pin{};
+            pin.EntityUUID = go->GetUUID();
+            pin.WorldXZ = worldXZ;
+            pin.Label = go->GetName();
+            if (isShrine) {
+                pin.Type = POIType::UmbralShrine;
+                pin.IconColor = glm::vec4(0.3f, 0.85f, 0.95f, 1.0f);
+            } else {
+                const auto* pointLight = go->GetComponent<PointLightComponent>();
+                const bool isIgnited = (pointLight && pointLight->IsEnabled() &&
+                                        pointLight->Intensity > 0.1f &&
+                                        pointLight->Semantic == LightSemantic::SafeLifeline);
+                pin.Type = isIgnited ? POIType::IgnitedBrazier : POIType::DormantBrazier;
+                pin.IconColor = isIgnited ? glm::vec4(1.0f, 0.75f, 0.2f, 1.0f) : glm::vec4(0.45f, 0.45f, 0.5f, 0.8f);
+            }
+            pin.MinimapLocalPos = ProjectAndClampPOIPin(worldXZ, viewerWorldXZ, WorldRadius, pin.IsClampedToRim);
+            m_CandidatePinsScratch.push_back(std::move(pin));
+        }
+    };
+
+    collectTaggedPOIs(EntityTag::SafeZoneBrazier, false);
+    collectTaggedPOIs(EntityTag::Shrine, true);
+
+    // 3. Stamp exploration & illumination first so discovery state is up to date
+    Update(viewerWorldXZ, heroTorchRadius, m_SceneLightsScratch, biomeGen);
+
+    // 4. Emit only discovered POI pins (excluding undiscovered shrines/braziers)
+    for (auto& pin : m_CandidatePinsScratch) {
         if (IsDiscovered(pin.WorldXZ)) {
             pin.Discovered = true;
             AddPin(pin);

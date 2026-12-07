@@ -104,6 +104,8 @@ private:
     glm::vec2 m_CurrentViewerWorldXZ{ 0.0f };
     glm::ivec2 m_CurrentGridCenter{ 0, 0 };
     std::vector<MinimapPOIPin> m_ActivePins;
+    std::vector<glm::vec3> m_SceneLightsScratch;
+    std::vector<MinimapPOIPin> m_CandidatePinsScratch;
     bool m_TextureDirty = true;
     bool m_GridContentDirty = true;
     bool m_HasUpdatedOnce = false;

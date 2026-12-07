@@ -72,6 +72,7 @@ public:
     const TerrainLayer& GetLayer(uint32_t layerIndex) const;
     TerrainLayer& GetLayer(uint32_t layerIndex);
     const std::array<TerrainLayer, MaxLayers>& GetLayers() const;
+    [[nodiscard]] uint64_t GetLayerSetSignatureHash() const noexcept;
 
     // Splatmap CPU manipulation (headless-safe; sum of all 8 weights == 255 invariant)
     void FillLayer(uint32_t layerIndex);
@@ -204,6 +205,9 @@ private:
     uint32_t m_DirtyMaxX = 0;
     uint32_t m_DirtyMaxY = 0;
     bool m_HasUnsavedMemoryEdits = true;
+    mutable uint64_t m_CachedLayerSetHash = 0;
+    mutable uint64_t m_CachedLayerHashEpoch = 0;
+    mutable bool m_LayerSetHashDirty = true;
 };
 
 } // namespace Engine

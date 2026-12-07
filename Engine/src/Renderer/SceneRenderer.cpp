@@ -494,6 +494,7 @@ SceneRenderContext SceneRenderer::GatherRenderContext(Scene& scene, const Perspe
                             StandeeRenderCommand cmd;
                             cmd.transform = transform;
                             cmd.sprite = sprite;
+                            cmd.texID = ResolveStandeeTexID(cmd);
                             cmd.worldPosition = worldPos;
                             cmd.worldRotation = worldRot;
                             cmd.scaleZ = transform->scale.z;
@@ -581,15 +582,37 @@ SceneRenderContext SceneRenderer::GatherRenderContext(Scene& scene, const Perspe
     return ctx;
 }
 
+void SceneRenderer::SortStandeesByTexID(std::vector<StandeeRenderCommand>& cmds) {
+    const size_t n = cmds.size();
+    if (n <= 1u) {
+        return;
+    }
+    m_ShadowSortKeys.resize(n);
+    for (size_t i = 0; i < n; ++i) {
+        uint32_t tex = cmds[i].texID;
+        if (tex == 0u && cmds[i].sprite != nullptr) {
+            tex = ResolveStandeeTexID(cmds[i]);
+            cmds[i].texID = tex;
+        }
+        m_ShadowSortKeys[i] = { tex, static_cast<uint32_t>(i) };
+    }
+    std::sort(m_ShadowSortKeys.begin(), m_ShadowSortKeys.end(),
+              [](const ShadowSortKey& a, const ShadowSortKey& b) noexcept {
+                  return a.texID < b.texID;
+              });
+    m_StandeeSortedScratch.resize(n);
+    for (size_t i = 0; i < n; ++i) {
+        m_StandeeSortedScratch[i] = std::move(cmds[m_ShadowSortKeys[i].cmdIndex]);
+    }
+    cmds.swap(m_StandeeSortedScratch);
+}
+
 void SceneRenderer::RenderPassShadowMap(SceneRenderContext& ctx) {
     if (!ctx.dirLight || !ctx.dirLight->CastShadows || ctx.dirLight->SunIntensity <= 0.001f || !ShadowMap::IsValid()) {
         return;
     }
 
-    std::sort(m_ShadowStandeeCommands.begin(), m_ShadowStandeeCommands.end(),
-              [](const StandeeRenderCommand& a, const StandeeRenderCommand& b) noexcept {
-                  return ResolveStandeeTexID(a) < ResolveStandeeTexID(b);
-              });
+    SortStandeesByTexID(m_ShadowStandeeCommands);
 
     const glm::vec3 sunRightXZ = ctx.dirLight->GetSunRightXZ();
     const glm::vec3 worldUp = { 0.0f, 1.0f, 0.0f };
@@ -658,10 +681,7 @@ void SceneRenderer::RenderPassTorchShadowMap(SceneRenderContext& ctx) {
             continue;
         }
 
-        std::sort(m_TorchQuadrantScratch.begin(), m_TorchQuadrantScratch.end(),
-                  [](const StandeeRenderCommand& a, const StandeeRenderCommand& b) noexcept {
-                      return ResolveStandeeTexID(a) < ResolveStandeeTexID(b);
-                  });
+        SortStandeesByTexID(m_TorchQuadrantScratch);
 
         TorchShadowMap::BeginQuadrant(quadrant);
         Renderer2D::BeginShadowPass(lightVP, 0.15f);

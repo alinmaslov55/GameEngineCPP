@@ -604,4 +604,40 @@ TEST(TransformHierarchyTest, DepthOrderedUpdateWorldTransformsAndAnalyticalTRS) 
     EXPECT_EQ(&interpA, &interpB);
 }
 
+TEST(TransformHierarchyTest, DirtyAwareUpdateWorldTransformsSkipsCleanEntitiesAndCatchesFieldEdits) {
+    auto scene = std::make_shared<Engine::Scene>("DirtySkipScene");
+
+    constexpr uint64_t kStaticTrees = 300;
+    for (uint64_t i = 0; i < kStaticTrees; ++i) {
+        auto* tree = scene->CreateGameObject("StaticTree");
+        tree->GetTransform()->position = { static_cast<float>(i), 0.0f, 0.0f };
+    }
+
+    auto* root = scene->CreateGameObject("HeroRoot");
+    auto* child = scene->CreateGameObject("WeaponSocket");
+    auto* grand = scene->CreateGameObject("TorchTip");
+    ASSERT_TRUE(child->GetTransform()->SetParent(root->GetTransform(), false));
+    ASSERT_TRUE(grand->GetTransform()->SetParent(child->GetTransform(), false));
+
+    // Initial pass builds all 303 transforms
+    scene->UpdateWorldTransforms();
+    EXPECT_EQ(scene->GetLastWorldTransformRecomputeCount(), kStaticTrees + 3u);
+
+    // Steady-state second pass with no edits skips every entity (0 recomputations)
+    scene->UpdateWorldTransforms();
+    EXPECT_EQ(scene->GetLastWorldTransformRecomputeCount(), 0u);
+
+    // Direct field edit on parent without SetDirty() updates only the 3-node hierarchy
+    root->GetTransform()->position = { 4.5f, 1.0f, -2.0f };
+    scene->UpdateWorldTransforms();
+    EXPECT_EQ(scene->GetLastWorldTransformRecomputeCount(), 3u);
+    EXPECT_NEAR(grand->GetTransform()->GetWorldPosition().x, 4.5f, 1e-4f);
+    EXPECT_NEAR(grand->GetTransform()->GetWorldPosition().y, 1.0f, 1e-4f);
+    EXPECT_NEAR(grand->GetTransform()->GetWorldPosition().z, -2.0f, 1e-4f);
+
+    // Next clean pass returns to 0 recomputations
+    scene->UpdateWorldTransforms();
+    EXPECT_EQ(scene->GetLastWorldTransformRecomputeCount(), 0u);
+}
+
 } // namespace

@@ -1,6 +1,7 @@
 #ifndef SCENE_STANDEECOMMAND_H
 #define SCENE_STANDEECOMMAND_H
 
+#include <cstdint>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
@@ -13,6 +14,7 @@ class SpriteRenderer;
 struct StandeeRenderCommand {
     const Transform* transform = nullptr;
     const SpriteRenderer* sprite = nullptr;
+    uint32_t texID = 0;
 
     glm::vec3 worldPosition{ 0.0f };
     glm::vec3 worldRotation{ 0.0f };

@@ -34,6 +34,7 @@ class CameraComponent;
 class TerrainChunkManager;
 class TerrainComponent;
 class TerrainFireGrid;
+class WorldBiomeGenerator;
 struct RaycastHitXZ;
 
 /// @brief Core Scene orchestrator coordinating entity lifecycle (ECS), UUID indexing,
@@ -132,6 +133,7 @@ public:
     // Lifecycle loop
     void Update(float deltaTime);
     void UpdateWorldTransforms();
+    [[nodiscard]] uint64_t GetLastWorldTransformRecomputeCount() const noexcept { return m_LastWorldTransformRecomputeCount; }
     void Render(const PerspectiveCamera* overrideCamera = nullptr);
     void OnViewportResize(uint32_t width, uint32_t height);
 
@@ -175,6 +177,7 @@ public:
     [[nodiscard]] CameraComponent* GetActiveCameraComponent() const noexcept;
     [[nodiscard]] TerrainFireGrid* GetFiniteFireGrid() noexcept;
     [[nodiscard]] const TerrainFireGrid* GetFiniteFireGrid() const noexcept;
+    [[nodiscard]] const WorldBiomeGenerator* GetActiveBiomeGenerator() const noexcept;
 
     // FixedUpdate entity registry
     [[nodiscard]] const std::vector<GameObject*>& GetFixedUpdateEntities() const noexcept;
@@ -237,6 +240,8 @@ public:
 
 private:
     friend class EntityPoolManager;
+    static void AppendToSceneEntityList(std::vector<std::unique_ptr<GameObject>>& vec,
+                                         std::unique_ptr<GameObject> go);
     std::unique_ptr<GameObject> ExtractEntityForPool(GameObject* go);
     void ReattachEntityFromPool(std::unique_ptr<GameObject> entity);
     void TransferPooledEntityOwnershipForDestroy(std::unique_ptr<GameObject> entity);
@@ -285,12 +290,6 @@ private:
     mutable bool m_CameraCacheDirty{ true };
 
     // Dense active component phase lists (only active/enabled components overriding each phase)
-    struct ComponentPhaseIndices {
-        uint32_t StartIndex{ Component::kInvalidPhaseIndex };
-        uint32_t UpdateIndex{ Component::kInvalidPhaseIndex };
-        uint32_t LateUpdateIndex{ Component::kInvalidPhaseIndex };
-    };
-    std::unordered_map<Component*, ComponentPhaseIndices> m_ComponentPhaseIndices;
     std::vector<Component*> m_PendingStartComponents;
     std::vector<Component*> m_UpdateComponents;
     std::vector<Component*> m_LateUpdateComponents;
@@ -302,8 +301,14 @@ private:
     bool m_LateUpdatePhaseHasHoles{ false };
     uint64_t m_FrameTick{ 0 };
     uint64_t m_InstanceId{ 0 };
-    std::vector<Transform*> m_TransformLevelCurr;
-    std::vector<Transform*> m_TransformLevelNext;
+    struct TransformLevelEntry {
+        Transform* tr{ nullptr };
+        bool parentRecomputed{ false };
+    };
+    std::vector<TransformLevelEntry> m_TransformLevelCurr;
+    std::vector<TransformLevelEntry> m_TransformLevelNext;
+    std::vector<Transform*> m_TransformDirtyBatch;
+    uint64_t m_LastWorldTransformRecomputeCount{ 0 };
     std::vector<Component*> m_ParallelSquashScratch;
     std::vector<Component*> m_ParallelParticleScratch;
     std::vector<Component*> m_ParallelAnimatorScratch;

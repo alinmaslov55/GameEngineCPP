@@ -11,6 +11,7 @@ target_include_directories(SandboxGameplay PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )
 target_link_libraries(SandboxGameplay PUBLIC Engine)
+target_precompile_headers(SandboxGameplay REUSE_FROM Engine)
 
 # Gather Sandbox application / editor / runtime sources
 file(GLOB_RECURSE SANDBOX_SOURCES CONFIGURE_DEPENDS
@@ -36,6 +37,7 @@ target_include_directories(EngineSandbox PRIVATE
 
 # Link the Engine and SandboxGameplay libraries
 target_link_libraries(EngineSandbox PRIVATE Engine SandboxGameplay)
+target_precompile_headers(EngineSandbox REUSE_FROM Engine)
 
 # Standalone player packaging flags when building without the Editor
 if(NOT ENGINE_BUILD_EDITOR)

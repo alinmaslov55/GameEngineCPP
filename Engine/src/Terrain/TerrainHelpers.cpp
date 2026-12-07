@@ -6,6 +6,30 @@
 
 namespace Engine::TerrainHelpers {
 
+namespace {
+
+inline uint64_t Fnv1a64(const void* data, size_t size, uint64_t hash = 14695981039346656037ull) noexcept {
+    const uint8_t* ptr = static_cast<const uint8_t*>(data);
+    for (size_t i = 0; i < size; ++i) {
+        hash ^= static_cast<uint64_t>(ptr[i]);
+        hash *= 1099511628211ull;
+    }
+    return hash;
+}
+
+inline uint64_t Fnv1a64Str(const std::string& str, uint64_t hash = 14695981039346656037ull) noexcept {
+    return Fnv1a64(str.data(), str.size(), hash);
+}
+
+std::string NormalizeLayerPath(const std::string& rawPath) {
+    if (rawPath.empty()) {
+        return {};
+    }
+    return ResourceManager::ResolvePath(rawPath);
+}
+
+} // namespace
+
 void SetLayerTexture(std::array<TerrainLayer, TerrainComponent::MaxLayers>& layers,
                      uint32_t layerIndex,
                      const std::shared_ptr<Texture>& texture) {
@@ -59,6 +83,30 @@ void SetLayerGlossiness(std::array<TerrainLayer, TerrainComponent::MaxLayers>& l
     if (layerIndex < TerrainComponent::MaxLayers) {
         layers[layerIndex].Glossiness = std::clamp(glossiness, 0.0f, 1.0f);
     }
+}
+
+uint64_t ComputeLayerSignatureHash(const TerrainLayer& layer, uint32_t layerIndex) noexcept {
+    uint64_t hash = 14695981039346656037ull;
+    hash = Fnv1a64(&layerIndex, sizeof(layerIndex), hash);
+
+    const std::string diffusePath = NormalizeLayerPath(layer.GetDiffuseFilepath());
+    const std::string heightPath  = NormalizeLayerPath(layer.HeightMapPath);
+    const std::string normalPath  = NormalizeLayerPath(layer.NormalMapPath);
+
+    hash = Fnv1a64Str(diffusePath, hash);
+    hash = Fnv1a64Str(heightPath, hash);
+    hash = Fnv1a64Str(normalPath, hash);
+    return hash;
+}
+
+uint64_t ComputeLayerSetSignatureHash(
+    const std::array<TerrainLayer, TerrainComponent::MaxLayers>& layers) noexcept {
+    uint64_t setHash = 14695981039346656037ull;
+    for (uint32_t i = 0; i < TerrainComponent::MaxLayers; ++i) {
+        const uint64_t layerHash = ComputeLayerSignatureHash(layers[i], i);
+        setHash = Fnv1a64(&layerHash, sizeof(layerHash), setHash);
+    }
+    return setHash;
 }
 
 glm::u8vec4 ReadSplatRgbaTexel(const std::vector<uint8_t>& buffer,

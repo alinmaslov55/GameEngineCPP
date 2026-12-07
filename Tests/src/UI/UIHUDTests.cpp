@@ -259,6 +259,7 @@ TEST(MinimapFogTest, NorthZAxisMappingDiscoveredBrazierVsUndiscoveredShrineAndPi
 
     // Place a discovered (ignited) Brazier at (0, -40) and an undiscovered Shrine at (0, -100)
     auto* brazier = scene.CreateGameObject("IgnitedBrazier");
+    brazier->SetTag(Engine::EntityTag::SafeZoneBrazier);
     brazier->GetTransform()->position = { 0.0f, 0.0f, -40.0f };
     auto* brazierLight = brazier->AddComponent<Engine::PointLightComponent>();
     brazierLight->Semantic = Engine::LightSemantic::SafeLifeline;
@@ -266,6 +267,7 @@ TEST(MinimapFogTest, NorthZAxisMappingDiscoveredBrazierVsUndiscoveredShrineAndPi
     brazierLight->Intensity = 2.0f;
 
     auto* shrine = scene.CreateGameObject("UndiscoveredShrine");
+    shrine->SetTag(Engine::EntityTag::Shrine);
     shrine->GetTransform()->position = { 0.0f, 0.0f, -100.0f };
 
     fog->UpdateFromScene(scene, glm::vec2(0.0f, 0.0f));
@@ -355,6 +357,43 @@ TEST(MinimapFogTest, StationaryUpdateSkipsTextureDirtyAndNegativeToroidalWrap) {
     // Moving to a new grid cell or changing torch radius > 0.5f dirties the texture
     fog.Update(glm::vec2(5.0f, 0.0f), 10.2f);
     EXPECT_TRUE(fog.IsTextureDirty());
+}
+
+TEST(MinimapFogTest, UpdateFromSceneUsesTagsAndPointLightEntitiesSkippingDecoys) {
+    Engine::Scene scene("MinimapTagLookupScene");
+    for (int i = 0; i < 40; ++i) {
+        auto* decoy = scene.CreateGameObject("Untagged Brazier Shrine Decoy " + std::to_string(i));
+        decoy->GetTransform()->position = { static_cast<float>(i), 0.0f, 0.0f };
+    }
+
+    auto* hero = scene.CreateGameObject("Hero");
+    hero->GetTransform()->position = { 0.0f, 0.0f, 0.0f };
+    auto* torch = hero->AddComponent<Engine::PointLightComponent>();
+    torch->Priority = Engine::LightPriority::Critical_HeroTorch;
+    torch->Radius = 15.0f;
+    torch->Intensity = 2.0f;
+
+    auto* taggedBrazier = scene.CreateGameObject("SanctuaryLight");
+    taggedBrazier->SetTag(Engine::EntityTag::SafeZoneBrazier);
+    taggedBrazier->GetTransform()->position = { 4.0f, 0.0f, 0.0f };
+    auto* brazierLight = taggedBrazier->AddComponent<Engine::PointLightComponent>();
+    brazierLight->Semantic = Engine::LightSemantic::SafeLifeline;
+    brazierLight->Radius = 5.0f;
+    brazierLight->Intensity = 2.0f;
+
+    auto* taggedShrine = scene.CreateGameObject("AncientStone");
+    taggedShrine->SetTag(Engine::EntityTag::Shrine);
+    taggedShrine->GetTransform()->position = { 0.0f, 0.0f, -6.0f };
+
+    Engine::MinimapFogSystem fog;
+    fog.UpdateFromScene(scene, { 0.0f, 0.0f });
+
+    // Hero torch illuminated origin, and ONLY the 2 tagged entities emitted pins (none of the 40 decoys)
+    EXPECT_GT(fog.GetLiveIllumination({ 0.0f, 0.0f }), 0.5f);
+    const auto& pins = fog.GetActivePins();
+    ASSERT_EQ(pins.size(), 2u);
+    EXPECT_EQ(pins[0].Type, Engine::POIType::IgnitedBrazier);
+    EXPECT_EQ(pins[1].Type, Engine::POIType::UmbralShrine);
 }
 
 } // namespace

@@ -322,9 +322,19 @@ glm::mat4 Transform::GetLocalMatrix() const noexcept {
     return BuildTRSMatrix(position, rotation, scale);
 }
 
+bool Transform::IsLocallyDirtyOrModified() const noexcept {
+    return m_WorldDirty ||
+           position != m_LastSyncedPos ||
+           rotation != m_LastSyncedRot ||
+           scale != m_LastSyncedScale;
+}
+
 void Transform::UpdateWorldMatrixFromParent() const noexcept {
     const glm::mat4 localMatrix = GetLocalMatrix();
     m_CachedWorldMatrix = m_Parent ? (m_Parent->m_CachedWorldMatrix * localMatrix) : localMatrix;
+    m_LastSyncedPos = position;
+    m_LastSyncedRot = rotation;
+    m_LastSyncedScale = scale;
     m_WorldDirty = false;
 }
 
@@ -333,10 +343,14 @@ const glm::mat4& Transform::GetTransformMatrix() const noexcept {
 }
 
 const glm::mat4& Transform::GetWorldMatrix() const noexcept {
-    if (m_WorldDirty) {
-        if (m_Parent) {
-            (void)m_Parent->GetWorldMatrix();
+    if (m_Parent) {
+        const glm::mat4 prevParentMat = m_Parent->m_CachedWorldMatrix;
+        const glm::mat4& currParentMat = m_Parent->GetWorldMatrix();
+        if (currParentMat != prevParentMat) {
+            m_WorldDirty = true;
         }
+    }
+    if (IsLocallyDirtyOrModified()) {
         UpdateWorldMatrixFromParent();
     }
     return m_CachedWorldMatrix;

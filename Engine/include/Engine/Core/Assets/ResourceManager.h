@@ -43,6 +43,7 @@ public:
 
     // Clears the internal path resolution cache
     static void ClearPathCache();
+    [[nodiscard]] static uint64_t GetPathCacheEpoch() noexcept;
 
     // Loads a texture asynchronously. Returns a 1x1 placeholder texture immediately,
     // decoding image bytes on a background worker thread and uploading to OpenGL on the main thread.

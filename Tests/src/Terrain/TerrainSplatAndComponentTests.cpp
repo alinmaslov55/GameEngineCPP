@@ -8,6 +8,7 @@
 #include "Engine/Scene/Scene.h"
 #include "Engine/Physics/Components/PhysicsComponents.h"
 #include "Engine/Core/Jobs/JobSystem.h"
+#include "Engine/Core/Assets/ResourceManager.h"
 #include "Engine/Core/Time.h"
 #include "Engine/Renderer/SceneRenderer.h"
 #include "Engine/Renderer/SpriteRenderer.h"
@@ -500,6 +501,35 @@ TEST(TerrainRendererTest, AsyncJobSystemLayerPackingAndIncrementalSliceUpload) {
     if (!hadJobSystem) {
         Engine::JobSystem::Shutdown();
     }
+}
+
+TEST(TerrainRendererTest, CachedLayerSetHashInvalidatesOnMutationAndPathEpoch) {
+    Engine::TerrainComponent terrain(16.0f, 16.0f, 16u, 16u);
+    const uint64_t h0 = terrain.GetLayerSetSignatureHash();
+    EXPECT_EQ(h0, Engine::TerrainRenderer::ComputeLayerSetSignatureHash(terrain.GetLayers()));
+    EXPECT_EQ(terrain.GetLayerSetSignatureHash(), h0);
+
+    // SetLayerTexturePath invalidates cached hash
+    terrain.SetLayerTexturePath(1u, "virtual_layer_hash_test_1.png");
+    const uint64_t h1 = terrain.GetLayerSetSignatureHash();
+    EXPECT_NE(h1, h0);
+    EXPECT_EQ(h1, Engine::TerrainRenderer::ComputeLayerSetSignatureHash(terrain.GetLayers()));
+
+    // Non-const GetLayer invalidates cached hash even when caller mutates fields directly
+    terrain.GetLayer(2u).NormalMapPath = "virtual_layer_hash_test_n.png";
+    const uint64_t h2 = terrain.GetLayerSetSignatureHash();
+    EXPECT_NE(h2, h1);
+    EXPECT_EQ(h2, Engine::TerrainRenderer::ComputeLayerSetSignatureHash(terrain.GetLayers()));
+
+    // ClearPathCache bumps epoch cleanly and keeps matching hash
+    Engine::ResourceManager::ClearPathCache();
+    EXPECT_EQ(terrain.GetLayerSetSignatureHash(), Engine::TerrainRenderer::ComputeLayerSetSignatureHash(terrain.GetLayers()));
+
+    Engine::TerrainChunkManager mgr(16.0f, 17u, 1, 1);
+    const uint64_t m0 = mgr.GetLayerSetSignatureHash();
+    mgr.SetLayerHeightMapPath(0u, "virtual_mgr_height.png");
+    EXPECT_NE(mgr.GetLayerSetSignatureHash(), m0);
+    EXPECT_EQ(mgr.GetLayerSetSignatureHash(), Engine::TerrainRenderer::ComputeLayerSetSignatureHash(mgr.GetLayers()));
 }
 
 } // namespace

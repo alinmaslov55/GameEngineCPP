@@ -320,7 +320,7 @@ TEST(GameObjectTest, MidDispatchDeactivationHaltsSubsequentComponents) {
 
 TEST(GameObjectTest, TypeIDAssignmentAndZeroMemoryOverhead) {
     // Structural & compile-time invariants
-    static_assert(sizeof(Engine::Component) == 24, "Component size must remain 24 bytes (zero memory bloat)");
+    static_assert(sizeof(Engine::Component) == 40, "Component size must remain 40 bytes with inline O(1) phase indices");
     static_assert(std::is_final_v<Engine::Transform>);
     static_assert(std::is_final_v<Engine::Rigidbody2D>);
     static_assert(std::is_final_v<Engine::BoxCollider2D>);

@@ -37,6 +37,10 @@ void SetLayerGlossiness(std::array<TerrainLayer, TerrainComponent::MaxLayers>& l
                         uint32_t layerIndex,
                         float glossiness) noexcept;
 
+[[nodiscard]] uint64_t ComputeLayerSignatureHash(const TerrainLayer& layer, uint32_t layerIndex) noexcept;
+[[nodiscard]] uint64_t ComputeLayerSetSignatureHash(
+    const std::array<TerrainLayer, TerrainComponent::MaxLayers>& layers) noexcept;
+
 [[nodiscard]] glm::u8vec4 ReadSplatRgbaTexel(const std::vector<uint8_t>& buffer,
                                              uint32_t width,
                                              uint32_t height,

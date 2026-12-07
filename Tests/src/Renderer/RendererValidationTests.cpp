@@ -3,6 +3,7 @@
 #include "Engine/Renderer/RHI/Framebuffer.h"
 #include "Engine/Renderer/PostProcessor.h"
 #include "Engine/Renderer/Renderer2D.h"
+#include "Engine/Renderer/SpriteRenderer.h"
 #include "Engine/Renderer/Cameras/PerspectiveCamera.h"
 #include "Engine/Renderer/RHI/Shader.h"
 #include "Engine/Renderer/Textures/Texture.h"
@@ -492,6 +493,25 @@ TEST(RendererValidationTest, RestoreBaselineStateUnbindsAllUnitsAndSyncsWindScen
     windComp->Enabled = true;
     windComp->Strength = 0.45f;
     windComp->Speed = 3.0f;
+
+    // Add shadow-casting standees with distinct textures + torch shadow caster to exercise indirect shadow sort
+    const uint8_t pxA[4] = { 255, 255, 255, 255 };
+    const uint8_t pxB[4] = { 128, 255, 128, 255 };
+    auto texA = std::make_shared<Engine::Texture>(1u, 1u, pxA, false, false);
+    auto texB = std::make_shared<Engine::Texture>(1u, 1u, pxB, false, false);
+    for (int i = 0; i < 4; ++i) {
+        auto* caster = scene.CreateGameObject("ShadowCaster_" + std::to_string(i));
+        caster->GetTransform()->position = { static_cast<float>(i) - 1.5f, 0.0f, -2.0f };
+        auto* sr = caster->AddComponent<Engine::SpriteRenderer>();
+        sr->SetTexture((i % 2 == 0) ? texB : texA);
+        sr->SetCastShadows(true);
+    }
+    auto* torchGO = scene.CreateGameObject("ShadowTorch");
+    torchGO->GetTransform()->position = { 0.0f, 1.0f, -1.0f };
+    auto* pl = torchGO->AddComponent<Engine::PointLightComponent>();
+    pl->CastShadows = true;
+    pl->Radius = 8.0f;
+    pl->Intensity = 2.0f;
 
     Engine::SceneRenderer sceneRenderer;
     sceneRenderer.OnViewportResize(scene, 128, 128);

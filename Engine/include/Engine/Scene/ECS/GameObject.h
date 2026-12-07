@@ -510,6 +510,7 @@ public:
 
 private:
     friend class Scene;
+    friend class EntityPoolManager;
 
     static constexpr uint32_t kInvalidRegistryIndex = UINT32_MAX;
 
@@ -533,6 +534,10 @@ private:
     uint32_t m_ComponentIterationDepth{ 0 };
     uint16_t m_PendingRemovalCount{ 0 };
     uint16_t m_FixedUpdateComponentCount{ 0 };
+    uint32_t m_SceneListIndex{ kInvalidRegistryIndex };
+    uint32_t m_PoolFreeIndex{ kInvalidRegistryIndex };
+    uint32_t m_PoolAllIndex{ kInvalidRegistryIndex };
+    uint32_t m_PoolInactiveIndex{ kInvalidRegistryIndex };
     uint32_t m_TagBucketIndex{ kInvalidRegistryIndex };
     uint32_t m_FixedUpdateIndex{ kInvalidRegistryIndex };
     uint32_t m_PointLightIndex{ kInvalidRegistryIndex };

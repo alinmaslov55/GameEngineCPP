@@ -121,6 +121,7 @@ public:
     const TerrainLayer& GetLayer(uint32_t layerIndex) const noexcept;
     TerrainLayer& GetLayer(uint32_t layerIndex) noexcept;
     const std::array<TerrainLayer, TerrainComponent::MaxLayers>& GetLayers() const noexcept;
+    [[nodiscard]] uint64_t GetLayerSetSignatureHash() const noexcept;
 
     // Streaming telemetry & diagnostics
     [[nodiscard]] size_t GetActiveChunkCount() const noexcept;
@@ -180,6 +181,9 @@ private:
     std::deque<ChunkCoord> m_PendingEntitySpawnChunks;
 
     std::array<TerrainLayer, TerrainComponent::MaxLayers> m_Layers{};
+    mutable uint64_t m_CachedLayerSetHash{ 0 };
+    mutable uint64_t m_CachedLayerHashEpoch{ 0 };
+    mutable bool m_LayerSetHashDirty{ true };
     float m_BlendSharpness = 0.68f;
     float m_EdgeDarkening = 0.16f;
 

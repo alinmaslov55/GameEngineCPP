@@ -95,6 +95,13 @@ private:
         uint32_t SubmissionOrder = 0;
     };
 
+    struct ShadowSortKey {
+        uint32_t texID = 0;
+        uint32_t cmdIndex = 0;
+    };
+
+    void SortStandeesByTexID(std::vector<StandeeRenderCommand>& cmds);
+
     void RenderPassShadowMap(SceneRenderContext& ctx);
     void RenderPassTorchShadowMap(SceneRenderContext& ctx);
     void RenderPassGroundPlane(SceneRenderContext& ctx);
@@ -141,6 +148,7 @@ private:
     std::vector<ScreenUIItem> m_UIItemsScratch;
     std::vector<UIQuad> m_UIQuadsScratch;
     std::vector<StandeeSortKey> m_StandeeSortKeys;
+    std::vector<ShadowSortKey> m_ShadowSortKeys;
     std::vector<StandeeRenderCommand> m_StandeeSortedScratch;
 };
 

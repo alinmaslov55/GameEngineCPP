@@ -64,6 +64,9 @@ private:
     static constexpr uint8_t kFlagOverriddenLateUpdate = 1u << 6;
 
     GameObject* m_GameObject{ nullptr };
+    uint32_t m_StartPhaseIndex{ kInvalidPhaseIndex };
+    uint32_t m_UpdatePhaseIndex{ kInvalidPhaseIndex };
+    uint32_t m_LateUpdatePhaseIndex{ kInvalidPhaseIndex };
     uint16_t m_TypeID{ kInvalidTypeID };
     uint16_t m_BaseTypeID{ kInvalidTypeID };
     uint8_t m_Flags{ kFlagEnabled };

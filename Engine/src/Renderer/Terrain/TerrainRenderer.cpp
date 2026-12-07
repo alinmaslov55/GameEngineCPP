@@ -8,6 +8,7 @@
 #include "Engine/Renderer/RHI/VertexArray.h"
 #include "Engine/Core/Jobs/JobSystem.h"
 #include "Engine/Core/Assets/ResourceManager.h"
+#include "Engine/Terrain/TerrainHelpers.h"
 #include "Engine/Utils/Logger.h"
 
 #include <glad/glad.h>
@@ -118,51 +119,6 @@ struct TerrainRendererStorage {
 };
 
 std::unique_ptr<TerrainRendererStorage> s_TerrainData = nullptr;
-
-inline uint64_t Fnv1a64(const void* data, size_t size, uint64_t hash = 14695981039346656037ull) noexcept {
-    const uint8_t* ptr = static_cast<const uint8_t*>(data);
-    for (size_t i = 0; i < size; ++i) {
-        hash ^= static_cast<uint64_t>(ptr[i]);
-        hash *= 1099511628211ull;
-    }
-    return hash;
-}
-
-inline uint64_t Fnv1a64Str(const std::string& str, uint64_t hash = 14695981039346656037ull) noexcept {
-    return Fnv1a64(str.data(), str.size(), hash);
-}
-
-std::string NormalizeLayerPath(const std::string& rawPath) {
-    if (rawPath.empty()) {
-        return {};
-    }
-    return ResourceManager::ResolvePath(rawPath);
-}
-
-uint64_t ComputeLayerSignatureHash(const TerrainLayer& layer, uint32_t layerIndex) noexcept {
-    uint64_t hash = 14695981039346656037ull;
-    hash = Fnv1a64(&layerIndex, sizeof(layerIndex), hash);
-
-    // Hash only resolved file paths (ignoring GPU rendererID/loaded state) so async loads never thrash the hash
-    const std::string diffusePath = NormalizeLayerPath(layer.GetDiffuseFilepath());
-    const std::string heightPath  = NormalizeLayerPath(layer.HeightMapPath);
-    const std::string normalPath  = NormalizeLayerPath(layer.NormalMapPath);
-
-    hash = Fnv1a64Str(diffusePath, hash);
-    hash = Fnv1a64Str(heightPath, hash);
-    hash = Fnv1a64Str(normalPath, hash);
-
-    return hash;
-}
-
-uint64_t ComputeLayerSetHash(const std::array<TerrainLayer, TerrainComponent::MaxLayers>& layers) noexcept {
-    uint64_t setHash = 14695981039346656037ull;
-    for (uint32_t i = 0; i < TerrainComponent::MaxLayers; ++i) {
-        uint64_t layerHash = ComputeLayerSignatureHash(layers[i], i);
-        setHash = Fnv1a64(&layerHash, sizeof(layerHash), setHash);
-    }
-    return setHash;
-}
 
 void BuildLayerWorkerTask(uint32_t layerIndex,
                           const std::string& diffusePath,
@@ -509,12 +465,14 @@ void PumpLayerSetBuild(TerrainLayerSetEntry& entry, uint32_t maxSlicesThisCall) 
     }
 }
 
-void SyncLayerTextureArrays(const std::array<TerrainLayer, TerrainComponent::MaxLayers>& layers) {
+void SyncLayerTextureArrays(const std::array<TerrainLayer, TerrainComponent::MaxLayers>& layers,
+                            bool hasPrecomputedHash = false,
+                            uint64_t precomputedSetHash = 0) {
     if (!s_TerrainData) {
         return;
     }
 
-    const uint64_t setHash = ComputeLayerSetHash(layers);
+    const uint64_t setHash = hasPrecomputedHash ? precomputedSetHash : TerrainHelpers::ComputeLayerSetSignatureHash(layers);
     if (s_TerrainData->ActiveLayerSet && s_TerrainData->ActiveLayerSet->SetHash == setHash) {
         if (!s_TerrainData->ActiveLayerSet->Ready) {
             PumpLayerSetBuild(*s_TerrainData->ActiveLayerSet, kMaxSlicesPerFrame);
@@ -574,7 +532,7 @@ void SyncLayerTextureArrays(const std::array<TerrainLayer, TerrainComponent::Max
 
     for (uint32_t i = 0; i < TerrainComponent::MaxLayers; ++i) {
         const auto& layer = layers[i];
-        newEntry->LayerHashes[i] = ComputeLayerSignatureHash(layer, i);
+        newEntry->LayerHashes[i] = TerrainHelpers::ComputeLayerSignatureHash(layer, i);
 
         const std::string diffusePath = layer.GetDiffuseFilepath();
         const std::string heightPath = layer.HeightMapPath;
@@ -635,8 +593,10 @@ void BindSplatShaderAndState(const std::array<TerrainLayer, TerrainComponent::Ma
                              float blendSharpness,
                              float edgeDarkening,
                              const PerspectiveCamera& camera,
-                             const SceneLightingData* lighting) {
-    SyncLayerTextureArrays(layers);
+                             const SceneLightingData* lighting,
+                             bool hasPrecomputedHash,
+                             uint64_t precomputedSetHash) {
+    SyncLayerTextureArrays(layers, hasPrecomputedHash, precomputedSetHash);
     if (s_TerrainData->ActiveLayerSet &&
         s_TerrainData->ActiveLayerSet->Ready &&
         s_TerrainData->ActiveLayerSet->AlbedoHeightArray &&
@@ -880,7 +840,13 @@ void TerrainRenderer::RenderTerrain(TerrainComponent& terrain,
         return;
     }
 
-    BindSplatShaderAndState(terrain.GetLayers(), terrain.GetBlendSharpness(), terrain.GetEdgeDarkening(), camera, lighting);
+    BindSplatShaderAndState(terrain.GetLayers(),
+                            terrain.GetBlendSharpness(),
+                            terrain.GetEdgeDarkening(),
+                            camera,
+                            lighting,
+                            true,
+                            terrain.GetLayerSetSignatureHash());
     splatTex0->Bind(0);
     if (splatTex1 && splatTex1->GetRendererID() != 0) {
         splatTex1->Bind(1);
@@ -953,7 +919,9 @@ void TerrainRenderer::RenderChunkManager(TerrainChunkManager& chunkManager,
                                     chunkManager.GetBlendSharpness(),
                                     chunkManager.GetEdgeDarkening(),
                                     camera,
-                                    lighting);
+                                    lighting,
+                                    true,
+                                    chunkManager.GetLayerSetSignatureHash());
             boundState = true;
         }
 
@@ -1000,7 +968,7 @@ void TerrainRenderer::FlushAsyncLayerLoads() {
 }
 
 uint64_t TerrainRenderer::ComputeLayerSetSignatureHash(const std::array<TerrainLayer, TerrainComponent::MaxLayers>& layers) noexcept {
-    return ComputeLayerSetHash(layers);
+    return TerrainHelpers::ComputeLayerSetSignatureHash(layers);
 }
 
 size_t TerrainRenderer::GetCachedLayerSetCount() {

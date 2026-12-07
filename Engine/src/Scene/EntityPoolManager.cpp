@@ -6,6 +6,79 @@
 
 namespace Engine {
 
+void EntityPoolManager::PushRawPoolIndex(std::vector<GameObject*>& vec,
+                                         GameObject* instance,
+                                         uint32_t GameObject::* indexMember) {
+    instance->*indexMember = static_cast<uint32_t>(vec.size());
+    vec.push_back(instance);
+}
+
+void EntityPoolManager::EraseRawPoolSwapPop(std::vector<GameObject*>& vec,
+                                            GameObject* instance,
+                                            uint32_t GameObject::* indexMember) noexcept {
+    uint32_t idx = instance->*indexMember;
+    if (idx == GameObject::kInvalidRegistryIndex || idx >= vec.size() || vec[idx] != instance) {
+        idx = GameObject::kInvalidRegistryIndex;
+        for (uint32_t i = 0; i < static_cast<uint32_t>(vec.size()); ++i) {
+            if (vec[i] == instance) {
+                idx = i;
+                break;
+            }
+        }
+    }
+    if (idx != GameObject::kInvalidRegistryIndex) {
+        GameObject* back = vec.back();
+        if (idx + 1u != static_cast<uint32_t>(vec.size())) {
+            vec[idx] = back;
+            if (back) {
+                back->*indexMember = idx;
+            }
+        }
+        vec.pop_back();
+    }
+    instance->*indexMember = GameObject::kInvalidRegistryIndex;
+}
+
+void EntityPoolManager::PushInactiveUniqueIndex(std::vector<std::unique_ptr<GameObject>>& storage,
+                                                std::unique_ptr<GameObject> owned) {
+    if (!owned) {
+        return;
+    }
+    owned->m_PoolInactiveIndex = static_cast<uint32_t>(storage.size());
+    storage.push_back(std::move(owned));
+}
+
+std::unique_ptr<GameObject> EntityPoolManager::ExtractInactiveUniqueByIndex(
+    std::vector<std::unique_ptr<GameObject>>& storage,
+    GameObject* target) noexcept {
+    if (!target) {
+        return nullptr;
+    }
+    uint32_t idx = target->m_PoolInactiveIndex;
+    if (idx == GameObject::kInvalidRegistryIndex || idx >= storage.size() || storage[idx].get() != target) {
+        idx = GameObject::kInvalidRegistryIndex;
+        for (size_t i = storage.size(); i > 0; --i) {
+            if (storage[i - 1].get() == target) {
+                idx = static_cast<uint32_t>(i - 1);
+                break;
+            }
+        }
+    }
+    std::unique_ptr<GameObject> owned;
+    if (idx != GameObject::kInvalidRegistryIndex) {
+        owned = std::move(storage[idx]);
+        if (idx + 1u != static_cast<uint32_t>(storage.size())) {
+            storage[idx] = std::move(storage.back());
+            if (storage[idx]) {
+                storage[idx]->m_PoolInactiveIndex = idx;
+            }
+        }
+        storage.pop_back();
+    }
+    target->m_PoolInactiveIndex = GameObject::kInvalidRegistryIndex;
+    return owned;
+}
+
 size_t EntityPoolManager::TransparentStringHash::operator()(std::string_view sv) const noexcept {
     return std::hash<std::string_view>{}(sv);
 }
@@ -106,11 +179,9 @@ void EntityPoolManager::PrewarmPool(PoolHandle handle, const Prefab& prefab, uin
             if (!instance->IsPendingDestroy() && !instance->IsDestroyed()) {
                 auto owned = m_Scene->ExtractEntityForPool(instance);
                 auto& pool = m_Pools[handle];
-                if (owned) {
-                    pool.inactiveStorage.push_back(std::move(owned));
-                }
-                pool.freeList.push_back(instance);
-                pool.allInstances.push_back(instance);
+                PushInactiveUniqueIndex(pool.inactiveStorage, std::move(owned));
+                PushRawPoolIndex(pool.freeList, instance, &GameObject::m_PoolFreeIndex);
+                PushRawPoolIndex(pool.allInstances, instance, &GameObject::m_PoolAllIndex);
                 ++spawned;
             } else {
                 instance->SetInFreeList(false);
@@ -140,19 +211,12 @@ GameObject* EntityPoolManager::AcquirePooled(PoolHandle handle, const Prefab& pr
             GameObject* candidate = pool.freeList.back();
             pool.freeList.pop_back();
             if (candidate) {
+                candidate->m_PoolFreeIndex = GameObject::kInvalidRegistryIndex;
                 candidate->SetInFreeList(false);
                 if (!candidate->IsPendingDestroy()) {
                     instance = candidate;
-                    for (size_t i = pool.inactiveStorage.size(); i > 0; --i) {
-                        if (pool.inactiveStorage[i - 1].get() == candidate) {
-                            auto owned = std::move(pool.inactiveStorage[i - 1]);
-                            if (i - 1 != pool.inactiveStorage.size() - 1) {
-                                pool.inactiveStorage[i - 1] = std::move(pool.inactiveStorage.back());
-                            }
-                            pool.inactiveStorage.pop_back();
-                            m_Scene->ReattachEntityFromPool(std::move(owned));
-                            break;
-                        }
+                    if (auto owned = ExtractInactiveUniqueByIndex(pool.inactiveStorage, candidate)) {
+                        m_Scene->ReattachEntityFromPool(std::move(owned));
                     }
                     break;
                 }
@@ -164,7 +228,7 @@ GameObject* EntityPoolManager::AcquirePooled(PoolHandle handle, const Prefab& pr
         instance = m_Scene->InstantiatePrefab(prefab, worldPos);
         if (instance) {
             instance->SetPoolId(handle);
-            m_Pools[handle].allInstances.push_back(instance);
+            PushRawPoolIndex(m_Pools[handle].allInstances, instance, &GameObject::m_PoolAllIndex);
             ENGINE_CORE_DEBUG("EntityPoolManager::AcquirePooled('{}'): Pool empty; spawned new instance UUID {}",
                               m_Pools[handle].key, instance->GetUUID());
         } else {
@@ -233,10 +297,10 @@ void EntityPoolManager::ReleaseToPool(PoolHandle handle, GameObject* instance) {
     auto& pool = m_Pools[actualHandle];
     if (m_Scene) {
         if (auto owned = m_Scene->ExtractEntityForPool(instance)) {
-            pool.inactiveStorage.push_back(std::move(owned));
+            PushInactiveUniqueIndex(pool.inactiveStorage, std::move(owned));
         }
     }
-    pool.freeList.push_back(instance);
+    PushRawPoolIndex(pool.freeList, instance, &GameObject::m_PoolFreeIndex);
     ENGINE_CORE_TRACE("EntityPoolManager::ReleaseToPool('{}'): Released UUID {} (free={}, total={})",
                       pool.key, instance->GetUUID(), pool.freeList.size(), pool.allInstances.size());
 }
@@ -290,15 +354,21 @@ void EntityPoolManager::ClearPool(PoolHandle handle) {
 
     for (auto& owned : storage) {
         if (owned) {
+            owned->m_PoolInactiveIndex = GameObject::kInvalidRegistryIndex;
             m_Scene->ReattachEntityFromPool(std::move(owned));
         }
     }
     Scene::ScopedIterationGuard guard(*m_Scene);
     for (auto* instance : instances) {
-        if (instance && !instance->IsPendingDestroy()) {
-            instance->SetPoolId(GameObject::kInvalidPoolId);
-            instance->SetInFreeList(false);
-            m_Scene->DestroyGameObject(instance);
+        if (instance) {
+            instance->m_PoolFreeIndex = GameObject::kInvalidRegistryIndex;
+            instance->m_PoolAllIndex = GameObject::kInvalidRegistryIndex;
+            instance->m_PoolInactiveIndex = GameObject::kInvalidRegistryIndex;
+            if (!instance->IsPendingDestroy()) {
+                instance->SetPoolId(GameObject::kInvalidPoolId);
+                instance->SetInFreeList(false);
+                m_Scene->DestroyGameObject(instance);
+            }
         }
     }
 }
@@ -317,14 +387,20 @@ void EntityPoolManager::ClearAllPools() {
     for (auto& pool : pools) {
         for (auto& owned : pool.inactiveStorage) {
             if (owned) {
+                owned->m_PoolInactiveIndex = GameObject::kInvalidRegistryIndex;
                 m_Scene->ReattachEntityFromPool(std::move(owned));
             }
         }
         for (auto* instance : pool.allInstances) {
-            if (instance && !instance->IsPendingDestroy()) {
-                instance->SetPoolId(GameObject::kInvalidPoolId);
-                instance->SetInFreeList(false);
-                m_Scene->DestroyGameObject(instance);
+            if (instance) {
+                instance->m_PoolFreeIndex = GameObject::kInvalidRegistryIndex;
+                instance->m_PoolAllIndex = GameObject::kInvalidRegistryIndex;
+                instance->m_PoolInactiveIndex = GameObject::kInvalidRegistryIndex;
+                if (!instance->IsPendingDestroy()) {
+                    instance->SetPoolId(GameObject::kInvalidPoolId);
+                    instance->SetInFreeList(false);
+                    m_Scene->DestroyGameObject(instance);
+                }
             }
         }
     }
@@ -336,19 +412,13 @@ void EntityPoolManager::OnGameObjectDestroyed(GameObject* instance) {
     std::unique_ptr<GameObject> owned;
     if (handle < m_Pools.size()) {
         auto& pool = m_Pools[handle];
-        std::erase(pool.freeList, instance);
-        std::erase(pool.allInstances, instance);
-        for (size_t i = pool.inactiveStorage.size(); i > 0; --i) {
-            if (pool.inactiveStorage[i - 1].get() == instance) {
-                owned = std::move(pool.inactiveStorage[i - 1]);
-                if (i - 1 != pool.inactiveStorage.size() - 1) {
-                    pool.inactiveStorage[i - 1] = std::move(pool.inactiveStorage.back());
-                }
-                pool.inactiveStorage.pop_back();
-                break;
-            }
-        }
+        EraseRawPoolSwapPop(pool.freeList, instance, &GameObject::m_PoolFreeIndex);
+        EraseRawPoolSwapPop(pool.allInstances, instance, &GameObject::m_PoolAllIndex);
+        owned = ExtractInactiveUniqueByIndex(pool.inactiveStorage, instance);
     }
+    instance->m_PoolFreeIndex = GameObject::kInvalidRegistryIndex;
+    instance->m_PoolAllIndex = GameObject::kInvalidRegistryIndex;
+    instance->m_PoolInactiveIndex = GameObject::kInvalidRegistryIndex;
     instance->SetPoolId(GameObject::kInvalidPoolId);
     instance->SetInFreeList(false);
     if (owned && m_Scene) {

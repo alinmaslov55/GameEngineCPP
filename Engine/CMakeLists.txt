@@ -22,7 +22,7 @@ endif()
 target_compile_options(Engine PRIVATE ${ENGINE_COMPILER_WARNINGS})
 
 # Configure Precompiled Headers
-target_precompile_headers(Engine PUBLIC
+target_precompile_headers(Engine PRIVATE
     <iostream>
     <string>
     <string_view>

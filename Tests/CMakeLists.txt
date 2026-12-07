@@ -18,6 +18,7 @@ target_link_libraries(EngineTests PRIVATE
     GTest::gtest
     GTest::gtest_main
 )
+target_precompile_headers(EngineTests REUSE_FROM Engine)
 
 add_test(NAME EngineTests COMMAND EngineTests)
 set_tests_properties(EngineTests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")

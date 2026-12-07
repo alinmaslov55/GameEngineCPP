@@ -1,6 +1,7 @@
 #include "Engine/Terrain/Streaming/TerrainChunkManager.h"
 #include "Engine/Core/Jobs/JobSystem.h"
 #include "Engine/Terrain/TerrainHelpers.h"
+#include "Engine/Core/Assets/ResourceManager.h"
 #include "Engine/Terrain/Streaming/ProceduralPropFactory.h"
 #include "Engine/Particles/DecalManager.h"
 #include "Engine/Scene/EntityPoolManager.h"
@@ -715,18 +716,22 @@ void TerrainChunkManager::SetEdgeDarkening(float darkening) noexcept {
 
 void TerrainChunkManager::SetLayerTexture(uint32_t layerIndex, const std::shared_ptr<Texture>& texture) {
     TerrainHelpers::SetLayerTexture(m_Layers, layerIndex, texture);
+    m_LayerSetHashDirty = true;
 }
 
 void TerrainChunkManager::SetLayerTexturePath(uint32_t layerIndex, const std::string& path) {
     TerrainHelpers::SetLayerTexturePath(m_Layers, layerIndex, path);
+    m_LayerSetHashDirty = true;
 }
 
 void TerrainChunkManager::SetLayerHeightMapPath(uint32_t layerIndex, const std::string& path) {
     TerrainHelpers::SetLayerHeightMapPath(m_Layers, layerIndex, path);
+    m_LayerSetHashDirty = true;
 }
 
 void TerrainChunkManager::SetLayerNormalMapPath(uint32_t layerIndex, const std::string& path) {
     TerrainHelpers::SetLayerNormalMapPath(m_Layers, layerIndex, path);
+    m_LayerSetHashDirty = true;
 }
 
 void TerrainChunkManager::SetLayerTilingScale(uint32_t layerIndex, float tilingScale) noexcept {
@@ -742,11 +747,22 @@ const TerrainLayer& TerrainChunkManager::GetLayer(uint32_t layerIndex) const noe
 }
 
 TerrainLayer& TerrainChunkManager::GetLayer(uint32_t layerIndex) noexcept {
+    m_LayerSetHashDirty = true;
     return m_Layers[std::min(layerIndex, TerrainComponent::MaxLayers - 1u)];
 }
 
 const std::array<TerrainLayer, TerrainComponent::MaxLayers>& TerrainChunkManager::GetLayers() const noexcept {
     return m_Layers;
+}
+
+uint64_t TerrainChunkManager::GetLayerSetSignatureHash() const noexcept {
+    const uint64_t epoch = ResourceManager::GetPathCacheEpoch();
+    if (m_LayerSetHashDirty || m_CachedLayerHashEpoch != epoch) {
+        m_CachedLayerSetHash = TerrainHelpers::ComputeLayerSetSignatureHash(m_Layers);
+        m_CachedLayerHashEpoch = epoch;
+        m_LayerSetHashDirty = false;
+    }
+    return m_CachedLayerSetHash;
 }
 
 size_t TerrainChunkManager::GetActiveChunkCount() const noexcept {

@@ -211,4 +211,19 @@ TEST(ResourceManagerTest, ResolvePathHandlesTrailingSlashAndRejectsTraversalEsca
     std::filesystem::remove_all(tempRoot, ec);
 }
 
+TEST(ResourceManagerTest, NegativePathCacheAndEpochAdvanceOnClear) {
+    Engine::ResourceManager::ClearPathCache();
+    const uint64_t epoch0 = Engine::ResourceManager::GetPathCacheEpoch();
+
+    const std::string missingRel = "textures/does_not_exist_negative_cache_check.png";
+    const auto infoA = Engine::ResourceManager::ResolvePathInfo(missingRel);
+    const auto infoB = Engine::ResourceManager::ResolvePathInfo(missingRel);
+    EXPECT_EQ(infoA.ResolvedPath, infoB.ResolvedPath);
+    EXPECT_EQ(infoA.CacheKey, infoB.CacheKey);
+    EXPECT_EQ(Engine::ResourceManager::GetPathCacheEpoch(), epoch0);
+
+    Engine::ResourceManager::ClearPathCache();
+    EXPECT_GT(Engine::ResourceManager::GetPathCacheEpoch(), epoch0);
+}
+
 } // namespace

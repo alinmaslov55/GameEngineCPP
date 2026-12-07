@@ -77,6 +77,17 @@ private:
         std::vector<std::unique_ptr<GameObject>> inactiveStorage;
     };
 
+    static void PushRawPoolIndex(std::vector<GameObject*>& vec,
+                                 GameObject* instance,
+                                 uint32_t GameObject::* indexMember);
+    static void EraseRawPoolSwapPop(std::vector<GameObject*>& vec,
+                                    GameObject* instance,
+                                    uint32_t GameObject::* indexMember) noexcept;
+    static void PushInactiveUniqueIndex(std::vector<std::unique_ptr<GameObject>>& storage,
+                                        std::unique_ptr<GameObject> owned);
+    static std::unique_ptr<GameObject> ExtractInactiveUniqueByIndex(std::vector<std::unique_ptr<GameObject>>& storage,
+                                                                    GameObject* target) noexcept;
+
     Scene* m_Scene{ nullptr };
     std::vector<EntityPool> m_Pools;
     std::unordered_map<std::string, PoolHandle, TransparentStringHash, std::equal_to<>> m_PoolNameToHandle;
