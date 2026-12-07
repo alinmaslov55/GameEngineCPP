@@ -281,7 +281,7 @@ TEST(InputTest, ActionBindingsMultiInputAndTriggerEdges) {
     EXPECT_FALSE(Engine::Input::IsActionJustPressed("HeavyAttack"));
 
     Engine::Input::BeginFrame();
-    Engine::Input::SetGamepadAxisStateForTesting(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 0.45f);
+    Engine::Input::SetGamepadAxisStateForTesting(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 0.30f);
     EXPECT_FALSE(Engine::Input::IsActionPressed("HeavyAttack"));
     EXPECT_TRUE(Engine::Input::IsActionJustReleased("HeavyAttack"));
 }
@@ -800,6 +800,40 @@ TEST(InputTest, OuterDeadzoneAndNonLinearStickCurve) {
     const float linearMid = (0.50f - 0.15f) / (0.92f - 0.15f);
     EXPECT_LT(outMid.x, linearMid);
     EXPECT_NEAR(outMid.x, std::pow(linearMid, 1.6f), 1e-4f);
+}
+
+TEST(InputTest, TriggerHysteresisPreventsChatterAndRumbleProofMouseSwitch) {
+    ScopedInputSession input;
+    Engine::Input::SetGamepadConnectedForTesting(true);
+
+    // Pull RT past 0.50 -> fires once
+    Engine::Input::BeginFrame();
+    Engine::Input::SetGamepadAxisStateForTesting(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 0.55f);
+    EXPECT_TRUE(Engine::Input::IsActionJustPressed("Attack"));
+
+    // Dip to 0.42 (above 0.35 release) -> stays latched, no release
+    Engine::Input::BeginFrame();
+    Engine::Input::SetGamepadAxisStateForTesting(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 0.42f);
+    EXPECT_TRUE(Engine::Input::IsActionPressed("Attack"));
+    EXPECT_FALSE(Engine::Input::IsActionJustReleased("Attack"));
+
+    // Pull back to 0.55 -> must NOT re-fire JustPressed
+    Engine::Input::BeginFrame();
+    Engine::Input::SetGamepadAxisStateForTesting(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 0.55f);
+    EXPECT_FALSE(Engine::Input::IsActionJustPressed("Attack"));
+
+    // Release below 0.35 -> unlatches
+    Engine::Input::BeginFrame();
+    Engine::Input::SetGamepadAxisStateForTesting(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 0.30f);
+    EXPECT_FALSE(Engine::Input::IsActionPressed("Attack"));
+    EXPECT_TRUE(Engine::Input::IsActionJustReleased("Attack"));
+
+    // Rumble-induced 2px mouse jitter spaced >0.25s apart never leaves Gamepad mode
+    for (int i = 0; i < 20; ++i) {
+        Engine::Input::OnMouseMotionEvent(2.0f, 0.0f);
+        Engine::Input::AdvanceDeviceIdleTimers(0.30f);
+        EXPECT_EQ(Engine::Input::GetActiveDeviceMode(), Engine::InputDeviceMode::Gamepad);
+    }
 }
 
 } // namespace

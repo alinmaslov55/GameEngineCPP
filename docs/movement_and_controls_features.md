@@ -38,7 +38,7 @@
 | **`MOV-11`** | **Right-Stick Sticky Aim Hold (Anti-Snap-Back Kiting)** | Controller | **P0** | `DONE` | `Input.cpp`, `PlayerController.cpp` |
 | **`MOV-12`** | **Twin-Stick Trigger/Bumper Combat Layout (`RT` / `RB`)** | Controller | **P0** | `DONE` | `InputActionMap.h/.cpp`, `Input.cpp`, `WeaponController.cpp`, `PlayerController.cpp` |
 | **`MOV-13`** | **Outer Deadzone, Non-Linear Stick Curve & Radial Wheel Stick Fix** | Controller | **P1** | `DONE` | `Input.h/.cpp`, `UIRadialWheelComponent.cpp` |
-| **`MOV-14`** | **Trigger Hysteresis & Rumble-Proof Device Switching** | Controller | **P0** | `TODO` | `Input.cpp` |
+| **`MOV-14`** | **Trigger Hysteresis & Rumble-Proof Device Switching** | Controller | **P0** | `DONE` | `Input.cpp` |
 | **`MOV-15`** | **Stick-Scaled Look-Ahead, Subtle Target Magnetism & Movement Haptics** | Controller | **P2** | `TODO` | `PlayerController.cpp`, `WeaponController.cpp`, `StructurePlacerComponent.cpp` |
 
 ---
@@ -257,7 +257,7 @@ flowchart TD
   - Light stick tilt gives smooth, controllable walk speed; radial wheel selection rotates smoothly across all 4 quadrants.
 
 #### `MOV-14` — Trigger Hysteresis & Rumble-Proof Device Switching
-- **Status:** `TODO` | **Priority:** `P0`
+- **Status:** `DONE` | **Priority:** `P0`
 - **Problem:**
   - `EvaluateBinding()` checks `padAxes[...] > 0.5f` with no hysteresis, allowing accidental double-triggers when hovering near halfway on `LT`/`RT`.
   - `kDeviceSwitchMouseMotionThreshold = 2.0f px` is easily tripped by desk vibrations from controller rumble or high-DPI sensor jitter, abruptly switching `ActiveDeviceMode` to `KeyboardMouse` and yanking aim to the parked cursor.

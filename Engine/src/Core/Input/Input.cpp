@@ -12,8 +12,10 @@ namespace {
 
 constexpr size_t kMaxMouseButtons = InputActionMap::kMaxMouseButtons;
 constexpr float kTriggerPressThreshold = 0.5f;
+constexpr float kTriggerReleaseThreshold = 0.35f;
 constexpr float kDeviceSwitchAxisThreshold = 0.25f;
 constexpr float kDeviceSwitchMouseMotionThreshold = 25.0f;
+constexpr float kMouseTravelWindowSec = 0.25f;
 constexpr float kMouseIdleToKeyboardOnlySec = 1.25f;
 constexpr float kLegacySingleAxisDeadzone = 8000.0f / 32767.0f;
 constexpr float kAimStickDeadzone = 0.20f;
@@ -40,11 +42,14 @@ struct InputState {
     std::array<bool, SDL_GAMEPAD_BUTTON_COUNT> LatchedPadButtonsDown{};
     std::array<float, SDL_GAMEPAD_AXIS_COUNT> CurrPadAxes{};
     std::array<float, SDL_GAMEPAD_AXIS_COUNT> PrevPadAxes{};
+    std::array<bool, SDL_GAMEPAD_AXIS_COUNT> CurrTriggerLatched{};
+    std::array<bool, SDL_GAMEPAD_AXIS_COUNT> PrevTriggerLatched{};
 
     InputDeviceMode ActiveDeviceMode = InputDeviceMode::KeyboardMouse;
     ControlSchemePreference SchemePreference = ControlSchemePreference::Auto;
     float MouseIdleTimer = 0.0f;
     float AccumulatedMouseTravelPx = 0.0f;
+    float MouseTravelWindowTimer = 0.0f;
     float RightStickAimHoldTimer = 0.0f;
     glm::vec2 LastRightStickAimXZ{ 0.0f, 0.0f };
     bool KeyboardActivityThisFrame = false;
@@ -79,10 +84,13 @@ struct InputState {
         LatchedPadButtonsDown.fill(false);
         CurrPadAxes.fill(0.0f);
         PrevPadAxes.fill(0.0f);
+        CurrTriggerLatched.fill(false);
+        PrevTriggerLatched.fill(false);
         ActiveDeviceMode = InputDeviceMode::KeyboardMouse;
         SchemePreference = ControlSchemePreference::Auto;
         MouseIdleTimer = 0.0f;
         AccumulatedMouseTravelPx = 0.0f;
+        MouseTravelWindowTimer = 0.0f;
         RightStickAimHoldTimer = 0.0f;
         LastRightStickAimXZ = { 0.0f, 0.0f };
         KeyboardActivityThisFrame = false;
@@ -139,7 +147,6 @@ bool EvaluateBinding(const ActionBinding& binding, bool usePrevious) noexcept {
     const auto& keys = usePrevious ? s_State.PrevKeys : s_State.CurrKeys;
     const auto& mouse = usePrevious ? s_State.PrevMouseButtons : s_State.CurrMouseButtons;
     const auto& padBtns = usePrevious ? s_State.PrevPadButtons : s_State.CurrPadButtons;
-    const auto& padAxes = usePrevious ? s_State.PrevPadAxes : s_State.CurrPadAxes;
 
     if (IsValidScancode(binding.PrimaryKey) && keys[static_cast<size_t>(binding.PrimaryKey)]) {
         return true;
@@ -159,8 +166,9 @@ bool EvaluateBinding(const ActionBinding& binding, bool usePrevious) noexcept {
     if (IsValidGamepadButton(binding.SecondaryPadButton) && padBtns[static_cast<size_t>(binding.SecondaryPadButton)]) {
         return true;
     }
+    const auto& trigLatched = usePrevious ? s_State.PrevTriggerLatched : s_State.CurrTriggerLatched;
     if (IsValidGamepadAxis(binding.PadTriggerAxis) &&
-        padAxes[static_cast<size_t>(binding.PadTriggerAxis)] > kTriggerPressThreshold) {
+        trigLatched[static_cast<size_t>(binding.PadTriggerAxis)]) {
         return true;
     }
     return false;
@@ -200,6 +208,7 @@ void Input::BeginFrame() {
     s_State.PrevMouseButtons = s_State.CurrMouseButtons;
     s_State.PrevPadButtons = s_State.CurrPadButtons;
     s_State.PrevPadAxes = s_State.CurrPadAxes;
+    s_State.PrevTriggerLatched = s_State.CurrTriggerLatched;
     s_State.ScrollDeltaX = 0.0f;
     s_State.ScrollDeltaY = 0.0f;
     s_State.LatchedKeysDown.fill(false);
@@ -234,11 +243,18 @@ void Input::Update() {
         }
         for (int a = 0; a < SDL_GAMEPAD_AXIS_COUNT; ++a) {
             const Sint16 raw = SDL_GetGamepadAxis(s_Gamepad, static_cast<SDL_GamepadAxis>(a));
-            s_State.CurrPadAxes[static_cast<size_t>(a)] = NormalizeGamepadAxis(raw);
+            const float val = NormalizeGamepadAxis(raw);
+            s_State.CurrPadAxes[static_cast<size_t>(a)] = val;
+            if (val > kTriggerPressThreshold) {
+                s_State.CurrTriggerLatched[static_cast<size_t>(a)] = true;
+            } else if (val < kTriggerReleaseThreshold) {
+                s_State.CurrTriggerLatched[static_cast<size_t>(a)] = false;
+            }
         }
     } else if (!s_State.GamepadConnectedForTesting) {
         s_State.CurrPadButtons.fill(false);
         s_State.CurrPadAxes.fill(0.0f);
+        s_State.CurrTriggerLatched.fill(false);
     }
 
     // Merge latched edge transitions to prevent dropping sub-frame taps
@@ -332,8 +348,18 @@ void Input::OnMouseButtonEvent(int button, bool pressed) {
 }
 
 void Input::OnMouseMotionEvent(float relX, float relY) {
-    if (std::abs(relX) + std::abs(relY) > kDeviceSwitchMouseMotionThreshold) {
-        s_State.ActiveDeviceMode = InputDeviceMode::KeyboardMouse;
+    const float motion = std::abs(relX) + std::abs(relY);
+    if (motion > 0.0f) {
+        s_State.AccumulatedMouseTravelPx += motion;
+        s_State.MouseTravelWindowTimer = kMouseTravelWindowSec;
+        if (s_State.AccumulatedMouseTravelPx > kDeviceSwitchMouseMotionThreshold) {
+            s_State.MouseIdleTimer = 0.0f;
+            s_State.AccumulatedMouseTravelPx = 0.0f;
+            s_State.MouseTravelWindowTimer = 0.0f;
+            if (s_State.SchemePreference == ControlSchemePreference::Auto) {
+                s_State.ActiveDeviceMode = InputDeviceMode::KeyboardMouse;
+            }
+        }
     }
 }
 
@@ -507,6 +533,12 @@ ControlSchemePreference Input::GetControlSchemePreference() noexcept {
 void Input::AdvanceDeviceIdleTimers(float deltaTime) noexcept {
     if (std::isfinite(deltaTime) && deltaTime > 0.0f) {
         s_State.RightStickAimHoldTimer = std::max(0.0f, s_State.RightStickAimHoldTimer - deltaTime);
+        if (s_State.MouseTravelWindowTimer > 0.0f) {
+            s_State.MouseTravelWindowTimer = std::max(0.0f, s_State.MouseTravelWindowTimer - deltaTime);
+            if (s_State.MouseTravelWindowTimer <= 0.0f) {
+                s_State.AccumulatedMouseTravelPx = 0.0f;
+            }
+        }
     }
     if (s_State.SchemePreference != ControlSchemePreference::Auto) {
         SetControlSchemePreference(s_State.SchemePreference);
@@ -946,6 +978,11 @@ void Input::SetGamepadAxisStateForTesting(SDL_GamepadAxis axis, float normalized
     }
     const float clamped = std::clamp(normalizedValue, -1.0f, 1.0f);
     s_State.CurrPadAxes[static_cast<size_t>(axis)] = clamped;
+    if (clamped > kTriggerPressThreshold) {
+        s_State.CurrTriggerLatched[static_cast<size_t>(axis)] = true;
+    } else if (clamped < kTriggerReleaseThreshold) {
+        s_State.CurrTriggerLatched[static_cast<size_t>(axis)] = false;
+    }
     OnGamepadAxisEvent(axis, clamped);
 }
 
