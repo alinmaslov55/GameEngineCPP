@@ -34,7 +34,7 @@
 | **`MOV-07`** | **UI / Radial Wheel Pointer Input Consumption** | Mouse + KB | **P0** | `DONE` | `Input.h/.cpp`, `UIRadialWheelComponent.cpp`, `WeaponController.cpp` |
 | **`MOV-08`** | **`KeyboardOnly` Device Mode & Mouse-Idle Aim Fallback** | Keyboard-Only | **P0** | `DONE` | `Input.h/.cpp`, `PlayerController.cpp` |
 | **`MOV-09`** | **Rebindable Movement, Arrow-Key / Twin-Stick Keyboard Layouts** | Keyboard-Only | **P0** | `DONE` | `Input.h/.cpp`, `InputActionMap.cpp`, `UIRadialWheelComponent.cpp` |
-| **`MOV-10`** | **8-Way Aim Smoothing, Strafe-Lock & Forward Cone Aim-Assist** | Keyboard-Only | **P1** | `TODO` | `PlayerController.cpp`, `WeaponController.cpp`, `UIRadialWheelComponent.cpp` |
+| **`MOV-10`** | **8-Way Aim Smoothing, Strafe-Lock & Forward Cone Aim-Assist** | Keyboard-Only | **P1** | `DONE` | `PlayerController.cpp`, `WeaponController.cpp`, `InputActionMap.cpp` |
 | **`MOV-11`** | **Right-Stick Sticky Aim Hold (Anti-Snap-Back Kiting)** | Controller | **P0** | `TODO` | `Input.h/.cpp`, `PlayerController.cpp` |
 | **`MOV-12`** | **Twin-Stick Trigger/Bumper Combat Layout (`RT` / `RB`)** | Controller | **P0** | `TODO` | `InputActionMap.cpp`, `WeaponController.cpp`, `PlayerController.cpp` |
 | **`MOV-13`** | **Outer Deadzone, Non-Linear Stick Curve & Radial Wheel Stick Fix** | Controller | **P1** | `TODO` | `Input.cpp`, `UIRadialWheelComponent.cpp` |
@@ -203,7 +203,7 @@ flowchart TD
   - All directional bindings serialize and deserialize through `Input::SaveBindingsToFile()` / `LoadBindingsFromFile()`.
 
 #### `MOV-10` — 8-Way Aim Smoothing, Strafe-Lock & Forward Cone Aim-Assist
-- **Status:** `TODO` | **Priority:** `P1`
+- **Status:** `DONE` | **Priority:** `P1`
 - **Problem:**
   - Digital 8-way input snaps 45°–180° in one frame (jerking sockets and look-ahead), cannot backpedal while facing an enemy without dedicated aim keys, and misses targets sitting between 45° diagonals.
 - **Feature Requirements:**

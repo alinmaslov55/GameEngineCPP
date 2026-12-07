@@ -302,7 +302,7 @@ void PlayerController::Update(float deltaTime) {
 
     auto* camComp = go->GetComponent<Engine::CameraComponent>();
     // 360-degree Aim Resolution, Sprite FlipX & Child Socket Orientation
-    UpdateAimAndSockets(transform, camComp);
+    UpdateAimAndSockets(transform, camComp, deltaTime);
 
     // CameraComponent look-ahead & pack-density dynamic zoom (throttled to ~8 Hz)
     if (camComp) {
@@ -400,31 +400,43 @@ Engine::Transform* PlayerController::FindChildByName(Engine::Transform* parent, 
     return nullptr;
 }
 
-void PlayerController::UpdateAimAndSockets(Engine::Transform* transform, const Engine::CameraComponent* selfCam) {
+void PlayerController::UpdateAimAndSockets(Engine::Transform* transform, const Engine::CameraComponent* selfCam, float deltaTime) {
     auto* go = GetGameObject();
     const glm::vec3 worldPos = transform->GetWorldPosition();
     const glm::vec2 posXZ{ worldPos.x, worldPos.z };
 
     auto* wc = go ? go->GetComponent<WeaponController>() : nullptr;
     const bool facingLocked = IsDodging() || (wc && wc->IsFacingLocked());
+    const auto activeMode = Engine::Input::GetActiveDeviceMode();
+    const bool strafeLocked = Engine::Input::IsActionPressed("StrafeLock") ||
+        (activeMode == Engine::InputDeviceMode::KeyboardOnly && Engine::Input::IsActionPressed("Attack"));
 
-    const glm::vec2 aimFallback = (Engine::Input::GetActiveDeviceMode() == Engine::InputDeviceMode::KeyboardOnly)
+    const glm::vec2 aimFallback = (activeMode == Engine::InputDeviceMode::KeyboardOnly)
         ? m_LastFacingXZ
         : m_AimDirectionXZ;
 
     if (IsDodging()) {
         m_AimDirectionXZ = m_DodgeDirXZ;
-    } else if (selfCam && selfCam->IsEnabled()) {
-        m_AimDirectionXZ = Engine::Input::ResolveAimDirectionXZ(
-            selfCam->Camera, posXZ, aimFallback);
-    } else if (auto* scene = go ? go->GetScene() : nullptr) {
-        m_AimDirectionXZ = Engine::Input::ResolveAimDirectionXZ(
-            scene->GetActiveCamera(), posXZ, aimFallback);
-    } else if (auto activeScene = Engine::SceneManager::GetActiveScene()) {
-        m_AimDirectionXZ = Engine::Input::ResolveAimDirectionXZ(
-            activeScene->GetActiveCamera(), posXZ, aimFallback);
-    } else {
-        m_AimDirectionXZ = m_LastFacingXZ;
+    } else if (!strafeLocked) {
+        glm::vec2 targetAim = m_LastFacingXZ;
+        if (selfCam && selfCam->IsEnabled()) {
+            targetAim = Engine::Input::ResolveAimDirectionXZ(
+                selfCam->Camera, posXZ, aimFallback);
+        } else if (auto* scene = go ? go->GetScene() : nullptr) {
+            targetAim = Engine::Input::ResolveAimDirectionXZ(
+                scene->GetActiveCamera(), posXZ, aimFallback);
+        } else if (auto activeScene = Engine::SceneManager::GetActiveScene()) {
+            targetAim = Engine::Input::ResolveAimDirectionXZ(
+                activeScene->GetActiveCamera(), posXZ, aimFallback);
+        }
+
+        if (activeMode == Engine::InputDeviceMode::KeyboardOnly && deltaTime > 0.0f) {
+            const float alpha = 1.0f - std::exp(-18.0f * deltaTime);
+            m_AimDirectionXZ = Sandbox::CombatMath::SafeNormalizeXZ(
+                glm::mix(m_AimDirectionXZ, targetAim, alpha), targetAim);
+        } else {
+            m_AimDirectionXZ = targetAim;
+        }
     }
 
     m_AimDirectionXZ = Sandbox::CombatMath::SafeNormalizeXZ(m_AimDirectionXZ, m_LastFacingXZ);

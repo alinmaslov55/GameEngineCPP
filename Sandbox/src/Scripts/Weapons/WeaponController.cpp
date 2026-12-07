@@ -252,6 +252,27 @@ void WeaponController::ExecuteActiveCleave() {
     }
     aimXZ = SafeNormalizeXZ(aimXZ);
 
+    if (!m_HasAimOverride && Engine::Input::GetActiveDeviceMode() == Engine::InputDeviceMode::KeyboardOnly) {
+        m_HitScratch.clear();
+        Engine::PhysicsQueries::OverlapArcXZ(
+            *scene, originXZ, aimXZ, m_Weapon.Reach + 0.5f, 20.0f, Engine::PhysicsLayer::Enemy, m_HitScratch);
+        float bestDistSq = std::numeric_limits<float>::max();
+        glm::vec2 bestDir = aimXZ;
+        for (Engine::GameObject* candidate : m_HitScratch) {
+            if (!candidate || candidate == go || candidate->IsPendingDestroy()) continue;
+            if (auto* t = candidate->GetTransform()) {
+                const glm::vec3 cwp = t->GetWorldPosition();
+                const glm::vec2 d{ cwp.x - originXZ.x, cwp.z - originXZ.y };
+                const float dSq = d.x * d.x + d.y * d.y;
+                if (dSq > 1e-5f && dSq < bestDistSq) {
+                    bestDistSq = dSq;
+                    bestDir = SafeNormalizeXZ(d, aimXZ);
+                }
+            }
+        }
+        aimXZ = bestDir;
+    }
+
     const auto& behavior = m_Behavior ? *m_Behavior : WeaponArchetypeRegistry::Resolve(m_Weapon.WeaponType);
     const auto& cfg = behavior.GetConfig();
 

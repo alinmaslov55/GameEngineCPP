@@ -61,7 +61,7 @@ public:
 private:
     void ResolveCameraBasis(glm::vec3& outRightXZ, glm::vec3& outForwardXZ) const;
     Engine::Transform* FindChildByName(Engine::Transform* parent, std::string_view name) const noexcept;
-    void UpdateAimAndSockets(Engine::Transform* transform, const Engine::CameraComponent* selfCam);
+    void UpdateAimAndSockets(Engine::Transform* transform, const Engine::CameraComponent* selfCam, float deltaTime);
 
     float m_FallbackVerticalVelocity = 0.0f;
     float m_DustTimer = 0.0f;

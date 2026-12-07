@@ -230,6 +230,9 @@ void InputActionMap::RegisterDefaults() {
         .PrimaryKey = SDL_SCANCODE_TAB,
         .PadButton = SDL_GAMEPAD_BUTTON_LEFT_SHOULDER
     });
+    BindAction("StrafeLock", ActionBinding{
+        .PrimaryKey = SDL_SCANCODE_LALT
+    });
 }
 
 const ActionBinding* InputActionMap::GetBinding(std::string_view actionName) const noexcept {
