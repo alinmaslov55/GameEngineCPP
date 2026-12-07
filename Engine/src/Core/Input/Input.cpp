@@ -18,6 +18,7 @@ constexpr float kMouseIdleToKeyboardOnlySec = 1.25f;
 constexpr float kLegacySingleAxisDeadzone = 8000.0f / 32767.0f;
 constexpr float kAimStickDeadzone = 0.20f;
 constexpr float kCursorFootDeadzone = 0.35f;
+constexpr float kRightStickAimHoldSec = 0.40f;
 
 struct InputState {
     std::array<bool, SDL_SCANCODE_COUNT> CurrKeys{};
@@ -44,6 +45,8 @@ struct InputState {
     ControlSchemePreference SchemePreference = ControlSchemePreference::Auto;
     float MouseIdleTimer = 0.0f;
     float AccumulatedMouseTravelPx = 0.0f;
+    float RightStickAimHoldTimer = 0.0f;
+    glm::vec2 LastRightStickAimXZ{ 0.0f, 0.0f };
     bool KeyboardActivityThisFrame = false;
     bool GamepadConnectedForTesting = false;
     bool GameplayInputBlocked = false;
@@ -80,6 +83,8 @@ struct InputState {
         SchemePreference = ControlSchemePreference::Auto;
         MouseIdleTimer = 0.0f;
         AccumulatedMouseTravelPx = 0.0f;
+        RightStickAimHoldTimer = 0.0f;
+        LastRightStickAimXZ = { 0.0f, 0.0f };
         KeyboardActivityThisFrame = false;
         GamepadConnectedForTesting = false;
         GameplayInputBlocked = false;
@@ -497,6 +502,9 @@ ControlSchemePreference Input::GetControlSchemePreference() noexcept {
 }
 
 void Input::AdvanceDeviceIdleTimers(float deltaTime) noexcept {
+    if (std::isfinite(deltaTime) && deltaTime > 0.0f) {
+        s_State.RightStickAimHoldTimer = std::max(0.0f, s_State.RightStickAimHoldTimer - deltaTime);
+    }
     if (s_State.SchemePreference != ControlSchemePreference::Auto) {
         SetControlSchemePreference(s_State.SchemePreference);
         s_State.KeyboardActivityThisFrame = false;
@@ -766,7 +774,16 @@ glm::vec2 Input::ResolveAimDirectionXZ(const PerspectiveCamera& camera,
             { s_State.CurrPadAxes[SDL_GAMEPAD_AXIS_RIGHTX], -s_State.CurrPadAxes[SDL_GAMEPAD_AXIS_RIGHTY] },
             kAimStickDeadzone);
         if ((rightStick.x * rightStick.x + rightStick.y * rightStick.y) > 1e-6f) {
-            return NormalizeXZOrDefault(ProjectStickToCameraXZ(camera, rightStick), safeFallback);
+            const glm::vec2 rsAim = NormalizeXZOrDefault(ProjectStickToCameraXZ(camera, rightStick), safeFallback);
+            s_State.LastRightStickAimXZ = rsAim;
+            s_State.RightStickAimHoldTimer = kRightStickAimHoldSec;
+            return rsAim;
+        }
+
+        if (s_State.RightStickAimHoldTimer > 0.0f &&
+            (s_State.LastRightStickAimXZ.x * s_State.LastRightStickAimXZ.x +
+             s_State.LastRightStickAimXZ.y * s_State.LastRightStickAimXZ.y) > 1e-6f) {
+            return s_State.LastRightStickAimXZ;
         }
 
         const glm::vec2 leftStick = ApplyRadialDeadzone(

@@ -35,7 +35,7 @@
 | **`MOV-08`** | **`KeyboardOnly` Device Mode & Mouse-Idle Aim Fallback** | Keyboard-Only | **P0** | `DONE` | `Input.h/.cpp`, `PlayerController.cpp` |
 | **`MOV-09`** | **Rebindable Movement, Arrow-Key / Twin-Stick Keyboard Layouts** | Keyboard-Only | **P0** | `DONE` | `Input.h/.cpp`, `InputActionMap.cpp`, `UIRadialWheelComponent.cpp` |
 | **`MOV-10`** | **8-Way Aim Smoothing, Strafe-Lock & Forward Cone Aim-Assist** | Keyboard-Only | **P1** | `DONE` | `PlayerController.cpp`, `WeaponController.cpp`, `InputActionMap.cpp` |
-| **`MOV-11`** | **Right-Stick Sticky Aim Hold (Anti-Snap-Back Kiting)** | Controller | **P0** | `TODO` | `Input.h/.cpp`, `PlayerController.cpp` |
+| **`MOV-11`** | **Right-Stick Sticky Aim Hold (Anti-Snap-Back Kiting)** | Controller | **P0** | `DONE` | `Input.cpp`, `PlayerController.cpp` |
 | **`MOV-12`** | **Twin-Stick Trigger/Bumper Combat Layout (`RT` / `RB`)** | Controller | **P0** | `TODO` | `InputActionMap.cpp`, `WeaponController.cpp`, `PlayerController.cpp` |
 | **`MOV-13`** | **Outer Deadzone, Non-Linear Stick Curve & Radial Wheel Stick Fix** | Controller | **P1** | `TODO` | `Input.cpp`, `UIRadialWheelComponent.cpp` |
 | **`MOV-14`** | **Trigger Hysteresis & Rumble-Proof Device Switching** | Controller | **P0** | `TODO` | `Input.cpp` |
@@ -219,7 +219,7 @@ flowchart TD
 ### D. Controller (Gamepad) Features (`MOV-11` – `MOV-15`)
 
 #### `MOV-11` — Right-Stick Sticky Aim Hold (Anti-Snap-Back Kiting)
-- **Status:** `TODO` | **Priority:** `P0`
+- **Status:** `DONE` | **Priority:** `P0`
 - **Problem:**
   - In `Input::ResolveAimDirectionXZ()`, the instant the Right Stick returns inside `kAimStickDeadzone` (`0.20f`), aim immediately snaps to the Left Stick (movement direction). Releasing RS briefly to press `X` or `A` whips aim 180° away from enemies while kiting backward.
 - **Feature Requirements:**

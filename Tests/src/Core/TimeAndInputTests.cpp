@@ -427,9 +427,10 @@ TEST(InputTest, ResolveAimDirectionXZKeyboardMouseAndGamepadParity) {
     EXPECT_NEAR(aimXZ.x, 0.0f, 1e-4f);
     EXPECT_NEAR(aimXZ.y, -1.0f, 1e-4f);
 
-    // Right Stick inside deadzone -> falls back to Left Stick (-X West)
+    // Right Stick inside deadzone -> after hold expiry, falls back to Left Stick (-X West)
     Engine::Input::SetGamepadAxisStateForTesting(SDL_GAMEPAD_AXIS_RIGHTX, 0.05f);
     Engine::Input::SetGamepadAxisStateForTesting(SDL_GAMEPAD_AXIS_RIGHTY, -0.05f);
+    Engine::Input::AdvanceDeviceIdleTimers(0.45f);
     aimXZ = Engine::Input::ResolveAimDirectionXZ(cam, charXZ, fallback);
     EXPECT_NEAR(aimXZ.x, -1.0f, 1e-4f);
     EXPECT_NEAR(aimXZ.y, 0.0f, 1e-4f);
@@ -442,11 +443,12 @@ TEST(InputTest, ResolveAimDirectionXZKeyboardMouseAndGamepadParity) {
     EXPECT_NEAR(aimXZ.x, 1.0f, 1e-4f);
     EXPECT_NEAR(aimXZ.y, 0.0f, 1e-4f);
 
-    // Both sticks neutral -> falls back to normalized fallback
+    // Both sticks neutral -> after hold expiry, falls back to normalized fallback
     Engine::Input::SetGamepadAxisStateForTesting(SDL_GAMEPAD_AXIS_LEFTX, 0.0f);
     Engine::Input::SetGamepadAxisStateForTesting(SDL_GAMEPAD_AXIS_LEFTY, 0.0f);
     Engine::Input::SetGamepadAxisStateForTesting(SDL_GAMEPAD_AXIS_RIGHTX, 0.0f);
     Engine::Input::SetGamepadAxisStateForTesting(SDL_GAMEPAD_AXIS_RIGHTY, 0.0f);
+    Engine::Input::AdvanceDeviceIdleTimers(0.45f);
     aimXZ = Engine::Input::ResolveAimDirectionXZ(cam, charXZ, fallback);
     EXPECT_NEAR(aimXZ.x, fallback.x, 1e-5f);
     EXPECT_NEAR(aimXZ.y, fallback.y, 1e-5f);
@@ -725,6 +727,38 @@ TEST(InputTest, RebindableMoveAimAndKeyboardPresetsRoundTrip) {
     const auto* aimUp = Engine::Input::GetActionBinding("AimUp");
     ASSERT_NE(aimUp, nullptr);
     EXPECT_EQ(aimUp->PrimaryKey, SDL_SCANCODE_UP);
+}
+
+TEST(InputTest, RightStickStickyAimHoldPreventsLeftStickSnapBack) {
+    ScopedInputSession input;
+    Engine::Input::SetGamepadConnectedForTesting(true);
+
+    Engine::PerspectiveCamera cam(32.0f, 16.0f / 9.0f, 0.1f, 250.0f);
+    cam.SetFocalPoint({ 0.0f, 0.0f, 0.0f });
+    cam.SetDistance(15.0f);
+    cam.SetPitchDegrees(45.0f);
+    cam.SetYawDegrees(0.0f);
+
+    const glm::vec2 fallback{ 0.0f, 1.0f };
+
+    // Kite left (LS = -1, 0) while aiming right (RS = +1, 0)
+    Engine::Input::BeginFrame();
+    Engine::Input::SetGamepadAxisStateForTesting(SDL_GAMEPAD_AXIS_LEFTX, -1.0f);
+    Engine::Input::SetGamepadAxisStateForTesting(SDL_GAMEPAD_AXIS_RIGHTX, 1.0f);
+    const glm::vec2 aimWhileRS = Engine::Input::ResolveAimDirectionXZ(cam, { 0.0f, 0.0f }, fallback);
+    EXPECT_NEAR(aimWhileRS.x, 1.0f, 1e-3f);
+
+    // Release RS briefly while LS stays left -> must hold right (+1, 0)
+    Engine::Input::BeginFrame();
+    Engine::Input::SetGamepadAxisStateForTesting(SDL_GAMEPAD_AXIS_RIGHTX, 0.0f);
+    Engine::Input::AdvanceDeviceIdleTimers(0.10f);
+    const glm::vec2 aimHeld = Engine::Input::ResolveAimDirectionXZ(cam, { 0.0f, 0.0f }, fallback);
+    EXPECT_NEAR(aimHeld.x, 1.0f, 1e-3f);
+
+    // After >0.40s hold expiry, falls back to LS (-1, 0)
+    Engine::Input::AdvanceDeviceIdleTimers(0.40f);
+    const glm::vec2 aimExpired = Engine::Input::ResolveAimDirectionXZ(cam, { 0.0f, 0.0f }, fallback);
+    EXPECT_NEAR(aimExpired.x, -1.0f, 1e-3f);
 }
 
 } // namespace
