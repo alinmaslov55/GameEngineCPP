@@ -744,7 +744,7 @@ c:\DEV\GameEngineCPP\docs\
 ---
 
 #### `DOC-03` — ECS Lifecycle, Transform Sockets, Prefabs, Pooling & Serialization Guide (`docs/architecture/02_ecs_hierarchy_and_pooling.md`)
-- **Status:** `TODO` | **Priority:** `P1` | **Wave:** `W3`
+- **Status:** `DONE` | **Priority:** `P1` | **Wave:** `W3`
 - **Dependencies:** Hard: `FIX-ECS-03`, `FIX-SER-01`
 - **Deliverable Specification:**
   - `GameObject` & `Component` lifecycle state machine (`Awake` → `OnEnable` → `Start` → `FixedUpdate` → `Update` → `LateUpdate` → `OnDisable` → `OnDestroy`) and deferred spawn/destroy queue guarantees (`ECS-01`).
