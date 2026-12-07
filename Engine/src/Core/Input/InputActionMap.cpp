@@ -187,12 +187,23 @@ void InputActionMap::Clear() noexcept {
 }
 
 void InputActionMap::RegisterDefaults() {
+    BindAction("MoveUp", ActionBinding{ .PrimaryKey = SDL_SCANCODE_W });
+    BindAction("MoveDown", ActionBinding{ .PrimaryKey = SDL_SCANCODE_S });
+    BindAction("MoveLeft", ActionBinding{ .PrimaryKey = SDL_SCANCODE_A });
+    BindAction("MoveRight", ActionBinding{ .PrimaryKey = SDL_SCANCODE_D });
+
+    BindAction("AimUp", ActionBinding{ .PrimaryKey = SDL_SCANCODE_UP });
+    BindAction("AimDown", ActionBinding{ .PrimaryKey = SDL_SCANCODE_DOWN });
+    BindAction("AimLeft", ActionBinding{ .PrimaryKey = SDL_SCANCODE_LEFT });
+    BindAction("AimRight", ActionBinding{ .PrimaryKey = SDL_SCANCODE_RIGHT });
+
     BindAction("Jump", ActionBinding{
         .PrimaryKey = SDL_SCANCODE_SPACE,
         .PadButton = SDL_GAMEPAD_BUTTON_SOUTH
     });
     BindAction("Attack", ActionBinding{
         .PrimaryKey = SDL_SCANCODE_J,
+        .SecondaryKey = SDL_SCANCODE_RETURN,
         .MouseButton = SDL_BUTTON_LEFT,
         .PadButton = SDL_GAMEPAD_BUTTON_WEST
     });
@@ -210,7 +221,8 @@ void InputActionMap::RegisterDefaults() {
         .PadButton = SDL_GAMEPAD_BUTTON_NORTH
     });
     BindAction("CastRune", ActionBinding{
-        .PrimaryKey = SDL_SCANCODE_Q,
+        .PrimaryKey = SDL_SCANCODE_K,
+        .SecondaryKey = SDL_SCANCODE_Q,
         .MouseButton = SDL_BUTTON_RIGHT,
         .PadTriggerAxis = SDL_GAMEPAD_AXIS_LEFT_TRIGGER
     });

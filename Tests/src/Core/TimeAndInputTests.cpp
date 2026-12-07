@@ -702,5 +702,30 @@ TEST(InputTest, KeyboardOnlyModeAndMouseIdleFallback) {
     EXPECT_EQ(Engine::Input::GetActiveDeviceMode(), Engine::InputDeviceMode::KeyboardMouse);
 }
 
+TEST(InputTest, RebindableMoveAimAndKeyboardPresetsRoundTrip) {
+    ScopedInputSession input;
+
+    Engine::Input::ApplyKeyboardLayoutPreset(Engine::KeyboardLayoutPreset::ClassicSingle);
+    const auto* interact = Engine::Input::GetActionBinding("Interact");
+    ASSERT_NE(interact, nullptr);
+    EXPECT_EQ(interact->PrimaryKey, SDL_SCANCODE_L);
+
+    // ClassicSingle binds both WASD and Arrow keys to Move*
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_RIGHT, true);
+    EXPECT_NEAR(Engine::Input::GetMoveVector().x, 1.0f, 1e-5f);
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_RIGHT, false);
+
+    // TwinStick binds Arrows to Aim*
+    Engine::Input::ApplyKeyboardLayoutPreset(Engine::KeyboardLayoutPreset::TwinStick);
+    const std::string json = Engine::Input::SerializeBindingsToString();
+    Engine::Input::ClearActions();
+    ASSERT_TRUE(Engine::Input::DeserializeBindingsFromString(json));
+
+    const auto* aimUp = Engine::Input::GetActionBinding("AimUp");
+    ASSERT_NE(aimUp, nullptr);
+    EXPECT_EQ(aimUp->PrimaryKey, SDL_SCANCODE_UP);
+}
+
 } // namespace
 

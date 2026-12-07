@@ -33,7 +33,7 @@
 | **`MOV-06`** | **Distance-Weighted Cursor Camera Look-Ahead** | Mouse + KB | **P1** | `DONE` | `PlayerController.cpp`, `CameraComponent.cpp` |
 | **`MOV-07`** | **UI / Radial Wheel Pointer Input Consumption** | Mouse + KB | **P0** | `DONE` | `Input.h/.cpp`, `UIRadialWheelComponent.cpp`, `WeaponController.cpp` |
 | **`MOV-08`** | **`KeyboardOnly` Device Mode & Mouse-Idle Aim Fallback** | Keyboard-Only | **P0** | `DONE` | `Input.h/.cpp`, `PlayerController.cpp` |
-| **`MOV-09`** | **Rebindable Movement, Arrow-Key / Twin-Stick Keyboard Layouts** | Keyboard-Only | **P0** | `TODO` | `Input.h/.cpp`, `InputActionMap.cpp`, `RuneCasterComponent.cpp`, `TorchComponent.cpp`, `SanctuaryStationComponent.cpp` |
+| **`MOV-09`** | **Rebindable Movement, Arrow-Key / Twin-Stick Keyboard Layouts** | Keyboard-Only | **P0** | `DONE` | `Input.h/.cpp`, `InputActionMap.cpp`, `UIRadialWheelComponent.cpp` |
 | **`MOV-10`** | **8-Way Aim Smoothing, Strafe-Lock & Forward Cone Aim-Assist** | Keyboard-Only | **P1** | `TODO` | `PlayerController.cpp`, `WeaponController.cpp`, `UIRadialWheelComponent.cpp` |
 | **`MOV-11`** | **Right-Stick Sticky Aim Hold (Anti-Snap-Back Kiting)** | Controller | **P0** | `TODO` | `Input.h/.cpp`, `PlayerController.cpp` |
 | **`MOV-12`** | **Twin-Stick Trigger/Bumper Combat Layout (`RT` / `RB`)** | Controller | **P0** | `TODO` | `InputActionMap.cpp`, `WeaponController.cpp`, `PlayerController.cpp` |
@@ -189,7 +189,7 @@ flowchart TD
   - Playing with keyboard only without touching the mouse aims attacks, runes, torch sockets, structure placement, and look-ahead cleanly along the player's facing/aim keys, regardless of where the cursor sits on screen.
 
 #### `MOV-09` — Rebindable Movement & Dual Keyboard Layouts
-- **Status:** `TODO` | **Priority:** `P0`
+- **Status:** `DONE` | **Priority:** `P0`
 - **Problem:**
   - `WASD` is hardcoded in `Input::GetMoveVector()`; Arrow keys are unused for movement or aiming; `CastRune` (`Q`) conflicts with `W`/`A` movement and has no right-hand alternative.
 - **Feature Requirements:**

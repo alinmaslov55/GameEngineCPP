@@ -138,6 +138,18 @@ void UIRadialWheelComponent::Update(float deltaTime) {
     if (Input::IsGamepadButtonJustPressed(SDL_GAMEPAD_BUTTON_DPAD_DOWN))  { ConfirmSelection(2); return; }
     if (Input::IsGamepadButtonJustPressed(SDL_GAMEPAD_BUTTON_DPAD_LEFT))  { ConfirmSelection(3); return; }
 
+    // Keyboard WASD / Arrow wedge highlighting + Space/Enter confirm
+    if (Input::IsKeyJustPressed(SDL_SCANCODE_W) || Input::IsKeyJustPressed(SDL_SCANCODE_UP))    { ActiveWedge = 0; }
+    if (Input::IsKeyJustPressed(SDL_SCANCODE_D) || Input::IsKeyJustPressed(SDL_SCANCODE_RIGHT)) { ActiveWedge = 1; }
+    if (Input::IsKeyJustPressed(SDL_SCANCODE_S) || Input::IsKeyJustPressed(SDL_SCANCODE_DOWN))  { ActiveWedge = 2; }
+    if (Input::IsKeyJustPressed(SDL_SCANCODE_A) || Input::IsKeyJustPressed(SDL_SCANCODE_LEFT))  { ActiveWedge = 3; }
+    if (Input::IsKeyJustPressed(SDL_SCANCODE_SPACE) || Input::IsKeyJustPressed(SDL_SCANCODE_RETURN)) {
+        if (ActiveWedge >= 0) {
+            ConfirmSelection(ActiveWedge);
+            return;
+        }
+    }
+
     // Stick resolution (Right stick prioritized, Left stick fallback)
     const glm::vec2 rStick(Input::GetGamepadAxis(SDL_GAMEPAD_AXIS_RIGHTX), -Input::GetGamepadAxis(SDL_GAMEPAD_AXIS_RIGHTY));
     const glm::vec2 lStick(Input::GetGamepadAxis(SDL_GAMEPAD_AXIS_LEFTX),  -Input::GetGamepadAxis(SDL_GAMEPAD_AXIS_LEFTY));

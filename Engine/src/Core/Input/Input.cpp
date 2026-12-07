@@ -513,6 +513,38 @@ void Input::AdvanceDeviceIdleTimers(float deltaTime) noexcept {
     s_State.KeyboardActivityThisFrame = false;
 }
 
+void Input::ApplyKeyboardLayoutPreset(KeyboardLayoutPreset preset) {
+    if (preset == KeyboardLayoutPreset::TwinStick) {
+        BindAction("MoveUp",    { .PrimaryKey = SDL_SCANCODE_W });
+        BindAction("MoveDown",  { .PrimaryKey = SDL_SCANCODE_S });
+        BindAction("MoveLeft",  { .PrimaryKey = SDL_SCANCODE_A });
+        BindAction("MoveRight", { .PrimaryKey = SDL_SCANCODE_D });
+        BindAction("AimUp",     { .PrimaryKey = SDL_SCANCODE_UP });
+        BindAction("AimDown",   { .PrimaryKey = SDL_SCANCODE_DOWN });
+        BindAction("AimLeft",   { .PrimaryKey = SDL_SCANCODE_LEFT });
+        BindAction("AimRight",  { .PrimaryKey = SDL_SCANCODE_RIGHT });
+        BindAction("Attack",    { .PrimaryKey = SDL_SCANCODE_J, .SecondaryKey = SDL_SCANCODE_RETURN, .MouseButton = SDL_BUTTON_LEFT, .PadButton = SDL_GAMEPAD_BUTTON_WEST });
+        BindAction("CastRune",  { .PrimaryKey = SDL_SCANCODE_K, .SecondaryKey = SDL_SCANCODE_Q, .MouseButton = SDL_BUTTON_RIGHT, .PadTriggerAxis = SDL_GAMEPAD_AXIS_LEFT_TRIGGER });
+        BindAction("Interact",  { .PrimaryKey = SDL_SCANCODE_E, .PadButton = SDL_GAMEPAD_BUTTON_EAST });
+        BindAction("StokeTorch",{ .PrimaryKey = SDL_SCANCODE_F, .PadButton = SDL_GAMEPAD_BUTTON_NORTH });
+        BindAction("Dodge",     { .PrimaryKey = SDL_SCANCODE_SPACE, .SecondaryKey = SDL_SCANCODE_LSHIFT, .PadButton = SDL_GAMEPAD_BUTTON_SOUTH });
+    } else {
+        BindAction("MoveUp",    { .PrimaryKey = SDL_SCANCODE_W, .SecondaryKey = SDL_SCANCODE_UP });
+        BindAction("MoveDown",  { .PrimaryKey = SDL_SCANCODE_S, .SecondaryKey = SDL_SCANCODE_DOWN });
+        BindAction("MoveLeft",  { .PrimaryKey = SDL_SCANCODE_A, .SecondaryKey = SDL_SCANCODE_LEFT });
+        BindAction("MoveRight", { .PrimaryKey = SDL_SCANCODE_D, .SecondaryKey = SDL_SCANCODE_RIGHT });
+        BindAction("AimUp",     {});
+        BindAction("AimDown",   {});
+        BindAction("AimLeft",   {});
+        BindAction("AimRight",  {});
+        BindAction("Attack",    { .PrimaryKey = SDL_SCANCODE_J, .MouseButton = SDL_BUTTON_LEFT, .PadButton = SDL_GAMEPAD_BUTTON_WEST });
+        BindAction("CastRune",  { .PrimaryKey = SDL_SCANCODE_K, .MouseButton = SDL_BUTTON_RIGHT, .PadTriggerAxis = SDL_GAMEPAD_AXIS_LEFT_TRIGGER });
+        BindAction("Interact",  { .PrimaryKey = SDL_SCANCODE_L, .PadButton = SDL_GAMEPAD_BUTTON_EAST });
+        BindAction("StokeTorch",{ .PrimaryKey = SDL_SCANCODE_O, .SecondaryKey = SDL_SCANCODE_F, .PadButton = SDL_GAMEPAD_BUTTON_NORTH });
+        BindAction("Dodge",     { .PrimaryKey = SDL_SCANCODE_SPACE, .PadButton = SDL_GAMEPAD_BUTTON_SOUTH });
+    }
+}
+
 bool Input::IsGamepadConnected() {
     return s_Gamepad != nullptr || s_State.GamepadConnectedForTesting;
 }
@@ -627,23 +659,40 @@ glm::vec2 Input::ApplyRadialDeadzone(glm::vec2 rawStick, float deadzone) noexcep
     return (rawStick / m) * remappedMagnitude;
 }
 
-glm::vec2 Input::GetMoveVector(float deadzone) {
-    auto resolveSocdAxis = [](SDL_Scancode negKey, SDL_Scancode posKey) noexcept -> float {
-        const bool negHeld = IsKeyPressed(negKey);
-        const bool posHeld = IsKeyPressed(posKey);
-        if (negHeld && posHeld) {
-            const uint64_t negSeq = s_State.KeyPressOrder[static_cast<size_t>(negKey)];
-            const uint64_t posSeq = s_State.KeyPressOrder[static_cast<size_t>(posKey)];
-            return (posSeq >= negSeq) ? 1.0f : -1.0f;
+static uint64_t MaxHeldActionKeySeq(std::string_view actionName, SDL_Scancode fallbackKey) noexcept {
+    const ActionBinding* b = Input::GetActionBinding(actionName);
+    uint64_t bestSeq = 0;
+    if (b) {
+        if (IsValidScancode(b->PrimaryKey) && Input::IsKeyPressed(b->PrimaryKey)) {
+            bestSeq = std::max<uint64_t>(bestSeq, std::max<uint64_t>(1, s_State.KeyPressOrder[static_cast<size_t>(b->PrimaryKey)]));
         }
-        if (posHeld) return 1.0f;
-        if (negHeld) return -1.0f;
-        return 0.0f;
-    };
+        if (IsValidScancode(b->SecondaryKey) && Input::IsKeyPressed(b->SecondaryKey)) {
+            bestSeq = std::max<uint64_t>(bestSeq, std::max<uint64_t>(1, s_State.KeyPressOrder[static_cast<size_t>(b->SecondaryKey)]));
+        }
+        return bestSeq;
+    }
+    if (IsValidScancode(fallbackKey) && Input::IsKeyPressed(fallbackKey)) {
+        return std::max<uint64_t>(1, s_State.KeyPressOrder[static_cast<size_t>(fallbackKey)]);
+    }
+    return 0;
+}
 
+static float ResolveSocdActionAxis(std::string_view negAction, SDL_Scancode negFallback,
+                                   std::string_view posAction, SDL_Scancode posFallback) noexcept {
+    const uint64_t negSeq = MaxHeldActionKeySeq(negAction, negFallback);
+    const uint64_t posSeq = MaxHeldActionKeySeq(posAction, posFallback);
+    if (negSeq > 0 && posSeq > 0) {
+        return (posSeq >= negSeq) ? 1.0f : -1.0f;
+    }
+    if (posSeq > 0) return 1.0f;
+    if (negSeq > 0) return -1.0f;
+    return 0.0f;
+}
+
+glm::vec2 Input::GetMoveVector(float deadzone) {
     glm::vec2 keyMove(
-        resolveSocdAxis(SDL_SCANCODE_A, SDL_SCANCODE_D),
-        resolveSocdAxis(SDL_SCANCODE_S, SDL_SCANCODE_W)
+        ResolveSocdActionAxis("MoveLeft", SDL_SCANCODE_A, "MoveRight", SDL_SCANCODE_D),
+        ResolveSocdActionAxis("MoveDown", SDL_SCANCODE_S, "MoveUp", SDL_SCANCODE_W)
     );
 
     const float keyLenSq = keyMove.x * keyMove.x + keyMove.y * keyMove.y;
@@ -731,21 +780,9 @@ glm::vec2 Input::ResolveAimDirectionXZ(const PerspectiveCamera& camera,
     }
 
     if (s_State.ActiveDeviceMode == InputDeviceMode::KeyboardOnly) {
-        auto resolveAimAxis = [](SDL_Scancode negKey, SDL_Scancode posKey) noexcept -> float {
-            const bool negHeld = IsKeyPressed(negKey);
-            const bool posHeld = IsKeyPressed(posKey);
-            if (negHeld && posHeld) {
-                const uint64_t negSeq = s_State.KeyPressOrder[static_cast<size_t>(negKey)];
-                const uint64_t posSeq = s_State.KeyPressOrder[static_cast<size_t>(posKey)];
-                return (posSeq >= negSeq) ? 1.0f : -1.0f;
-            }
-            if (posHeld) return 1.0f;
-            if (negHeld) return -1.0f;
-            return 0.0f;
-        };
         const glm::vec2 aimKeys(
-            resolveAimAxis(SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT),
-            resolveAimAxis(SDL_SCANCODE_DOWN, SDL_SCANCODE_UP)
+            ResolveSocdActionAxis("AimLeft", SDL_SCANCODE_LEFT, "AimRight", SDL_SCANCODE_RIGHT),
+            ResolveSocdActionAxis("AimDown", SDL_SCANCODE_DOWN, "AimUp", SDL_SCANCODE_UP)
         );
         if ((aimKeys.x * aimKeys.x + aimKeys.y * aimKeys.y) > 1e-6f) {
             return NormalizeXZOrDefault(ProjectStickToCameraXZ(camera, aimKeys), safeFallback);

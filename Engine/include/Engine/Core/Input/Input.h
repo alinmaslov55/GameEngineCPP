@@ -27,6 +27,11 @@ enum class ControlSchemePreference : uint8_t {
     Gamepad = 3
 };
 
+enum class KeyboardLayoutPreset : uint8_t {
+    TwinStick = 0,
+    ClassicSingle = 1
+};
+
 class Input {
 public:
     static void Init();
@@ -49,6 +54,7 @@ public:
     static void SetControlSchemePreference(ControlSchemePreference pref) noexcept;
     [[nodiscard]] static ControlSchemePreference GetControlSchemePreference() noexcept;
     static void AdvanceDeviceIdleTimers(float deltaTime) noexcept;
+    static void ApplyKeyboardLayoutPreset(KeyboardLayoutPreset preset);
 
     // Gamepad (one player)
     static bool IsGamepadConnected();
