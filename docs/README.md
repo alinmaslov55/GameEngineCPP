@@ -11,6 +11,7 @@
 | Document | Audience & Scope | Status |
 | :--- | :--- | :---: |
 | **[docs/README.md](README.md)** (`DOC-01`) | Master Architecture Map, *"Life of a Frame"* Sequence, Build & Test Matrix | `DONE` |
+| **[01_core_concurrency_and_time.md](architecture/01_core_concurrency_and_time.md)** (`DOC-02`) | Core, `JobSystem` Concurrency, `Time`, `Input` & `ResourceManager` Reference | `DONE` |
 | **[features.md](features.md)** | Pre-production 43-feature engine specification & dependency DAG | `DONE` |
 | **[alpha_game_features.md](alpha_game_features.md)** | Alpha v0.1 game pillars & gameplay feature matrix (`GAM-01`–`GAM-16`) | `DONE` |
 | **[movement_and_controls_features.md](movement_and_controls_features.md)** | Multi-scheme locomotion, aim & control specs (`MOV-01`–`MOV-15`) | `DONE` |

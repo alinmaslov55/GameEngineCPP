@@ -733,7 +733,7 @@ c:\DEV\GameEngineCPP\docs\
 ---
 
 #### `DOC-02` — Core, `JobSystem` Concurrency, `Time`, `Input` & `ResourceManager` Reference (`docs/architecture/01_core_concurrency_and_time.md`)
-- **Status:** `TODO` | **Priority:** `P1` | **Wave:** `W3`
+- **Status:** `DONE` | **Priority:** `P1` | **Wave:** `W3`
 - **Dependencies:** Hard: `FIX-CORE-02`, `FIX-CORE-03`
 - **Deliverable Specification:**
   - Work-stealing `JobSystem` architecture, `JobPriority`, `ParallelFor` chunking, and thread-affinity rules (`AssertMainThread` for OpenGL calls).
