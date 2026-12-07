@@ -1333,7 +1333,7 @@ void SceneRenderer::Render(Scene& scene, const PerspectiveCamera* overrideCamera
 
     Renderer::UploadPointLights(&ctx.lighting);
     const SceneWindData mainWind = ctx.windComp ? ctx.BuildWindUniforms(ctx.activeCam->GetRightXZ()) : SceneWindData{};
-    Renderer::UploadSceneUBO(&ctx.lighting, ctx.windComp ? &mainWind : nullptr);
+    Renderer::UploadSceneUBO(&ctx.lighting, &mainWind);
     RenderPassGroundPlane(ctx);
     RenderPassCutoutStandees(ctx);
     RenderPassParticles(ctx);

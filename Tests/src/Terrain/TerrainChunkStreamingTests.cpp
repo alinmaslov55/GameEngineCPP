@@ -536,4 +536,33 @@ TEST(TerrainChunkManagerTest, NonColliderFoliageSkipsPhysicsDirtyQueueAndSteadyS
     scene.OnRuntimeStop();
 }
 
+TEST(TerrainChunkManagerTest, RegenerateWorldResetsStreamingAndPendingSpawns) {
+    Engine::Scene scene("RegenerateWorldResetScene");
+    auto* mgrGo = scene.CreateGameObject("Mgr");
+    auto* mgr = mgrGo->AddComponent<Engine::TerrainChunkManager>(16.0f, 17u, 1, 1);
+
+    Engine::WorldGenConfig cfg;
+    cfg.Enabled = true;
+    cfg.Seed = 11111u;
+    cfg.SpawnSceneEntities = false;
+    mgr->ConfigureProceduralWorld(cfg);
+
+    mgr->UpdateStreaming({ 8.0f, 0.0f, 8.0f });
+    mgr->FlushPendingGenerations();
+    ASSERT_GT(mgr->GetChunks().size(), 0u);
+
+    // Change seed and regenerate world while viewer stays in the exact same position
+    cfg.Seed = 99999u;
+    mgr->ConfigureProceduralWorld(cfg);
+    mgr->RegenerateWorld();
+
+    // Subsequent UpdateStreaming at unchanged viewer position must NOT early-out as steady-state
+    mgr->UpdateStreaming({ 8.0f, 0.0f, 8.0f });
+    mgr->FlushPendingGenerations();
+
+    const Engine::TerrainChunk* centerChunk = mgr->GetChunk({ 0, 0 });
+    ASSERT_NE(centerChunk, nullptr);
+    EXPECT_NE(centerChunk->State, Engine::ChunkLoadState::Unloaded);
+}
+
 } // namespace

@@ -6,6 +6,7 @@
 #include "Engine/Physics/PhysicsWorld2D.h"
 #include "Engine/Physics/Collision2DInfo.h"
 #include "Engine/Scene/Serialization/SceneSerializer.h"
+#include "Engine/Terrain/Tilemap/Tilemap.h"
 #include <box2d/box2d.h>
 
 namespace {
@@ -698,6 +699,85 @@ TEST_F(ContactAndSensorEventTest, TriggerRestartInCallbackKeepsWorldIdSafeAndAcc
     rb->SetEnabled(true);
     scene.UpdateRuntime(0.016f);
     EXPECT_TRUE(b2Body_IsEnabled(rbBodyId));
+
+    scene.OnRuntimeStop();
+}
+
+TEST_F(ContactAndSensorEventTest, SharedColliderEventFlagsAndTilemapSensorEvents) {
+    Engine::Scene scene("SharedColliderEventFlagsScene");
+
+    // 1. Static collider (no Rigidbody2D): HitEvents=false, ContactEvents=false, SensorEvents=true
+    auto* staticWall = scene.CreateGameObject("StaticWall");
+    staticWall->GetTransform()->position = { 10.0f, 0.0f, 10.0f };
+    auto* staticCol = staticWall->AddComponent<Engine::BoxCollider2D>();
+    staticCol->EnableHitEvents = true;
+    staticCol->IsSensor = false;
+
+    // 2. Dynamic body with solid BoxCollider2D
+    auto* dynamicObj = scene.CreateGameObject("DynamicObj");
+    dynamicObj->GetTransform()->position = { 15.0f, 0.0f, 15.0f };
+    auto* dynRb = dynamicObj->AddComponent<Engine::Rigidbody2D>();
+    dynRb->Type = Engine::Rigidbody2D::BodyType::Dynamic;
+    auto* dynCol = dynamicObj->AddComponent<Engine::BoxCollider2D>();
+    dynCol->EnableHitEvents = true;
+    dynCol->IsSensor = false;
+
+    // 3. Tilemap + overlapping Dynamic sensor probe
+    auto* mapObj = scene.CreateGameObject("TilemapObj");
+    auto* tilemap = mapObj->AddComponent<Engine::Tilemap>(4, 4);
+    tilemap->SetTile(1, 1, 2, false);
+
+    auto* probe = scene.CreateGameObject("TilemapProbe");
+    probe->GetTransform()->position = { 1.5f, 0.0f, 1.5f };
+    auto* probeRb = probe->AddComponent<Engine::Rigidbody2D>();
+    probeRb->Type = Engine::Rigidbody2D::BodyType::Dynamic;
+    auto* probeCol = probe->AddComponent<Engine::CircleCollider2D>();
+    probeCol->Radius = 0.4f;
+    probeCol->IsSensor = true;
+    auto* probeRecv = probe->AddComponent<TestEventReceiver>();
+
+    scene.OnRuntimeStart();
+
+    // Verify Static collider shape flags
+    b2ShapeId staticShapeId = b2LoadShapeId(staticCol->RuntimeShape.Value);
+    ASSERT_TRUE(b2Shape_IsValid(staticShapeId));
+    EXPECT_FALSE(b2Shape_IsSensor(staticShapeId));
+    EXPECT_TRUE(b2Shape_AreSensorEventsEnabled(staticShapeId));
+    EXPECT_FALSE(b2Shape_AreHitEventsEnabled(staticShapeId));
+    EXPECT_FALSE(b2Shape_AreContactEventsEnabled(staticShapeId));
+
+    // Verify Dynamic solid collider shape flags
+    b2ShapeId dynShapeId = b2LoadShapeId(dynCol->RuntimeShape.Value);
+    ASSERT_TRUE(b2Shape_IsValid(dynShapeId));
+    EXPECT_TRUE(b2Shape_AreSensorEventsEnabled(dynShapeId));
+    EXPECT_TRUE(b2Shape_AreHitEventsEnabled(dynShapeId));
+    EXPECT_TRUE(b2Shape_AreContactEventsEnabled(dynShapeId));
+
+    // Re-sync after disabling EnableHitEvents on dynamic collider via CreateOrUpdateShape
+    dynCol->EnableHitEvents = false;
+    dynCol->CreateOrUpdateShape(dynRb->RuntimeBody, *dynamicObj->GetTransform(), dynamicObj);
+    EXPECT_FALSE(b2Shape_AreHitEventsEnabled(dynShapeId));
+    EXPECT_TRUE(b2Shape_AreContactEventsEnabled(dynShapeId));
+
+    // Verify Dynamic sensor shape flags
+    b2ShapeId probeShapeId = b2LoadShapeId(probeCol->RuntimeShape.Value);
+    ASSERT_TRUE(b2Shape_IsValid(probeShapeId));
+    EXPECT_TRUE(b2Shape_IsSensor(probeShapeId));
+    EXPECT_TRUE(b2Shape_AreSensorEventsEnabled(probeShapeId));
+    EXPECT_FALSE(b2Shape_AreHitEventsEnabled(probeShapeId));
+    EXPECT_FALSE(b2Shape_AreContactEventsEnabled(probeShapeId));
+
+    // Verify Tilemap shape has sensor events enabled and contact events disabled
+    b2BodyId mapBodyId = b2LoadBodyId(tilemap->RuntimeBody.Value);
+    ASSERT_TRUE(b2Body_IsValid(mapBodyId));
+    b2ShapeId mapShapeId = b2_nullShapeId;
+    ASSERT_EQ(b2Body_GetShapes(mapBodyId, &mapShapeId, 1), 1);
+    ASSERT_TRUE(b2Shape_IsValid(mapShapeId));
+    EXPECT_TRUE(b2Shape_AreSensorEventsEnabled(mapShapeId));
+    EXPECT_FALSE(b2Shape_AreContactEventsEnabled(mapShapeId));
+
+    scene.UpdateRuntime(1.0f / 60.0f);
+    EXPECT_GE(probeRecv->TriggerEnterCount, 1);
 
     scene.OnRuntimeStop();
 }

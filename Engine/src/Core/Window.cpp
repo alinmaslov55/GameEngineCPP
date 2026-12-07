@@ -31,6 +31,7 @@ Window::Window(const std::string& title, int width, int height)
     }
 
     SDL_GetWindowSizeInPixels(m_Window, &m_FramebufferWidth, &m_FramebufferHeight);
+    m_IsMinimized = ((SDL_GetWindowFlags(m_Window) & SDL_WINDOW_MINIMIZED) != 0);
 
     m_GLContext = SDL_GL_CreateContext(m_Window);
     if (!m_GLContext) {
@@ -81,6 +82,21 @@ void Window::PollEvents() {
             case SDL_EVENT_QUIT:
                 ENGINE_CORE_INFO("Window close event received");
                 m_ShouldClose = true;
+                break;
+
+            case SDL_EVENT_WINDOW_MINIMIZED:
+                m_IsMinimized = true;
+                ENGINE_CORE_DEBUG("Window minimized");
+                break;
+
+            case SDL_EVENT_WINDOW_RESTORED:
+            case SDL_EVENT_WINDOW_MAXIMIZED:
+                m_IsMinimized = false;
+                if (m_Window) {
+                    SDL_GetWindowSize(m_Window, &m_Width, &m_Height);
+                    SDL_GetWindowSizeInPixels(m_Window, &m_FramebufferWidth, &m_FramebufferHeight);
+                }
+                ENGINE_CORE_DEBUG("Window restored ({}x{})", m_Width, m_Height);
                 break;
 
             case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
@@ -186,6 +202,10 @@ bool Window::ShouldClose() const {
 
 bool Window::IsInitialized() const noexcept {
     return m_IsInitialized;
+}
+
+bool Window::IsMinimized() const noexcept {
+    return m_IsMinimized;
 }
 
 SDL_Window* Window::GetNativeWindow() const {

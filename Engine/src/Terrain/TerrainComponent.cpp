@@ -1,5 +1,8 @@
 #include "Engine/Terrain/TerrainComponent.h"
 #include "Engine/Terrain/TerrainHelpers.h"
+#include "Engine/Physics/PhysicsWorld2D.h"
+#include "Engine/Scene/ECS/GameObject.h"
+#include "Engine/Scene/Scene.h"
 #include "Engine/Utils/Logger.h"
 
 #include <stb_image.h>
@@ -466,6 +469,11 @@ void TerrainComponent::PaintWorldBrush(float worldX,
                            maxX,
                            maxZ)) {
         MarkDirtyRect(minX, minZ, maxX, maxZ, true);
+        if (auto* owner = GetGameObject()) {
+            if (auto* scene = owner->GetScene(); scene && scene->IsRuntimeRunning()) {
+                scene->GetPhysicsWorld().RefreshTerrainDampingInRadius({ worldX, worldZ }, radiusWorld);
+            }
+        }
     }
 }
 

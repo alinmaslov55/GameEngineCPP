@@ -67,6 +67,7 @@ public:
     void UnregisterTilemap(BodyHandle tilemapBody);
     void DisableRuntimeBody(GameObject* go);
     void MarkPhysicsDirty(GameObject* go);
+    void RefreshTerrainDampingInRadius(const glm::vec2& centerXZ, float radius);
     [[nodiscard]] size_t GetPendingPhysicsSyncCount() const noexcept;
     [[nodiscard]] size_t GetRegisteredPhysicsBodyCount() const noexcept;
 
@@ -101,6 +102,8 @@ private:
     void CreateRuntimeTilemapBody(GameObject* go);
     void UpsertPhysicsBodyEntry(GameObject* go, Transform* transform, Rigidbody2D* rb2d, BodyHandle handle);
     void RemovePhysicsBodyEntry(GameObject* go);
+    void RefreshTerrainDampingAtXZ(Rigidbody2D* rb2d, float worldX, float worldZ);
+    void RefreshTerrainDampingForEntity(GameObject* go, Transform* transform, Rigidbody2D* rb2d);
     void SyncMovedBodyTransform(const b2BodyMoveEvent& ev);
     void IntegrateVerticalElevation(float fixedDt);
     void ProcessPhysicsEvents();
@@ -118,6 +121,7 @@ private:
         BodyHandle bodyHandle{};
         int8_t pendingAirborneTransition = 0; // 0 = none, +1 = entered airborne, -1 = touched down
         bool pendingTransformDirty = false;
+        bool pendingLandingDamping = false;
     };
 
     static void EvaluateVerticalEntry(PhysicsBodyEntry& entry, float fixedDt, bool evaluateWorldY) noexcept;

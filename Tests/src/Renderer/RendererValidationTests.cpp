@@ -18,6 +18,7 @@
 #include "Engine/Scene/ECS/GameObject.h"
 #include "Engine/Scene/Components/CameraComponent.h"
 #include "Engine/Scene/Components/LightComponents.h"
+#include "Engine/Scene/Components/WindComponent.h"
 #include "Engine/Scene/Components/PostProcessComponent.h"
 #include "Engine/Core/Assets/ResourceManager.h"
 #include "Engine/Utils/Logger.h"
@@ -368,6 +369,135 @@ TEST(RendererValidationTest, LiveGLStateCacheSceneUBODedupFramebufferRBOAndPostP
     Engine::Renderer::ResetSceneUBOUploadCount();
     sceneRenderer.Render(scene);
     EXPECT_LE(Engine::Renderer::GetSceneUBOUploadCount(), 1u);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+
+    Engine::PostProcessor::Shutdown();
+    Engine::TorchShadowMap::Shutdown();
+    Engine::ShadowMap::Shutdown();
+    Engine::Renderer2D::Shutdown();
+    Engine::Renderer::Shutdown();
+
+    SDL_GL_DestroyContext(context);
+    SDL_DestroyWindow(window);
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+}
+
+TEST(RendererValidationTest, RestoreBaselineStateUnbindsAllUnitsAndSyncsWindSceneUBO) {
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+        GTEST_SKIP() << "SDL video subsystem unavailable in headless environment";
+    }
+
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+
+    SDL_Window* window = SDL_CreateWindow("Pass3RendererValidation", 128, 128, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+    if (!window) {
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        GTEST_SKIP() << "OpenGL hidden window creation unavailable";
+    }
+
+    SDL_GLContext context = SDL_GL_CreateContext(window);
+    if (!context) {
+        SDL_DestroyWindow(window);
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        GTEST_SKIP() << "OpenGL 4.1 context unavailable";
+    }
+
+    if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress))) {
+        SDL_GL_DestroyContext(context);
+        SDL_DestroyWindow(window);
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        GTEST_SKIP() << "GLAD loader failed";
+    }
+
+    Engine::Renderer::Init();
+    Engine::Renderer2D::Init();
+    Engine::ShadowMap::Init(128);
+    Engine::TorchShadowMap::Init(128);
+    Engine::PostProcessor::Init();
+
+    // Clear any prior GL error state
+    while (glGetError() != GL_NO_ERROR) {}
+
+    // Bind dummy textures onto multiple texture units (including > unit 0)
+    GLuint dummy2D = 0;
+    GLuint dummyArr = 0;
+    glGenTextures(1, &dummy2D);
+    glGenTextures(1, &dummyArr);
+
+    GLint maxUnits = 0;
+    glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &maxUnits);
+    const int highUnit = (maxUnits > 5) ? 5 : ((maxUnits > 1) ? 1 : 0);
+
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, dummy2D);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, dummyArr);
+
+    if (highUnit > 1) {
+        glActiveTexture(GL_TEXTURE0 + highUnit);
+        glBindTexture(GL_TEXTURE_2D, dummy2D);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, dummyArr);
+    }
+
+    // Leave active unit away from GL_TEXTURE0 to confirm full baseline restoration
+    glActiveTexture(GL_TEXTURE1);
+    Engine::Renderer::RestoreBaselineState();
+
+    GLint activeUnit = 0;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &activeUnit);
+    EXPECT_EQ(activeUnit, GL_TEXTURE0);
+
+    for (int u : { 0, 1, highUnit }) {
+        glActiveTexture(GL_TEXTURE0 + u);
+        GLint bound2D = -1;
+        GLint boundArr = -1;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound2D);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &boundArr);
+        EXPECT_EQ(bound2D, 0);
+        EXPECT_EQ(boundArr, 0);
+    }
+    glActiveTexture(GL_TEXTURE0);
+    glDeleteTextures(1, &dummy2D);
+    glDeleteTextures(1, &dummyArr);
+
+    // Verify UploadSceneUBO preserves active wind across internal null-wind BeginScene passes
+    Engine::PerspectiveCamera cam(45.0f, 1.0f, 0.1f, 100.0f);
+    Engine::SceneLightingData lit{};
+    lit.LightingActive = true;
+    lit.SunIntensity = 1.0f;
+    Engine::SceneWindData activeWind{};
+    activeWind.WindActive = true;
+    activeWind.Strength = 0.45f;
+    activeWind.Speed = 3.0f;
+    activeWind.TimeSeconds = 1.5f;
+
+    Engine::Renderer::ResetSceneUBOUploadCount();
+    Engine::Renderer::UploadSceneUBO(&lit, &activeWind);
+    EXPECT_EQ(Engine::Renderer::GetSceneUBOUploadCount(), 1u);
+
+    // Internal lighting-only BeginScene(..., &lit) with wind == nullptr MUST preserve synced wind (0 extra uploads)
+    Engine::Renderer2D::BeginScene(cam, lit);
+    Engine::Renderer2D::EndScene();
+    EXPECT_EQ(Engine::Renderer::GetSceneUBOUploadCount(), 1u);
+
+    // Full SceneRenderer pass with active WindComponent stays cleanly within upload budget and zero GL errors
+    Engine::Scene scene("Pass3WindSyncScene");
+    auto* camGO = scene.CreateGameObject("MainCamera");
+    camGO->AddComponent<Engine::CameraComponent>();
+    auto* lightGO = scene.CreateGameObject("Sun");
+    lightGO->AddComponent<Engine::DirectionalLightComponent>();
+    auto* windGO = scene.CreateGameObject("WindController");
+    auto* windComp = windGO->AddComponent<Engine::WindComponent>();
+    windComp->Enabled = true;
+    windComp->Strength = 0.45f;
+    windComp->Speed = 3.0f;
+
+    Engine::SceneRenderer sceneRenderer;
+    sceneRenderer.OnViewportResize(scene, 128, 128);
+    Engine::Renderer::ResetSceneUBOUploadCount();
+    sceneRenderer.Render(scene);
+    EXPECT_LE(Engine::Renderer::GetSceneUBOUploadCount(), 2u);
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
 
     Engine::PostProcessor::Shutdown();

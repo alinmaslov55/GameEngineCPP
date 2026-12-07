@@ -13,7 +13,8 @@ enum class ShaderDataType {
     Mat3, Mat4,
     Int, Int2, Int3, Int4,
     Bool,
-    UByte4Norm
+    UByte4Norm,
+    Half4
 };
 
 [[nodiscard]] constexpr inline uint32_t ShaderDataTypeSize(ShaderDataType type) noexcept {
@@ -30,6 +31,7 @@ enum class ShaderDataType {
         case ShaderDataType::Int4:       return 4 * 4;
         case ShaderDataType::Bool:       return 1;
         case ShaderDataType::UByte4Norm: return 4;
+        case ShaderDataType::Half4:      return 2 * 4;
         case ShaderDataType::None:       break;
     }
     return 0;
@@ -59,6 +61,7 @@ struct BufferElement {
             case ShaderDataType::Int4:       return 4;
             case ShaderDataType::Bool:       return 1;
             case ShaderDataType::UByte4Norm: return 4;
+            case ShaderDataType::Half4:      return 4;
             case ShaderDataType::None:       break;
         }
         return 0;

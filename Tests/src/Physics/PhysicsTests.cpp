@@ -5,7 +5,11 @@
 #include "Engine/Scene/Scene.h"
 #include "Engine/Scene/ECS/GameObject.h"
 #include "Engine/Terrain/Tilemap/Tilemap.h"
+#include "Engine/Terrain/TerrainComponent.h"
+#include "Engine/Terrain/SurfaceSample.h"
 #include "Engine/Scene/ECS/Transform.h"
+#include <box2d/box2d.h>
+#include <cmath>
 
 namespace {
 
@@ -721,6 +725,59 @@ TEST(Box2DPhysicsTest, Box2DWorkerSlotsStayWithin63UnderOversubscribedJobPool) {
     }
 
     Engine::JobSystem::Shutdown();
+}
+
+TEST(PhysicsTerrainDampingTest, UpdatesDampingOnSpawnLandingAndPaint) {
+    Engine::Scene scene("TerrainDampingSyncScene");
+
+    auto* terrainGo = scene.CreateGameObject("Terrain");
+    terrainGo->GetTransform()->position = { 0.0f, 0.0f, 0.0f };
+    auto* terrain = terrainGo->AddComponent<Engine::TerrainComponent>(20.0f, 20.0f, 32, 32);
+    terrain->FillLayer(0); // Grass
+
+    // Grounded entity at spawn: should pick up Grass damping immediately upon OnRuntimeStart
+    auto* groundedGo = scene.CreateGameObject("GroundedMover");
+    groundedGo->GetTransform()->position = { 0.0f, 0.0f, 0.0f };
+    auto* groundedRb = groundedGo->AddComponent<Engine::Rigidbody2D>();
+    groundedRb->Type = Engine::Rigidbody2D::BodyType::Dynamic;
+    groundedRb->UseTerrainFriction = true;
+    groundedRb->LinearDamping = 0.0f;
+    groundedGo->AddComponent<Engine::BoxCollider2D>()->size = { 0.8f, 0.8f };
+
+    // Airborne entity: stays at fallback damping while airborne, then switches to Grass on landing
+    auto* jumperGo = scene.CreateGameObject("JumperMover");
+    jumperGo->GetTransform()->position = { 2.0f, 0.4f, 2.0f };
+    auto* jumperRb = jumperGo->AddComponent<Engine::Rigidbody2D>();
+    jumperRb->Type = Engine::Rigidbody2D::BodyType::Dynamic;
+    jumperRb->UseTerrainFriction = true;
+    jumperRb->UseGravityY = true;
+    jumperRb->GroundLevelY = 0.0f;
+    jumperRb->LinearDamping = 0.0f;
+    jumperGo->AddComponent<Engine::BoxCollider2D>()->size = { 0.8f, 0.8f };
+
+    scene.OnRuntimeStart();
+
+    b2BodyId groundedBodyId = b2LoadBodyId(groundedRb->RuntimeBody.Value);
+    b2BodyId jumperBodyId = b2LoadBodyId(jumperRb->RuntimeBody.Value);
+    ASSERT_TRUE(b2Body_IsValid(groundedBodyId));
+    ASSERT_TRUE(b2Body_IsValid(jumperBodyId));
+
+    // 1. Spawn damping applied immediately to grounded entity, not airborne entity
+    EXPECT_FLOAT_EQ(b2Body_GetLinearDamping(groundedBodyId), Engine::SurfacePhysics::LayerDamping[0]);
+    EXPECT_FLOAT_EQ(b2Body_GetLinearDamping(jumperBodyId), 0.0f);
+
+    // 2. Step until airborne entity lands on GroundLevelY = 0.0f
+    for (int step = 0; step < 60 && jumperGo->GetTransform()->position.y > 1e-4f; ++step) {
+        scene.UpdateRuntime(1.0f / 60.0f);
+    }
+    EXPECT_LE(jumperGo->GetTransform()->position.y, 1e-4f);
+    EXPECT_FLOAT_EQ(b2Body_GetLinearDamping(jumperBodyId), Engine::SurfacePhysics::LayerDamping[0]);
+
+    // 3. Paint Tar (Layer 2) under grounded entity during runtime -> damping updates right away
+    terrain->PaintMaterialWorld({ 0.0f, 0.0f }, 2u, 4.0f, 1.0f, terrainGo->GetTransform()->position, terrainGo->GetTransform()->scale);
+    EXPECT_FLOAT_EQ(b2Body_GetLinearDamping(groundedBodyId), Engine::SurfacePhysics::LayerDamping[2]);
+
+    scene.OnRuntimeStop();
 }
 
 } // namespace

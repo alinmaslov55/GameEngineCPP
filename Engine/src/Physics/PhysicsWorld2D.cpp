@@ -389,6 +389,7 @@ void PhysicsWorld2D::RegisterRuntimeBody(GameObject* go) {
         rb2d->ApplyMassMultiplierToBody();
 
         if (rb2d->RuntimeBody.IsValid()) {
+            RefreshTerrainDampingForEntity(go, transform, rb2d);
             UpsertPhysicsBodyEntry(go, transform, rb2d, rb2d->RuntimeBody);
         } else {
             RemovePhysicsBodyEntry(go);
@@ -509,7 +510,7 @@ void PhysicsWorld2D::UpsertPhysicsBodyEntry(GameObject* go, Transform* transform
         entry.bodyHandle = handle;
     } else {
         const size_t newIndex = m_PhysicsBodies.size();
-        m_PhysicsBodies.push_back(PhysicsBodyEntry{ go, transform, rb2d, handle, 0, false });
+        m_PhysicsBodies.push_back(PhysicsBodyEntry{ go, transform, rb2d, handle, 0, false, false });
         m_PhysicsBodyIndices[go] = newIndex;
     }
 }
@@ -732,7 +733,7 @@ void PhysicsWorld2D::CreateRuntimeTilemapBody(GameObject* go) {
     shapeDef.material.friction = 0.5f;
     shapeDef.material.restitution = 0.0f;
     shapeDef.enableContactEvents = false;
-    shapeDef.enableSensorEvents = false;
+    shapeDef.enableSensorEvents = true;
     shapeDef.userData = tilemap;
     shapeDef.filter.categoryBits = PhysicsLayer::Environment;
     shapeDef.filter.maskBits = PhysicsLayer::All;
@@ -1055,6 +1056,53 @@ void PhysicsWorld2D::OnRuntimeStop() {
     m_StaticCollidersDirty = true;
 }
 
+void PhysicsWorld2D::RefreshTerrainDampingAtXZ(Rigidbody2D* rb2d, float worldX, float worldZ) {
+    if (!m_Scene || !rb2d || !rb2d->UseTerrainFriction || rb2d->Type != Rigidbody2D::BodyType::Dynamic || !rb2d->IsGrounded()) {
+        return;
+    }
+    const SurfaceSample sample = m_Scene->SampleSurfaceAtXZ(worldX, worldZ);
+    if (std::abs(rb2d->GetLastAppliedLinearDamping() - sample.LinearDamping) > 1e-4f) {
+        rb2d->SetLinearDampingRuntime(sample.LinearDamping);
+    }
+}
+
+void PhysicsWorld2D::RefreshTerrainDampingForEntity(GameObject* go, Transform* transform, Rigidbody2D* rb2d) {
+    if (!m_Scene || !go || !transform || !rb2d || go->IsPendingDestroy() || !go->IsActiveInHierarchy() || !rb2d->IsEnabled()) {
+        return;
+    }
+    if (!rb2d->UseTerrainFriction || rb2d->Type != Rigidbody2D::BodyType::Dynamic || !rb2d->IsGrounded()) {
+        return;
+    }
+    const glm::vec3 worldPos = transform->GetParent() ? transform->GetWorldPosition() : transform->position;
+    RefreshTerrainDampingAtXZ(rb2d, worldPos.x, worldPos.z);
+}
+
+void PhysicsWorld2D::RefreshTerrainDampingInRadius(const glm::vec2& centerXZ, float radius) {
+    AssertMainThreadAffinity("PhysicsWorld2D::RefreshTerrainDampingInRadius");
+    if (!m_IsRuntimeRunning || !m_Scene || !std::isfinite(centerXZ.x) || !std::isfinite(centerXZ.y)) {
+        return;
+    }
+    const float effectiveRadius = std::max(0.0f, radius) + 1.5f;
+    const float radiusSq = effectiveRadius * effectiveRadius;
+    for (const auto& entry : m_PhysicsBodies) {
+        GameObject* go = entry.gameObject;
+        Transform* transform = entry.transform;
+        Rigidbody2D* rb2d = entry.rigidbody;
+        if (!go || !transform || !rb2d || go->IsPendingDestroy() || !go->IsActiveInHierarchy() || !rb2d->IsEnabled()) {
+            continue;
+        }
+        if (!rb2d->UseTerrainFriction || rb2d->Type != Rigidbody2D::BodyType::Dynamic || !rb2d->IsGrounded()) {
+            continue;
+        }
+        const glm::vec3 worldPos = transform->GetParent() ? transform->GetWorldPosition() : transform->position;
+        const float dx = worldPos.x - centerXZ.x;
+        const float dz = worldPos.z - centerXZ.y;
+        if (dx * dx + dz * dz <= radiusSq) {
+            RefreshTerrainDampingAtXZ(rb2d, worldPos.x, worldPos.z);
+        }
+    }
+}
+
 void PhysicsWorld2D::SyncMovedBodyTransform(const b2BodyMoveEvent& ev) {
     auto* go = static_cast<GameObject*>(ev.userData);
     if (!go || go->IsPendingDestroy() || !go->IsActiveInHierarchy()) {
@@ -1086,12 +1134,7 @@ void PhysicsWorld2D::SyncMovedBodyTransform(const b2BodyMoveEvent& ev) {
     }
 
     // Update terrain friction damping strictly for moved grounded dynamic bodies
-    if (m_Scene && rb2d->UseTerrainFriction && rb2d->Type == Rigidbody2D::BodyType::Dynamic && rb2d->IsGrounded()) {
-        const SurfaceSample sample = m_Scene->SampleSurfaceAtXZ(pos.x, pos.y);
-        if (std::abs(rb2d->GetLastAppliedLinearDamping() - sample.LinearDamping) > 1e-4f) {
-            rb2d->SetLinearDampingRuntime(sample.LinearDamping);
-        }
-    }
+    RefreshTerrainDampingAtXZ(rb2d, pos.x, pos.y);
 }
 
 void PhysicsWorld2D::UpdateRuntime(float deltaTime) {
@@ -1237,6 +1280,9 @@ void PhysicsWorld2D::EvaluateVerticalEntry(PhysicsBodyEntry& entry, float fixedD
                     transform->position.y = rb2d->GroundLevelY;
                     rb2d->VerticalVelocity = 0.0f;
                 }
+                if (prevY > rb2d->GroundLevelY + 1e-4f) {
+                    entry.pendingLandingDamping = true;
+                }
             }
             entry.pendingTransformDirty = (transform->position.y != prevY);
         }
@@ -1303,6 +1349,11 @@ void PhysicsWorld2D::IntegrateVerticalElevation(float fixedDt) {
             } else if (worldY <= rb2d->GroundLevelY && rb2d->IsAirbornePassThroughActive()) {
                 entry.pendingAirborneTransition = -1;
             }
+        }
+
+        if (entry.pendingLandingDamping) {
+            entry.pendingLandingDamping = false;
+            RefreshTerrainDampingForEntity(go, transform, rb2d);
         }
 
         if (entry.pendingAirborneTransition != 0) {

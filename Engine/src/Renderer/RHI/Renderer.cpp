@@ -73,6 +73,7 @@ struct GLStateCache {
 };
 
 GLStateCache s_State{};
+uint32_t s_SupportedTextureUnits = Renderer::MaxTextureUnits;
 
 std::unique_ptr<UniformBuffer> s_PointLightUBO = nullptr;
 PointLightUBOBlock s_PointLightUploadScratch{};
@@ -120,9 +121,12 @@ void ApplyBaselineGLState() noexcept {
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     }
     if (glad_glActiveTexture != nullptr && glad_glBindTexture != nullptr) {
+        for (uint32_t unit = 0; unit < s_SupportedTextureUnits; ++unit) {
+            glActiveTexture(GL_TEXTURE0 + unit);
+            glBindTexture(GL_TEXTURE_2D, 0);
+            glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+        }
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, 0);
-        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
     }
 
     s_State.BoundFramebuffer = 0;
@@ -153,12 +157,20 @@ void Renderer::Init() {
     ENGINE_CORE_INFO("Initializing Renderer (3D Depth Buffering + CPU GL State Cache)...");
     s_State.Reset();
 
-    // One-time startup queries so initial viewport/scissor/line-width cache matches context defaults
+    // One-time startup queries so initial viewport/scissor/line-width/texture-unit cache matches context defaults
+    s_SupportedTextureUnits = MaxTextureUnits;
     if (glad_glGetIntegerv != nullptr) {
         GLint vp[4] = { 0, 0, 1280, 720 };
         glGetIntegerv(GL_VIEWPORT, vp);
         s_State.Viewport = { vp[0], vp[1], vp[2], vp[3] };
         s_State.ScissorBox = s_State.Viewport;
+
+        GLint maxCombinedUnits = static_cast<GLint>(MaxTextureUnits);
+        glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &maxCombinedUnits);
+        if (maxCombinedUnits > 0) {
+            s_SupportedTextureUnits = std::clamp<uint32_t>(
+                static_cast<uint32_t>(maxCombinedUnits), 1u, MaxTextureUnits);
+        }
     }
     if (glad_glGetFloatv != nullptr) {
         GLfloat range[2] = { 1.0f, 1.0f };
@@ -299,6 +311,10 @@ void Renderer::UploadSceneUBO(const SceneLightingData* lighting, const SceneWind
             0.0f,
             0.0f
         );
+    } else if (s_HasUploadedSceneUBO) {
+        // Internal lighting-only BeginScene calls do not carry wind; preserve synced SceneUBO wind fields
+        s_SceneUploadScratch.WindParamsA = s_LastUploadedSceneUBO.WindParamsA;
+        s_SceneUploadScratch.WindParamsB = s_LastUploadedSceneUBO.WindParamsB;
     }
 
     constexpr uint32_t uploadBytes = static_cast<uint32_t>(sizeof(SceneUBOBlock));

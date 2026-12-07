@@ -120,6 +120,7 @@ TEST(ApplicationAndLayerTest, WindowDPIPhysicalAndLogicalDimensionSeparation) {
         EXPECT_GE(window.GetFramebufferWidth(), 800);
         EXPECT_GE(window.GetFramebufferHeight(), 600);
     }
+    EXPECT_FALSE(window.IsMinimized());
 }
 
 } // namespace

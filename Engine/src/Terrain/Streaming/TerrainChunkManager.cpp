@@ -7,6 +7,7 @@
 #include "Engine/Scene/ECS/GameObject.h"
 #include "Engine/Scene/Prefab.h"
 #include "Engine/Scene/Scene.h"
+#include "Engine/Physics/PhysicsWorld2D.h"
 #include "Engine/Scene/ECS/Transform.h"
 #include "Engine/Renderer/SpriteRenderer.h"
 #include "Engine/Utils/Logger.h"
@@ -651,6 +652,11 @@ void TerrainChunkManager::PaintWorldBrush(float worldX,
         if (layerIndex == 2u) {
             m_FireGrid.NotifyFlammableAreaXZ({ worldX, worldZ }, radiusWorld);
         }
+        if (auto* owner = GetGameObject()) {
+            if (auto* scene = owner->GetScene(); scene && scene->IsRuntimeRunning()) {
+                scene->GetPhysicsWorld().RefreshTerrainDampingInRadius({ worldX, worldZ }, radiusWorld);
+            }
+        }
         ENGINE_CORE_TRACE("TerrainChunkManager::PaintWorldBrush: layer={} at ({:.2f}, {:.2f}) r={:.2f} -> {} chunk(s) dirtied",
                           layerIndex, worldX, worldZ, radiusWorld, paintedChunks);
     }
@@ -821,6 +827,9 @@ void TerrainChunkManager::RegenerateWorld() {
     }
     m_Chunks.clear();
     m_GpuUploadRing.clear();
+    m_PendingEntitySpawnChunks.clear();
+    m_StreamingInitialized = false;
+    m_LastFrameUploadCount = 0;
     m_AsyncChannel = std::make_shared<AsyncChunkChannel>();
     m_BiomeGenerator = std::make_shared<const WorldBiomeGenerator>(m_WorldGenConfig);
 }

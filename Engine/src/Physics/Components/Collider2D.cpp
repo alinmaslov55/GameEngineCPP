@@ -258,8 +258,12 @@ void Collider2D::CreateOrUpdateShape(BodyHandle body, const Transform& transform
             if (std::abs(b2Shape_GetRestitution(shapeId) - safeRestitution) > 1e-4f) {
                 b2Shape_SetRestitution(shapeId, safeRestitution);
             }
-            if (b2Shape_AreHitEventsEnabled(shapeId) != EnableHitEvents) {
-                b2Shape_EnableHitEvents(shapeId, EnableHitEvents);
+            const ColliderEventFlags eventFlags = ResolveColliderEventFlags(this, go);
+            if (b2Shape_AreHitEventsEnabled(shapeId) != eventFlags.EnableHitEvents) {
+                b2Shape_EnableHitEvents(shapeId, eventFlags.EnableHitEvents);
+            }
+            if (b2Shape_AreContactEventsEnabled(shapeId) != eventFlags.EnableContactEvents) {
+                b2Shape_EnableContactEvents(shapeId, eventFlags.EnableContactEvents);
             }
             if (CategoryBits == PhysicsLayer::Default && go && go->GetLayer() != EntityLayer::Default) {
                 CategoryBits = PhysicsLayer::FromEntityLayer(go->GetLayer());

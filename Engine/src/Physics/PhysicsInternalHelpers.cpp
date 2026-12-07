@@ -47,16 +47,27 @@ uint64_t ResolveEffectiveMaskBits(GameObject* go, uint64_t baseMaskBits) noexcep
     return baseMaskBits;
 }
 
+ColliderEventFlags ResolveColliderEventFlags(const Collider2D* col, const GameObject* go) noexcept {
+    const bool isDynamic = (go && go->HasDynamicRigidbody());
+    const bool isSensor = (col && col->IsSensor);
+    const bool wantHit = (col && col->EnableHitEvents);
+    return ColliderEventFlags{
+        .EnableSensorEvents = true,
+        .EnableHitEvents = isDynamic && !isSensor && wantHit,
+        .EnableContactEvents = isDynamic && !isSensor
+    };
+}
+
 b2ShapeDef BuildDefaultColliderShapeDef(Collider2D* col, GameObject* go) {
     b2ShapeDef shapeDef = b2DefaultShapeDef();
     shapeDef.density = (std::isfinite(col->Density) && col->Density >= 0.0f) ? col->Density : 0.0f;
     shapeDef.material.friction = (std::isfinite(col->Friction) && col->Friction >= 0.0f) ? col->Friction : 0.0f;
     shapeDef.material.restitution = (std::isfinite(col->Restitution) && col->Restitution >= 0.0f) ? col->Restitution : 0.0f;
-    const bool isDynamic = (go && go->HasDynamicRigidbody());
+    const ColliderEventFlags eventFlags = ResolveColliderEventFlags(col, go);
     shapeDef.isSensor = col->IsSensor;
-    shapeDef.enableSensorEvents = true;
-    shapeDef.enableHitEvents = isDynamic && !col->IsSensor && col->EnableHitEvents;
-    shapeDef.enableContactEvents = isDynamic && !col->IsSensor;
+    shapeDef.enableSensorEvents = eventFlags.EnableSensorEvents;
+    shapeDef.enableHitEvents = eventFlags.EnableHitEvents;
+    shapeDef.enableContactEvents = eventFlags.EnableContactEvents;
     shapeDef.userData = col;
     if (col->CategoryBits == PhysicsLayer::Default && go && go->GetLayer() != EntityLayer::Default) {
         col->CategoryBits = PhysicsLayer::FromEntityLayer(go->GetLayer());

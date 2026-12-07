@@ -5,6 +5,7 @@
 #include "Engine/Particles/ParticleSystem.h"
 #include "Engine/Scene/ECS/Transform.h"
 #include "Engine/Core/Jobs/JobSystem.h"
+#include <glm/gtc/packing.hpp>
 
 #include <vector>
 #include <unordered_set>
@@ -106,7 +107,7 @@ TEST(ParallelRenderTest, ParallelVertexGenerationAlgorithm) {
 
         for (int c = 0; c < 4; ++c) {
             v[c].Position = corners[c];
-            v[c].Color = Engine::PackColorRGBA8(glm::vec4(1.0f));
+            v[c].Color = Engine::PackColorRGBA16F(glm::vec4(1.0f));
             v[c].TexCoord = glm::vec2(0.0f);
             v[c].TexIndex = 1.0f;
             v[c].AlphaCutoff = 0.15f;
@@ -214,6 +215,42 @@ TEST(ParallelRenderTest, ParallelStandeeVertexGenerationWithParentedHierarchyAnd
     }
 
     Engine::JobSystem::Shutdown();
+}
+
+TEST(ParallelRenderTest, PackColorRGBA16FPreservesOverbrightTintsAndExactAlpha) {
+    // 8-bit UNORM still clamps to [0, 1]
+    const uint32_t clamped8 = Engine::PackColorRGBA8(glm::vec4(1.25f, 1.15f, -0.5f, 1.0f));
+    EXPECT_EQ(clamped8, 0xFF00FFFFu);
+
+    // 16F half-float preserves HDR/overbright UI tints (HoverTint 1.15, FocusedTint 1.25) and exact 1.0
+    const glm::u16vec4 packed = Engine::PackColorRGBA16F(glm::vec4(1.25f, 1.15f, 0.5f, 1.0f));
+    const uint64_t packed64 =
+        static_cast<uint64_t>(packed.x) |
+        (static_cast<uint64_t>(packed.y) << 16) |
+        (static_cast<uint64_t>(packed.z) << 32) |
+        (static_cast<uint64_t>(packed.w) << 48);
+    const glm::vec4 unpacked = glm::unpackHalf4x16(packed64);
+    EXPECT_FLOAT_EQ(unpacked.r, 1.25f);
+    EXPECT_NEAR(unpacked.g, 1.15f, 0.002f);
+    EXPECT_FLOAT_EQ(unpacked.b, 0.5f);
+    EXPECT_FLOAT_EQ(unpacked.a, 1.0f);
+
+    // Non-finite channels sanitize to 0
+    const glm::u16vec4 nanPacked = Engine::PackColorRGBA16F(glm::vec4(
+        std::numeric_limits<float>::quiet_NaN(),
+        std::numeric_limits<float>::infinity(),
+        -1.0f,
+        1.0f));
+    const uint64_t nan64 =
+        static_cast<uint64_t>(nanPacked.x) |
+        (static_cast<uint64_t>(nanPacked.y) << 16) |
+        (static_cast<uint64_t>(nanPacked.z) << 32) |
+        (static_cast<uint64_t>(nanPacked.w) << 48);
+    const glm::vec4 nanUnpacked = glm::unpackHalf4x16(nan64);
+    EXPECT_FLOAT_EQ(nanUnpacked.r, 0.0f);
+    EXPECT_FLOAT_EQ(nanUnpacked.g, 0.0f);
+    EXPECT_FLOAT_EQ(nanUnpacked.b, 0.0f);
+    EXPECT_FLOAT_EQ(nanUnpacked.a, 1.0f);
 }
 
 } // namespace

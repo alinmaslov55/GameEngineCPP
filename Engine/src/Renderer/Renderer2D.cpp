@@ -11,6 +11,7 @@
 
 #include <glad/glad.h>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/packing.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -269,7 +270,7 @@ void SubmitStandeesInternal(
             const float resolvedCutoff = shadowMode ? std::max(0.05f, cutoff) : cutoff;
             const float emissive = isSilhouettePass ? -2.0f : (shadowMode ? -1.0f : cmd.emissive);
             const float shadowOffset = (shadowMode || isSilhouettePass) ? 0.0f : cmd.receiverOffset;
-            const uint32_t packedTint = PackColorRGBA8(isSilhouettePass ? cmd.silhouetteColor : (shadowMode ? glm::vec4(1.0f) : cmd.color));
+            const glm::u16vec4 packedTint = PackColorRGBA16F(isSilhouettePass ? cmd.silhouetteColor : (shadowMode ? glm::vec4(1.0f) : cmd.color));
             const glm::vec4 cutoutFX = (shadowMode || isSilhouettePass)
                 ? glm::vec4(cmd.cutoutFX.x, 0.0f, 0.0f, cmd.cutoutFX.w)
                 : cmd.cutoutFX;
@@ -312,6 +313,25 @@ uint32_t PackColorRGBA8(const glm::vec4& color) noexcept {
     return glm::packUnorm4x8(glm::clamp(color, 0.0f, 1.0f));
 }
 
+glm::u16vec4 PackColorRGBA16F(const glm::vec4& color) noexcept {
+    const auto sanitizeChannel = [](float v) noexcept -> float {
+        return std::isfinite(v) ? std::clamp(v, 0.0f, 65504.0f) : 0.0f;
+    };
+    const glm::vec4 sanitized{
+        sanitizeChannel(color.r),
+        sanitizeChannel(color.g),
+        sanitizeChannel(color.b),
+        sanitizeChannel(color.a)
+    };
+    const uint64_t packed = glm::packHalf4x16(sanitized);
+    return glm::u16vec4{
+        static_cast<uint16_t>(packed & 0xFFFFULL),
+        static_cast<uint16_t>((packed >> 16) & 0xFFFFULL),
+        static_cast<uint16_t>((packed >> 32) & 0xFFFFULL),
+        static_cast<uint16_t>((packed >> 48) & 0xFFFFULL)
+    };
+}
+
 uint32_t Renderer2D::Statistics::GetTotalVertexCount() const noexcept {
     return QuadCount * 4 + LineCount * 2;
 }
@@ -335,7 +355,7 @@ void Renderer2D::Init() {
     );
     s_Data->QuadVertexBuffer->SetLayout({
         { ShaderDataType::Float3,     "a_Position"     },
-        { ShaderDataType::UByte4Norm, "a_Color",  true },
+        { ShaderDataType::Half4,      "a_Color"        },
         { ShaderDataType::Float2,     "a_TexCoord"     },
         { ShaderDataType::Float,      "a_TexIndex"     },
         { ShaderDataType::Float,      "a_AlphaCutoff"  },
@@ -352,7 +372,7 @@ void Renderer2D::Init() {
     );
     s_Data->SlimQuadVertexBuffer->SetLayout({
         { ShaderDataType::Float3,     "a_Position" },
-        { ShaderDataType::UByte4Norm, "a_Color", true },
+        { ShaderDataType::Half4,      "a_Color"    },
         { ShaderDataType::Float2,     "a_TexCoord" },
         { ShaderDataType::Float,      "a_TexIndex" }
     });
@@ -636,8 +656,8 @@ void Renderer2D::BeginScene(const PerspectiveCamera& camera, bool depthTest, flo
     SelectBatchShader(*s_Data, variant);
     Renderer::SetDepthTest(depthTest);
     s_Data->DefaultAlphaCutoff = defaultAlphaCutoff;
-    ApplyLightingUniforms(nullptr);
     ApplyWindUniforms(nullptr);
+    ApplyLightingUniforms(nullptr);
     s_Data->CurrentViewProjection = camera.GetViewProjectionMatrix();
     s_Data->TextureShader->SetMat4("u_ViewProjection", s_Data->CurrentViewProjection);
     StartBatch();
@@ -652,8 +672,8 @@ void Renderer2D::BeginScene(const PerspectiveCamera& camera,
     SelectBatchShader(*s_Data, variant);
     Renderer::SetDepthTest(depthTest);
     s_Data->DefaultAlphaCutoff = defaultAlphaCutoff;
-    ApplyLightingUniforms(&lighting);
     ApplyWindUniforms(nullptr);
+    ApplyLightingUniforms(&lighting);
     s_Data->CurrentViewProjection = camera.GetViewProjectionMatrix();
     s_Data->TextureShader->SetMat4("u_ViewProjection", s_Data->CurrentViewProjection);
     StartBatch();
@@ -664,8 +684,8 @@ void Renderer2D::BeginShadowPass(const glm::mat4& lightSpaceMatrix, float defaul
     SelectBatchShader(*s_Data, BatchShaderVariant::Shadow);
     Renderer::SetDepthTest(true);
     s_Data->DefaultAlphaCutoff = defaultAlphaCutoff;
-    ApplyLightingUniforms(nullptr); // Unbinds ShadowMap from slot 13/14 to prevent FBO feedback loop
     ApplyWindUniforms(nullptr);
+    ApplyLightingUniforms(nullptr); // Unbinds ShadowMap from slot 13/14 to prevent FBO feedback loop
     s_Data->CurrentViewProjection = lightSpaceMatrix;
     s_Data->TextureShader->SetMat4("u_ViewProjection", s_Data->CurrentViewProjection);
     StartBatch();
@@ -676,8 +696,8 @@ void Renderer2D::BeginScene(const OrthographicCamera& camera) {
     SelectBatchShader(*s_Data, BatchShaderVariant::UI);
     Renderer::SetDepthTest(false);
     s_Data->DefaultAlphaCutoff = 0.0f;
-    ApplyLightingUniforms(nullptr);
     ApplyWindUniforms(nullptr);
+    ApplyLightingUniforms(nullptr);
     s_Data->CurrentViewProjection = camera.GetViewProjectionMatrix();
     s_Data->TextureShader->SetMat4("u_ViewProjection", s_Data->CurrentViewProjection);
     StartBatch();
@@ -689,8 +709,8 @@ void Renderer2D::BeginScene(const glm::mat4& projectionMatrix, bool depthTest, f
     SelectBatchShader(*s_Data, variant);
     Renderer::SetDepthTest(depthTest);
     s_Data->DefaultAlphaCutoff = defaultAlphaCutoff;
-    ApplyLightingUniforms(nullptr);
     ApplyWindUniforms(nullptr);
+    ApplyLightingUniforms(nullptr);
     s_Data->CurrentViewProjection = projectionMatrix;
     s_Data->TextureShader->SetMat4("u_ViewProjection", s_Data->CurrentViewProjection);
     StartBatch();
@@ -886,7 +906,7 @@ void Renderer2D::SubmitVertices(
     }
 
     const float resolvedCutoff = (alphaCutoff < 0.0f) ? s_Data->DefaultAlphaCutoff : alphaCutoff;
-    const uint32_t packedColor = PackColorRGBA8(tintColor);
+    const glm::u16vec4 packedColor = PackColorRGBA16F(tintColor);
 
     for (size_t i = 0; i < 4; i++) {
         s_Data->QuadVertexBufferPtr->Position     = positions[i];
@@ -1245,7 +1265,7 @@ void Renderer2D::DrawParticlesParallel(
                 uvs[3] = kDefaultTexCoords[3];
             }
 
-            const uint32_t packedColor = PackColorRGBA8(color);
+            const glm::u16vec4 packedColor = PackColorRGBA16F(color);
             for (int c = 0; c < 4; ++c) {
                 v[c].Position     = corners[c];
                 v[c].Color        = packedColor;

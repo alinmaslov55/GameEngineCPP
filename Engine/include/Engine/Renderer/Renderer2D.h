@@ -18,10 +18,11 @@
 namespace Engine {
 
 [[nodiscard]] uint32_t PackColorRGBA8(const glm::vec4& color) noexcept;
+[[nodiscard]] glm::u16vec4 PackColorRGBA16F(const glm::vec4& color) noexcept;
 
 struct QuadVertex {
     glm::vec3 Position;
-    uint32_t Color;       // Packed RGBA8 (4B instead of 16B)
+    glm::u16vec4 Color;   // Packed RGBA16F (8B, preserves HDR/overbright UI tints cleanly)
     glm::vec2 TexCoord;
     float TexIndex;
     float AlphaCutoff;
@@ -30,15 +31,15 @@ struct QuadVertex {
     glm::vec3 WindParams; // x = top-anchored sway weight, y = anchor spatial phase, z = proximity bend (m)
     glm::vec4 CutoutFX; // x = DissolveAmount [0..1], y = FlashAmount [0..1], z = FlashColorMode/Packed, w = DissolveEdgeWidth
 };
-static_assert(sizeof(QuadVertex) == 68, "QuadVertex layout size must be 68 bytes");
+static_assert(sizeof(QuadVertex) == 72, "QuadVertex layout size must be 72 bytes");
 
 struct SlimQuadVertex {
     glm::vec3 Position;
-    uint32_t Color;
+    glm::u16vec4 Color;
     glm::vec2 TexCoord;
     float TexIndex;
 };
-static_assert(sizeof(SlimQuadVertex) == 28, "SlimQuadVertex layout size must be 28 bytes");
+static_assert(sizeof(SlimQuadVertex) == 32, "SlimQuadVertex layout size must be 32 bytes");
 
 struct LineVertex {
     glm::vec3 Position;

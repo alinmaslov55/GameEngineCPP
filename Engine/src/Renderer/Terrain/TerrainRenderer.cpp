@@ -329,7 +329,117 @@ void AllocateLayerSetArrays(TerrainLayerSetEntry& entry, AsyncLayerBuildState& s
     state.StorageAllocated = true;
 }
 
-void UploadPackedSliceToLayer(Texture2DArray& array, uint32_t layerIndex, const PackedTerrainSlice& slice) {
+bool DecompressCompressedSliceToRGBA8(const PackedTerrainSlice& slice,
+                                       uint32_t targetW,
+                                       uint32_t targetH,
+                                       const glm::u8vec4& fallbackColor,
+                                       bool reconstructBC5Normal,
+                                       std::vector<uint8_t>& outRgba8) {
+    if (targetW == 0 || targetH == 0) {
+        outRgba8.clear();
+        return false;
+    }
+
+    auto fillSolidFallback = [&]() {
+        const size_t totalPixels = static_cast<size_t>(targetW) * static_cast<size_t>(targetH);
+        outRgba8.resize(totalPixels * 4u);
+        for (size_t p = 0; p < totalPixels; ++p) {
+            outRgba8[p * 4u + 0u] = fallbackColor.r;
+            outRgba8[p * 4u + 1u] = fallbackColor.g;
+            outRgba8[p * 4u + 2u] = fallbackColor.b;
+            outRgba8[p * 4u + 3u] = fallbackColor.a;
+        }
+    };
+
+    if (!slice.IsCompressed() ||
+        slice.MipOffsets.empty() ||
+        slice.MipSizes.empty() ||
+        slice.MipDimensions.empty() ||
+        glad_glGenTextures == nullptr ||
+        glad_glCompressedTexImage2D == nullptr ||
+        glad_glGetTexImage == nullptr ||
+        glad_glDeleteTextures == nullptr) {
+        fillSolidFallback();
+        return false;
+    }
+
+    const uint32_t srcW = slice.MipDimensions[0].x;
+    const uint32_t srcH = slice.MipDimensions[0].y;
+    const uint32_t mipSize = slice.MipSizes[0];
+    const size_t mipOffset = slice.MipOffsets[0];
+    if (srcW == 0 || srcH == 0 || mipSize == 0 || mipOffset + mipSize > slice.Data.size()) {
+        fillSolidFallback();
+        return false;
+    }
+
+    const uint32_t prevActiveUnit = Renderer::GetActiveTexture();
+    const uint32_t prevBoundTex0 = Renderer::GetBoundTexture2D(0);
+
+    GLuint scratchTex = 0;
+    glGenTextures(1, &scratchTex);
+    if (scratchTex == 0) {
+        fillSolidFallback();
+        return false;
+    }
+
+    Renderer::BindTexture2D(0, scratchTex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    glCompressedTexImage2D(GL_TEXTURE_2D,
+                           0,
+                           static_cast<GLenum>(slice.CompressedGLFormat),
+                           static_cast<GLsizei>(srcW),
+                           static_cast<GLsizei>(srcH),
+                           0,
+                           static_cast<GLsizei>(mipSize),
+                           slice.Data.data() + mipOffset);
+
+    std::vector<uint8_t> srcRgba(static_cast<size_t>(srcW) * static_cast<size_t>(srcH) * 4u, 0u);
+    GLint prevPackAlign = 4;
+    if (glad_glGetIntegerv != nullptr) {
+        glGetIntegerv(GL_PACK_ALIGNMENT, &prevPackAlign);
+    }
+    if (glad_glPixelStorei != nullptr) {
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    }
+    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, srcRgba.data());
+    if (glad_glPixelStorei != nullptr) {
+        glPixelStorei(GL_PACK_ALIGNMENT, prevPackAlign);
+    }
+
+    const bool glFailed = (glad_glGetError != nullptr) && (glGetError() != GL_NO_ERROR);
+    Renderer::BindTexture2D(0, prevBoundTex0);
+    Renderer::SetActiveTexture(prevActiveUnit);
+    Renderer::InvalidateCachedTexture(scratchTex);
+    glDeleteTextures(1, &scratchTex);
+
+    if (glFailed) {
+        fillSolidFallback();
+        return false;
+    }
+
+    if (reconstructBC5Normal && IsBC5Format(slice.CompressedGLFormat)) {
+        const size_t srcPixels = static_cast<size_t>(srcW) * static_cast<size_t>(srcH);
+        for (size_t i = 0; i < srcPixels; ++i) {
+            const size_t idx = i * 4u;
+            const float nx = (static_cast<float>(srcRgba[idx + 0u]) / 255.0f) * 2.0f - 1.0f;
+            const float ny = (static_cast<float>(srcRgba[idx + 1u]) / 255.0f) * 2.0f - 1.0f;
+            const float nzSq = std::max(0.0f, 1.0f - nx * nx - ny * ny);
+            const float nz = std::sqrt(nzSq);
+            srcRgba[idx + 2u] = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround((nz * 0.5f + 0.5f) * 255.0f)), 0, 255));
+            srcRgba[idx + 3u] = 255u;
+        }
+    }
+
+    TerrainTexturePacker::ResizeRGBA8Bilinear(srcRgba.data(), srcW, srcH, targetW, targetH, outRgba8);
+    return !outRgba8.empty();
+}
+
+void UploadPackedSliceToLayer(Texture2DArray& array,
+                              uint32_t layerIndex,
+                              const PackedTerrainSlice& slice,
+                              const glm::u8vec4& fallbackColor,
+                              bool isNormalMap) {
     if (array.IsCompressed() && slice.IsCompressed()) {
         for (uint32_t m = 0; m < slice.MipCount && m < slice.MipOffsets.size(); ++m) {
             array.SetCompressedLayerData(layerIndex,
@@ -341,6 +451,12 @@ void UploadPackedSliceToLayer(Texture2DArray& array, uint32_t layerIndex, const 
         }
     } else if (!array.IsCompressed() && !slice.IsCompressed() && !slice.Data.empty()) {
         array.SetLayerData(layerIndex, slice.Data.data(), /*generateMips=*/false);
+    } else if (!array.IsCompressed() && slice.IsCompressed()) {
+        std::vector<uint8_t> decodedRgba;
+        DecompressCompressedSliceToRGBA8(slice, array.GetWidth(), array.GetHeight(), fallbackColor, isNormalMap, decodedRgba);
+        if (!decodedRgba.empty()) {
+            array.SetLayerData(layerIndex, decodedRgba.data(), /*generateMips=*/false);
+        }
     }
 }
 
@@ -363,10 +479,10 @@ void PumpLayerSetBuild(TerrainLayerSetEntry& entry, uint32_t maxSlicesThisCall) 
         const uint32_t i = state.NextUploadLayer++;
         auto& res = state.Results[i];
         if (entry.AlbedoHeightArray) {
-            UploadPackedSliceToLayer(*entry.AlbedoHeightArray, i, res.AlbedoHeight);
+            UploadPackedSliceToLayer(*entry.AlbedoHeightArray, i, res.AlbedoHeight, kFallbackLayerColors[i], false);
         }
         if (entry.NormalRoughnessArray) {
-            UploadPackedSliceToLayer(*entry.NormalRoughnessArray, i, res.NormalGloss);
+            UploadPackedSliceToLayer(*entry.NormalRoughnessArray, i, res.NormalGloss, glm::u8vec4(128, 128, 255, 255), true);
         }
         std::vector<uint8_t>().swap(res.AlbedoHeight.Data);
         std::vector<uint8_t>().swap(res.NormalGloss.Data);
