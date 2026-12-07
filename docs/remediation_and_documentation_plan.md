@@ -768,7 +768,7 @@ c:\DEV\GameEngineCPP\docs\
 ---
 
 #### `DOC-05` — 2.5D Cutout Renderer, Torch Shadows, Shaders & Infinite Terrain/Fire Manual (`docs/architecture/04_renderer_lighting_and_terrain.md`)
-- **Status:** `TODO` | **Priority:** `P1` | **Wave:** `W3`
+- **Status:** `DONE` | **Priority:** `P1` | **Wave:** `W3`
 - **Dependencies:** Hard: `FIX-RND-04`, `FIX-TER-03`, `OPT-01`
 - **Deliverable Specification:**
   - Paper-cutout standee geometry (`ViewPlane`, `CylindricalY`, `FlatGround`), bottom-center ground pivot math, Gribb-Hartmann frustum culling, Schwartzian depth sort, and multithreaded vertex generation.
