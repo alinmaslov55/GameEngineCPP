@@ -779,7 +779,7 @@ c:\DEV\GameEngineCPP\docs\
 ---
 
 #### `DOC-06` — Polyphonic Audio Mixer, Adaptive Stems, AI Context Steering, FSM & Ballistics (`docs/architecture/05_audio_animation_and_ai.md`)
-- **Status:** `TODO` | **Priority:** `P1` | **Wave:** `W3`
+- **Status:** `DONE` | **Priority:** `P1` | **Wave:** `W3`
 - **Dependencies:** Hard: `FIX-AUD-03`, `FIX-AIX-01`, `OPT-01`
 - **Deliverable Specification:**
   - `AudioClip` (`.wav` & `stb_vorbis` `.ogg`), 48-voice `AudioManager` priority mixer, bus hierarchy (`Master`, `Music`, `SFX`, `UI`, `Ambient`), 3D `XZ` spatial attenuation/panning (`AUD-02`), and `MusicDirector` phase-locked 3-stem adaptive crossfader (`AUD-03`).

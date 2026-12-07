@@ -15,6 +15,7 @@
 | **[02_ecs_hierarchy_and_pooling.md](architecture/02_ecs_hierarchy_and_pooling.md)** (`DOC-03`) | ECS Lifecycle, Transform Sockets, Prefabs, Pooling & Serialization Guide | `DONE` |
 | **[03_25d_physics_and_particles.md](architecture/03_25d_physics_and_particles.md)** (`DOC-04`) | 2.5D Box2D Physics (`XZ` + `Y`-Arc), Spatial Queries & Particle/Decal Manual | `DONE` |
 | **[04_renderer_lighting_and_terrain.md](architecture/04_renderer_lighting_and_terrain.md)** (`DOC-05`) | 2.5D Cutout Renderer, Torch Shadows, Shaders & Infinite Terrain/Fire Manual | `DONE` |
+| **[05_audio_animation_and_ai.md](architecture/05_audio_animation_and_ai.md)** (`DOC-06`) | Polyphonic Audio Mixer, Adaptive Stems, AI Context Steering, FSM & Ballistics | `DONE` |
 | **[features.md](features.md)** | Pre-production 43-feature engine specification & dependency DAG | `DONE` |
 | **[alpha_game_features.md](alpha_game_features.md)** | Alpha v0.1 game pillars & gameplay feature matrix (`GAM-01`–`GAM-16`) | `DONE` |
 | **[movement_and_controls_features.md](movement_and_controls_features.md)** | Multi-scheme locomotion, aim & control specs (`MOV-01`–`MOV-15`) | `DONE` |
