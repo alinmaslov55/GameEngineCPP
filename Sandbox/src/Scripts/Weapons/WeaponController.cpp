@@ -252,10 +252,13 @@ void WeaponController::ExecuteActiveCleave() {
     }
     aimXZ = SafeNormalizeXZ(aimXZ);
 
-    if (!m_HasAimOverride && Engine::Input::GetActiveDeviceMode() == Engine::InputDeviceMode::KeyboardOnly) {
+    const auto activeMode = Engine::Input::GetActiveDeviceMode();
+    if (!m_HasAimOverride &&
+        (activeMode == Engine::InputDeviceMode::KeyboardOnly || activeMode == Engine::InputDeviceMode::Gamepad)) {
+        const float coneHalfDeg = (activeMode == Engine::InputDeviceMode::Gamepad) ? 14.0f : 20.0f;
         m_HitScratch.clear();
         Engine::PhysicsQueries::OverlapArcXZ(
-            *scene, originXZ, aimXZ, m_Weapon.Reach + 0.5f, 20.0f, Engine::PhysicsLayer::Enemy, m_HitScratch);
+            *scene, originXZ, aimXZ, m_Weapon.Reach + 0.5f, coneHalfDeg, Engine::PhysicsLayer::Enemy, m_HitScratch);
         float bestDistSq = std::numeric_limits<float>::max();
         glm::vec2 bestDir = aimXZ;
         for (Engine::GameObject* candidate : m_HitScratch) {
@@ -338,6 +341,9 @@ void WeaponController::ExecuteActiveCleave() {
 
     if (m_LastHitCount > 0u) {
         behavior.OnSwingConnected(m_FrenzyStacks, m_FrenzyDecayTimer);
+        if (totalKnockback >= 15.0f && Engine::Input::GetActiveDeviceMode() == Engine::InputDeviceMode::Gamepad) {
+            Engine::Input::TriggerGamepadRumble(0.30f, 0.20f, 65u);
+        }
         Engine::Time::TriggerHitStop(cfg.HitStopSec, 0.02f);
 
         if (auto* pc = go->GetComponent<PlayerController>()) {

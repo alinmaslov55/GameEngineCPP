@@ -90,6 +90,9 @@ Engine::GameObject* StructurePlacerComponent::TryPlaceStructure(Engine::RadialWh
 
     const glm::vec3 placePos = ComputePlacementPosition();
     if (!IsPlacementClear(placePos)) {
+        if (Engine::Input::GetActiveDeviceMode() == Engine::InputDeviceMode::Gamepad) {
+            Engine::Input::TriggerGamepadRumble(0.0f, 0.25f, 60u);
+        }
         return nullptr;
     }
 

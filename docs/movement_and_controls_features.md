@@ -39,7 +39,7 @@
 | **`MOV-12`** | **Twin-Stick Trigger/Bumper Combat Layout (`RT` / `RB`)** | Controller | **P0** | `DONE` | `InputActionMap.h/.cpp`, `Input.cpp`, `WeaponController.cpp`, `PlayerController.cpp` |
 | **`MOV-13`** | **Outer Deadzone, Non-Linear Stick Curve & Radial Wheel Stick Fix** | Controller | **P1** | `DONE` | `Input.h/.cpp`, `UIRadialWheelComponent.cpp` |
 | **`MOV-14`** | **Trigger Hysteresis & Rumble-Proof Device Switching** | Controller | **P0** | `DONE` | `Input.cpp` |
-| **`MOV-15`** | **Stick-Scaled Look-Ahead, Subtle Target Magnetism & Movement Haptics** | Controller | **P2** | `TODO` | `PlayerController.cpp`, `WeaponController.cpp`, `StructurePlacerComponent.cpp` |
+| **`MOV-15`** | **Stick-Scaled Look-Ahead, Subtle Target Magnetism & Movement Haptics** | Controller | **P2** | `DONE` | `PlayerController.cpp`, `WeaponController.cpp`, `StructurePlacerComponent.cpp` |
 
 ---
 
@@ -269,7 +269,7 @@ flowchart TD
   - Controller rumble never causes a parked mouse to steal `ActiveDeviceMode`.
 
 #### `MOV-15` — Stick-Scaled Look-Ahead, Subtle Target Magnetism & Movement Haptics
-- **Status:** `TODO` | **Priority:** `P2`
+- **Status:** `DONE` | **Priority:** `P2`
 - **Problem:**
   - Full-strength `AimLookAheadDistance` pulls the camera aggressively even on gentle left-stick micro-walks, single-stick melee misses narrow arcs, and `Input::TriggerGamepadRumble()` is underutilized for locomotion feedback.
 - **Feature Requirements:**

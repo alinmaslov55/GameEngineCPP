@@ -131,6 +131,9 @@ bool PlayerController::TriggerDodgeRoll(const glm::vec2& directionXZ) {
         if (auto* cam = go->GetComponent<Engine::CameraComponent>()) {
             cam->AddTrauma(0.12f, -m_DodgeDirXZ * 0.15f);
         }
+        if (Engine::Input::GetActiveDeviceMode() == Engine::InputDeviceMode::Gamepad) {
+            Engine::Input::TriggerGamepadRumble(0.18f, 0.10f, 45u);
+        }
     }
     return true;
 }
@@ -317,6 +320,10 @@ void PlayerController::Update(float deltaTime) {
                 const float t = std::clamp((dist - 1.0f) / 6.0f, 0.0f, 1.0f);
                 lookAheadWeight = t * t * (3.0f - 2.0f * t);
             }
+        } else if (!IsDodging() && Engine::Input::GetActiveDeviceMode() == Engine::InputDeviceMode::Gamepad) {
+            const float rsMag = glm::length(Engine::Input::GetGamepadStick(true, 0.20f, 0.92f, 1.0f));
+            const float lsMag = glm::length(Engine::Input::GetGamepadStick(false, 0.15f, 0.92f, 1.0f));
+            lookAheadWeight = (rsMag > 1e-4f) ? rsMag : (0.45f * lsMag);
         }
         camComp->SetAimDirectionXZ(m_AimDirectionXZ * lookAheadWeight);
         m_PackZoomTimer += deltaTime;
