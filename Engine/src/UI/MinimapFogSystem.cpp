@@ -87,6 +87,18 @@ void MinimapFogSystem::Update(const glm::vec2& viewerWorldXZ,
     }
 
     // 1. Toroidal window scrolling: update biomes and clear wrapped-out territory
+    if (!m_HasUpdatedOnce && biomeGen != nullptr && newCenter == oldCenter) {
+        for (int rz = -128; rz < 128; ++rz) {
+            for (int rx = -128; rx < 128; ++rx) {
+                const glm::ivec2 gCoord(newCenter.x + rx, newCenter.y + rz);
+                const glm::ivec2 tCoord = GridToToroidalTexel(gCoord);
+                auto& cell = m_ToroidalGrid[tCoord.y * TextureSize + tCoord.x];
+                cell.BiomeColorID = BiomeToColorID(biomeGen->EvaluateBiomeAtXZ(static_cast<float>(gCoord.x) * TexelWorldSize,
+                                                                                static_cast<float>(gCoord.y) * TexelWorldSize).DominantBiome);
+            }
+        }
+    }
+
     if (newCenter != oldCenter) {
         const int deltaX = newCenter.x - oldCenter.x;
         const int deltaZ = newCenter.y - oldCenter.y;

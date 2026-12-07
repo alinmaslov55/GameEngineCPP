@@ -302,12 +302,14 @@ Scene::~Scene() {
         m_PendingStartComponents.clear();
         m_UpdateComponents.clear();
         m_LateUpdateComponents.clear();
-        m_IteratingStartPhase = false;
-        m_IteratingUpdatePhase = false;
-        m_IteratingLateUpdatePhase = false;
+        m_StartPhaseIterDepth = 0;
+        m_UpdatePhaseIterDepth = 0;
+        m_LateUpdatePhaseIterDepth = 0;
         m_StartPhaseHasHoles = false;
         m_UpdatePhaseHasHoles = false;
         m_LateUpdatePhaseHasHoles = false;
+        m_FixedUpdateIterDepth = 0;
+        m_FixedUpdateHasHoles = false;
         for (auto& bucket : m_TagBuckets) {
             bucket.clear();
         }
@@ -507,6 +509,8 @@ void Scene::FlushEntityLifecycleQueues() {
             m_PendingSpawnQueue.clear();
 
             bool staticColliderSpawned = false;
+            std::vector<GameObject*> promotedSpawns;
+            promotedSpawns.reserve(pendingSpawns.size());
 
             for (auto& pending : pendingSpawns) {
                 if (!pending) continue;
@@ -544,6 +548,13 @@ void Scene::FlushEntityLifecycleQueues() {
                         staticColliderSpawned = true;
                     }
                     AppendToSceneEntityList(m_GameObjects, std::move(pending));
+                    promotedSpawns.push_back(rawPending);
+                }
+            }
+
+            // Invoke Start() only after all pending spawns are safely in m_GameObjects
+            for (GameObject* rawPending : promotedSpawns) {
+                if (rawPending && rawPending->IsAlive() && !rawPending->IsPendingDestroy() && !rawPending->IsInFreeList()) {
                     rawPending->ProcessPendingStarts();
                 }
             }
@@ -969,15 +980,40 @@ void Scene::Update(float deltaTime) {
                 return go && go->IsActiveInHierarchy();
             };
 
-            m_IteratingUpdatePhase = true;
+            struct UpdatePhaseGuard {
+                uint32_t& depth;
+                bool& hasHoles;
+                std::vector<Component*>& list;
+                UpdatePhaseGuard(uint32_t& d, bool& h, std::vector<Component*>& l) noexcept
+                    : depth(d), hasHoles(h), list(l) { ++depth; }
+                ~UpdatePhaseGuard() noexcept {
+                    --depth;
+                    if (depth == 0u && hasHoles) {
+                        size_t write = 0;
+                        for (size_t i = 0; i < list.size(); ++i) {
+                            if (Component* c = list[i]) {
+                                c->m_UpdatePhaseIndex = static_cast<uint32_t>(write);
+                                list[write++] = c;
+                            }
+                        }
+                        list.resize(write);
+                        hasHoles = false;
+                    }
+                }
+            } updateGuard{ m_UpdatePhaseIterDepth, m_UpdatePhaseHasHoles, m_UpdateComponents };
+
             for (size_t i = 0; i < m_UpdateComponents.size(); ++i) {
                 Component* comp = m_UpdateComponents[i];
                 if (!isComponentActive(comp)) continue;
+                GameObject* go = comp->GetGameObject();
+                GameObject::ScopedComponentIterationGuard compGuard(*go);
                 if (!comp->HasStarted()) {
                     comp->SetStarted(true);
                     if (comp->HasOverriddenStart()) {
                         comp->Start();
-                        SyncComponentPhases(comp);
+                        if (!comp->IsPendingRemoval()) {
+                            SyncComponentPhases(comp);
+                        }
                     }
                 }
                 if (isComponentActive(comp)) {
@@ -1005,7 +1041,7 @@ void Scene::Update(float deltaTime) {
                     } else if (tid == particleTypeID) {
                         m_ParallelParticleScratch.push_back(comp);
                     } else if (tid == animatorTypeID) {
-                        m_ParallelAnimatorScratch.push_back(comp);
+                        m_ParallelAnimatorScratch.push_back({ comp, static_cast<uint32_t>(i) });
                     }
                 }
 
@@ -1027,6 +1063,7 @@ void Scene::Update(float deltaTime) {
                 } else {
                     for (Component* c : m_ParallelSquashScratch) {
                         if (isComponentActive(c)) {
+                            GameObject::ScopedComponentIterationGuard compGuard(*c->GetGameObject());
                             c->Update(deltaTime);
                         }
                     }
@@ -1041,69 +1078,76 @@ void Scene::Update(float deltaTime) {
                 } else {
                     for (Component* c : m_ParallelParticleScratch) {
                         if (isComponentActive(c)) {
+                            GameObject::ScopedComponentIterationGuard compGuard(*c->GetGameObject());
                             c->Update(deltaTime);
                         }
                     }
                 }
 
+                auto isAnimatorEntryAlive = [&](const ParallelAnimatorEntry& entry) noexcept -> bool {
+                    return entry.updateSlot < m_UpdateComponents.size() &&
+                           m_UpdateComponents[entry.updateSlot] == entry.comp &&
+                           isComponentActive(entry.comp);
+                };
+
                 if (m_ParallelAnimatorScratch.size() >= 128u) {
                     m_ParallelAnimatorDeferred.assign(m_ParallelAnimatorScratch.size(), 0u);
                     JobSystem::ParallelForBatched(size_t(0), m_ParallelAnimatorScratch.size(), [&](size_t s, size_t e) {
                         for (size_t i = s; i < e; ++i) {
-                            auto* anim = static_cast<Animator*>(m_ParallelAnimatorScratch[i]);
+                            auto* anim = static_cast<Animator*>(m_ParallelAnimatorScratch[i].comp);
                             if (!anim->UpdateTimeStepParallel(deltaTime)) {
                                 m_ParallelAnimatorDeferred[i] = 1u;
                             }
                         }
                     });
                     for (size_t i = 0; i < m_ParallelAnimatorScratch.size(); ++i) {
-                        if (m_ParallelAnimatorDeferred[i] && isComponentActive(m_ParallelAnimatorScratch[i])) {
-                            m_ParallelAnimatorScratch[i]->Update(deltaTime);
+                        const auto& entry = m_ParallelAnimatorScratch[i];
+                        if (m_ParallelAnimatorDeferred[i] && isAnimatorEntryAlive(entry)) {
+                            GameObject::ScopedComponentIterationGuard compGuard(*entry.comp->GetGameObject());
+                            entry.comp->Update(deltaTime);
                         }
                     }
                 } else {
-                    for (Component* c : m_ParallelAnimatorScratch) {
-                        if (isComponentActive(c)) {
-                            c->Update(deltaTime);
+                    for (const auto& entry : m_ParallelAnimatorScratch) {
+                        if (isAnimatorEntryAlive(entry)) {
+                            GameObject::ScopedComponentIterationGuard compGuard(*entry.comp->GetGameObject());
+                            entry.comp->Update(deltaTime);
                         }
                     }
                 }
-            }
-
-            m_IteratingUpdatePhase = false;
-            if (m_UpdatePhaseHasHoles) {
-                size_t write = 0;
-                for (size_t i = 0; i < m_UpdateComponents.size(); ++i) {
-                    if (Component* c = m_UpdateComponents[i]) {
-                        c->m_UpdatePhaseIndex = static_cast<uint32_t>(write);
-                        m_UpdateComponents[write++] = c;
-                    }
-                }
-                m_UpdateComponents.resize(write);
-                m_UpdatePhaseHasHoles = false;
             }
         }
 
         if (!m_LateUpdateComponents.empty()) {
-            m_IteratingLateUpdatePhase = true;
+            struct LateUpdatePhaseGuard {
+                uint32_t& depth;
+                bool& hasHoles;
+                std::vector<Component*>& list;
+                LateUpdatePhaseGuard(uint32_t& d, bool& h, std::vector<Component*>& l) noexcept
+                    : depth(d), hasHoles(h), list(l) { ++depth; }
+                ~LateUpdatePhaseGuard() noexcept {
+                    --depth;
+                    if (depth == 0u && hasHoles) {
+                        size_t write = 0;
+                        for (size_t i = 0; i < list.size(); ++i) {
+                            if (Component* c = list[i]) {
+                                c->m_LateUpdatePhaseIndex = static_cast<uint32_t>(write);
+                                list[write++] = c;
+                            }
+                        }
+                        list.resize(write);
+                        hasHoles = false;
+                    }
+                }
+            } lateGuard{ m_LateUpdatePhaseIterDepth, m_LateUpdatePhaseHasHoles, m_LateUpdateComponents };
+
             for (size_t i = 0; i < m_LateUpdateComponents.size(); ++i) {
                 Component* comp = m_LateUpdateComponents[i];
                 if (!comp || !comp->IsEnabled() || comp->IsPendingRemoval()) continue;
                 GameObject* go = comp->GetGameObject();
                 if (!go || !go->IsActiveInHierarchy()) continue;
+                GameObject::ScopedComponentIterationGuard compGuard(*go);
                 comp->LateUpdate(deltaTime);
-            }
-            m_IteratingLateUpdatePhase = false;
-            if (m_LateUpdatePhaseHasHoles) {
-                size_t write = 0;
-                for (size_t i = 0; i < m_LateUpdateComponents.size(); ++i) {
-                    if (Component* c = m_LateUpdateComponents[i]) {
-                        c->m_LateUpdatePhaseIndex = static_cast<uint32_t>(write);
-                        m_LateUpdateComponents[write++] = c;
-                    }
-                }
-                m_LateUpdateComponents.resize(write);
-                m_LateUpdatePhaseHasHoles = false;
             }
         }
     }
@@ -1155,27 +1199,31 @@ void Scene::UpdateWorldTransforms() {
     m_TransformDirtyBatch.clear();
 
     uint64_t recomputed = 0;
-    for (const auto& goPtr : m_GameObjects) {
-        if (!goPtr || goPtr->IsPendingDestroy()) {
-            continue;
-        }
-        Transform* tr = goPtr->GetTransform();
-        if (!tr || tr->GetParent()) {
-            continue;
-        }
-        const bool dirty = tr->IsLocallyDirtyOrModified();
-        if (!dirty && !tr->HasChildren()) {
-            continue;
-        }
-        if (dirty) {
-            m_TransformDirtyBatch.push_back(tr);
-        }
-        for (Transform* child = tr->GetFirstChild(); child != nullptr; child = child->GetNextSibling()) {
-            if (const auto* childGo = child->GetGameObject(); !childGo || !childGo->IsPendingDestroy()) {
-                m_TransformLevelNext.push_back({ child, dirty });
+    auto collectRoots = [this](const std::vector<std::unique_ptr<GameObject>>& list) {
+        for (const auto& goPtr : list) {
+            if (!goPtr || goPtr->IsPendingDestroy()) {
+                continue;
+            }
+            Transform* tr = goPtr->GetTransform();
+            if (!tr || tr->GetParent()) {
+                continue;
+            }
+            const bool dirty = tr->IsLocallyDirtyOrModified();
+            if (!dirty && !tr->HasChildren()) {
+                continue;
+            }
+            if (dirty) {
+                m_TransformDirtyBatch.push_back(tr);
+            }
+            for (Transform* child = tr->GetFirstChild(); child != nullptr; child = child->GetNextSibling()) {
+                if (const auto* childGo = child->GetGameObject(); !childGo || !childGo->IsPendingDestroy()) {
+                    m_TransformLevelNext.push_back({ child, dirty });
+                }
             }
         }
-    }
+    };
+    collectRoots(m_GameObjects);
+    collectRoots(m_PendingSpawnQueue);
 
     flushBatch(recomputed);
 
@@ -1185,7 +1233,7 @@ void Scene::UpdateWorldTransforms() {
 
         for (const TransformLevelEntry& entry : m_TransformLevelCurr) {
             Transform* tr = entry.tr;
-            const bool dirty = entry.parentRecomputed || tr->IsLocallyDirtyOrModified();
+            const bool dirty = entry.parentRecomputed || tr->IsLocallyDirtyOrModified() || tr->NeedsParentSync();
             if (dirty) {
                 m_TransformDirtyBatch.push_back(tr);
             }
@@ -1350,9 +1398,31 @@ size_t Scene::GetBox2DTaskSlotCount() const noexcept {
     return m_PhysicsWorld ? m_PhysicsWorld->GetBox2DTaskSlotCount() : 0;
 }
 
+Scene::ScopedFixedUpdateIterationGuard::ScopedFixedUpdateIterationGuard(Scene& scene) noexcept
+    : m_Scene(scene) {
+    ++m_Scene.m_FixedUpdateIterDepth;
+}
+
+Scene::ScopedFixedUpdateIterationGuard::~ScopedFixedUpdateIterationGuard() noexcept {
+    if (m_Scene.m_FixedUpdateIterDepth > 0u) {
+        --m_Scene.m_FixedUpdateIterDepth;
+        if (m_Scene.m_FixedUpdateIterDepth == 0u && m_Scene.m_FixedUpdateHasHoles) {
+            size_t write = 0;
+            for (size_t i = 0; i < m_Scene.m_FixedUpdateEntities.size(); ++i) {
+                if (GameObject* go = m_Scene.m_FixedUpdateEntities[i]) {
+                    go->m_FixedUpdateIndex = static_cast<uint32_t>(write);
+                    m_Scene.m_FixedUpdateEntities[write++] = go;
+                }
+            }
+            m_Scene.m_FixedUpdateEntities.resize(write);
+            m_Scene.m_FixedUpdateHasHoles = false;
+        }
+    }
+}
+
 void Scene::RegisterFixedUpdateEntity(GameObject* go) {
     if (!go || go->IsPendingDestroy()) return;
-    if (m_IterationDepth > 0) {
+    if (m_IterationDepth > 0 || m_FixedUpdateIterDepth > 0) {
         if (go->m_FixedUpdateIndex == GameObject::kInvalidRegistryIndex && !go->m_PendingFixedUpdateAdd) {
             go->m_PendingFixedUpdateAdd = true;
             m_PendingFixedUpdateAdditions.push_back(go);
@@ -1371,15 +1441,17 @@ void Scene::UnregisterFixedUpdateEntity(GameObject* go) {
     }
     const uint32_t idx = go->m_FixedUpdateIndex;
     if (idx != GameObject::kInvalidRegistryIndex && idx < m_FixedUpdateEntities.size() && m_FixedUpdateEntities[idx] == go) {
-        if (m_IterationDepth > 0) {
-            // Defer removal from m_FixedUpdateEntities if iterating, or swap-and-pop safely?
-            // FixedUpdate iterates by index/value; if m_IterationDepth > 0 we still swap-and-pop when not inside FixedUpdate loop,
-            // Wait: if DestroyGameObject is called during FixedUpdate, Scene::UpdateRuntime copies or iterates m_FixedUpdateEntities.
+        if (m_FixedUpdateIterDepth > 0u) {
+            m_FixedUpdateEntities[idx] = nullptr;
+            m_FixedUpdateHasHoles = true;
+        } else {
+            GameObject* back = m_FixedUpdateEntities.back();
+            m_FixedUpdateEntities[idx] = back;
+            if (back) {
+                back->m_FixedUpdateIndex = idx;
+            }
+            m_FixedUpdateEntities.pop_back();
         }
-        GameObject* back = m_FixedUpdateEntities.back();
-        m_FixedUpdateEntities[idx] = back;
-        back->m_FixedUpdateIndex = idx;
-        m_FixedUpdateEntities.pop_back();
     }
     go->m_FixedUpdateIndex = GameObject::kInvalidRegistryIndex;
 }
@@ -1401,21 +1473,21 @@ void Scene::SyncComponentPhases(Component* comp) noexcept {
         RegisterPhaseEntry(m_PendingStartComponents, comp->m_StartPhaseIndex, comp);
     } else if (comp->m_StartPhaseIndex != Component::kInvalidPhaseIndex) {
         RemoveFromPhaseList(m_PendingStartComponents, &Component::m_StartPhaseIndex,
-                            comp, comp->m_StartPhaseIndex, m_IteratingStartPhase, m_StartPhaseHasHoles);
+                            comp, comp->m_StartPhaseIndex, m_StartPhaseIterDepth > 0u, m_StartPhaseHasHoles);
     }
 
     if (wantUpdate) {
         RegisterPhaseEntry(m_UpdateComponents, comp->m_UpdatePhaseIndex, comp);
     } else if (comp->m_UpdatePhaseIndex != Component::kInvalidPhaseIndex) {
         RemoveFromPhaseList(m_UpdateComponents, &Component::m_UpdatePhaseIndex,
-                            comp, comp->m_UpdatePhaseIndex, m_IteratingUpdatePhase, m_UpdatePhaseHasHoles);
+                            comp, comp->m_UpdatePhaseIndex, m_UpdatePhaseIterDepth > 0u, m_UpdatePhaseHasHoles);
     }
 
     if (wantLate) {
         RegisterPhaseEntry(m_LateUpdateComponents, comp->m_LateUpdatePhaseIndex, comp);
     } else if (comp->m_LateUpdatePhaseIndex != Component::kInvalidPhaseIndex) {
         RemoveFromPhaseList(m_LateUpdateComponents, &Component::m_LateUpdatePhaseIndex,
-                            comp, comp->m_LateUpdatePhaseIndex, m_IteratingLateUpdatePhase, m_LateUpdatePhaseHasHoles);
+                            comp, comp->m_LateUpdatePhaseIndex, m_LateUpdatePhaseIterDepth > 0u, m_LateUpdatePhaseHasHoles);
     }
 }
 
@@ -1423,21 +1495,42 @@ void Scene::UnregisterComponentPhases(Component* comp) noexcept {
     if (!comp) return;
     if (comp->m_StartPhaseIndex != Component::kInvalidPhaseIndex) {
         RemoveFromPhaseList(m_PendingStartComponents, &Component::m_StartPhaseIndex,
-                            comp, comp->m_StartPhaseIndex, m_IteratingStartPhase, m_StartPhaseHasHoles);
+                            comp, comp->m_StartPhaseIndex, m_StartPhaseIterDepth > 0u, m_StartPhaseHasHoles);
     }
     if (comp->m_UpdatePhaseIndex != Component::kInvalidPhaseIndex) {
         RemoveFromPhaseList(m_UpdateComponents, &Component::m_UpdatePhaseIndex,
-                            comp, comp->m_UpdatePhaseIndex, m_IteratingUpdatePhase, m_UpdatePhaseHasHoles);
+                            comp, comp->m_UpdatePhaseIndex, m_UpdatePhaseIterDepth > 0u, m_UpdatePhaseHasHoles);
     }
     if (comp->m_LateUpdatePhaseIndex != Component::kInvalidPhaseIndex) {
         RemoveFromPhaseList(m_LateUpdateComponents, &Component::m_LateUpdatePhaseIndex,
-                            comp, comp->m_LateUpdatePhaseIndex, m_IteratingLateUpdatePhase, m_LateUpdatePhaseHasHoles);
+                            comp, comp->m_LateUpdatePhaseIndex, m_LateUpdatePhaseIterDepth > 0u, m_LateUpdatePhaseHasHoles);
     }
 }
 
 void Scene::FlushPendingComponentStarts() {
     if (m_PendingStartComponents.empty()) return;
-    m_IteratingStartPhase = true;
+    struct StartPhaseGuard {
+        uint32_t& depth;
+        bool& hasHoles;
+        std::vector<Component*>& list;
+        StartPhaseGuard(uint32_t& d, bool& h, std::vector<Component*>& l) noexcept
+            : depth(d), hasHoles(h), list(l) { ++depth; }
+        ~StartPhaseGuard() noexcept {
+            --depth;
+            if (depth == 0u && hasHoles) {
+                size_t write = 0;
+                for (size_t i = 0; i < list.size(); ++i) {
+                    if (Component* c = list[i]) {
+                        c->m_StartPhaseIndex = static_cast<uint32_t>(write);
+                        list[write++] = c;
+                    }
+                }
+                list.resize(write);
+                hasHoles = false;
+            }
+        }
+    } startGuard{ m_StartPhaseIterDepth, m_StartPhaseHasHoles, m_PendingStartComponents };
+
     for (size_t i = 0; i < m_PendingStartComponents.size(); ++i) {
         Component* comp = m_PendingStartComponents[i];
         if (!comp) continue;
@@ -1447,20 +1540,9 @@ void Scene::FlushPendingComponentStarts() {
         if (!comp->IsEnabled() || comp->IsPendingRemoval() || comp->HasStarted()) continue;
         GameObject* go = comp->GetGameObject();
         if (!go || !go->IsActiveInHierarchy()) continue;
+        GameObject::ScopedComponentIterationGuard compGuard(*go);
         comp->SetStarted(true);
         comp->Start();
-    }
-    m_IteratingStartPhase = false;
-    if (m_StartPhaseHasHoles) {
-        size_t write = 0;
-        for (size_t i = 0; i < m_PendingStartComponents.size(); ++i) {
-            if (Component* c = m_PendingStartComponents[i]) {
-                c->m_StartPhaseIndex = static_cast<uint32_t>(write);
-                m_PendingStartComponents[write++] = c;
-            }
-        }
-        m_PendingStartComponents.resize(write);
-        m_StartPhaseHasHoles = false;
     }
 }
 

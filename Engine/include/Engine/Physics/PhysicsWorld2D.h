@@ -67,6 +67,7 @@ public:
     void UnregisterTilemap(BodyHandle tilemapBody);
     void DisableRuntimeBody(GameObject* go);
     void MarkPhysicsDirty(GameObject* go);
+    void RefreshTerrainDampingForEntity(GameObject* go);
     void RefreshTerrainDampingInRadius(const glm::vec2& centerXZ, float radius);
     [[nodiscard]] size_t GetPendingPhysicsSyncCount() const noexcept;
     [[nodiscard]] size_t GetRegisteredPhysicsBodyCount() const noexcept;

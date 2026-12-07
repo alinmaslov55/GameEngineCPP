@@ -140,16 +140,13 @@ Engine::GameObject* PickupComponent::SpawnPickup(Engine::Scene& scene,
     go->SetLayer(Engine::EntityLayer::Pickup);
     go->GetTransform()->scale = spec.Scale;
 
-    static std::array<std::shared_ptr<Engine::Texture>, 3> s_CachedTextures;
-    if (!s_CachedTextures[specIdx]) {
-        s_CachedTextures[specIdx] = Engine::ResourceManager::Load<Engine::Texture>(spec.TexturePath);
-    }
+    auto pickupTexture = Engine::ResourceManager::Load<Engine::Texture>(spec.TexturePath);
     if (auto* sr = go->GetComponent<Engine::SpriteRenderer>()) {
         sr->SetBillboardMode(Engine::SpriteRenderer::BillboardMode::ViewPlane);
         sr->SetColor(spec.Tint);
         sr->SetEmissive(spec.Emissive);
-        if (s_CachedTextures[specIdx]) {
-            sr->SetTexture(s_CachedTextures[specIdx]);
+        if (pickupTexture) {
+            sr->SetTexture(pickupTexture);
             sr->SetAlphaCutoff(0.18f);
         }
     }

@@ -5,6 +5,7 @@
 #include "Engine/Physics/PhysicsWorld2D.h"
 #include "Engine/Physics/Components/PhysicsComponents.h"
 #include "Engine/Terrain/TerrainComponent.h"
+#include "Helpers/CallbackLifecycleComponent.h"
 
 #include <thread>
 #include <type_traits>
@@ -214,6 +215,52 @@ TEST(SceneTerrainCacheTest, SampleSurfaceAtXZIsO1AndInvalidates) {
     auto afterDestroy = scene.SampleSurfaceAtXZ(0.0f, 0.0f);
     EXPECT_NEAR(afterDestroy.LinearDamping, 4.5f, 1e-4f);
     EXPECT_NEAR(afterDestroy.MaxSpeedMultiplier, 1.0f, 1e-4f);
+}
+
+TEST(SceneTest, SelfRemovingComponentDuringStartUpdateAndFixedUpdateSafe) {
+    Engine::Scene scene("SelfRemovalGuardScene");
+
+    // 1. Component removing itself in Start() during Scene::Update() must not UAF
+    bool startRemovedSelf = false;
+    auto* go1 = scene.CreateGameObject("StartSelfRemover");
+    auto* comp1 = go1->AddComponent<Engine::TestHelpers::CallbackLifecycleComponent>();
+    comp1->onStart = [&startRemovedSelf, comp1](Engine::GameObject* self) {
+        startRemovedSelf = true;
+        self->RemoveComponent(comp1);
+    };
+
+    // 2. Component removing itself in Update() must not UAF
+    bool updateRemovedSelf = false;
+    auto* go2 = scene.CreateGameObject("UpdateSelfRemover");
+    auto* comp2 = go2->AddComponent<Engine::TestHelpers::CallbackLifecycleComponent>();
+    comp2->onUpdate = [&updateRemovedSelf, comp2](Engine::GameObject* self, float) {
+        updateRemovedSelf = true;
+        self->RemoveComponent(comp2);
+    };
+
+    scene.Update(1.0f / 60.0f);
+    EXPECT_TRUE(startRemovedSelf);
+    EXPECT_TRUE(updateRemovedSelf);
+    EXPECT_EQ(go1->GetComponent<Engine::TestHelpers::CallbackLifecycleComponent>(), nullptr);
+    EXPECT_EQ(go2->GetComponent<Engine::TestHelpers::CallbackLifecycleComponent>(), nullptr);
+
+    // 3. Entity destroying itself during FixedUpdate must not skip trailing FixedUpdate entities
+    int fixedBCount = 0;
+    auto* fixedA = scene.CreateGameObject("FixedA");
+    auto* fixedB = scene.CreateGameObject("FixedB");
+    auto* fCompA = fixedA->AddComponent<Engine::TestHelpers::CallbackLifecycleComponent>();
+    fCompA->onFixedUpdate = [&scene](Engine::GameObject* self, float) {
+        scene.DestroyGameObject(self);
+    };
+    auto* fCompB = fixedB->AddComponent<Engine::TestHelpers::CallbackLifecycleComponent>();
+    fCompB->onFixedUpdate = [&fixedBCount](Engine::GameObject*, float) {
+        ++fixedBCount;
+    };
+
+    scene.OnRuntimeStart();
+    scene.UpdateRuntime(1.0f / 60.0f);
+    EXPECT_GE(fixedBCount, 1);
+    scene.OnRuntimeStop();
 }
 
 } // namespace

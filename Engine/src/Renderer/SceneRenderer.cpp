@@ -102,7 +102,7 @@ uint32_t ResolveStandeeTexID(const StandeeRenderCommand& cmd) noexcept {
 SceneWindData SceneRenderContext::BuildWindUniforms(const glm::vec3& swayRightAxis) const {
     SceneWindData windData;
     if (windComp) {
-        windData.WindActive = windComp->Enabled;
+        windData.WindActive = windComp->Enabled && windComp->IsEnabled();
         windData.TimeSeconds = totalTime;
         windData.Strength = std::max(0.0f, windComp->Strength);
         windData.Speed = windComp->Speed;
@@ -257,9 +257,10 @@ SceneRenderContext SceneRenderer::GatherRenderContext(Scene& scene, const Perspe
                 ctx.postProcess = pp;
             }
         }
-        if ((!ctx.windComp || !ctx.windComp->Enabled) && (mask & kWindMask)) {
+        if ((!ctx.windComp || !(ctx.windComp->Enabled && ctx.windComp->IsEnabled())) && (mask & kWindMask)) {
             if (auto* wc = gameObject->GetComponent<WindComponent>()) {
-                if (!ctx.windComp || (!ctx.windComp->Enabled && wc->Enabled)) {
+                const bool wcActive = wc->Enabled && wc->IsEnabled();
+                if (!ctx.windComp || (!(ctx.windComp->Enabled && ctx.windComp->IsEnabled()) && wcActive)) {
                     ctx.windComp = wc;
                 }
             }
@@ -612,20 +613,18 @@ void SceneRenderer::RenderPassShadowMap(SceneRenderContext& ctx) {
         return;
     }
 
-    SortStandeesByTexID(m_ShadowStandeeCommands);
-
-    const glm::vec3 sunRightXZ = ctx.dirLight->GetSunRightXZ();
-    const glm::vec3 worldUp = { 0.0f, 1.0f, 0.0f };
-
-    Renderer2D::BeginShadowPass(ctx.lighting.LightSpaceMatrix, 0.15f);
-    if (ctx.windComp) {
-        Renderer2D::SetWindData(ctx.BuildWindUniforms(sunRightXZ));
-    }
     ShadowMap::BeginCapture();
+    if (!m_ShadowStandeeCommands.empty()) {
+        SortStandeesByTexID(m_ShadowStandeeCommands);
 
-    Renderer2D::DrawStandeesParallel(m_ShadowStandeeCommands, sunRightXZ, worldUp, sunRightXZ, /*isShadowPass=*/true);
+        const glm::vec3 sunRightXZ = ctx.dirLight->GetSunRightXZ();
+        const glm::vec3 worldUp = { 0.0f, 1.0f, 0.0f };
 
-    Renderer2D::EndScene();
+        Renderer2D::BeginShadowPass(ctx.lighting.LightSpaceMatrix, 0.15f);
+        Renderer2D::SetWindData(ctx.BuildWindUniforms(sunRightXZ));
+        Renderer2D::DrawStandeesParallel(m_ShadowStandeeCommands, sunRightXZ, worldUp, sunRightXZ, /*isShadowPass=*/true);
+        Renderer2D::EndScene();
+    }
     ShadowMap::EndCapture();
 
     ctx.lighting.ShadowsEnabled = true;
@@ -685,9 +684,7 @@ void SceneRenderer::RenderPassTorchShadowMap(SceneRenderContext& ctx) {
 
         TorchShadowMap::BeginQuadrant(quadrant);
         Renderer2D::BeginShadowPass(lightVP, 0.15f);
-        if (ctx.windComp) {
-            Renderer2D::SetWindData(ctx.BuildWindUniforms(TorchShadowMap::GetQuadrantRight(quadrant)));
-        }
+        Renderer2D::SetWindData(ctx.BuildWindUniforms(TorchShadowMap::GetQuadrantRight(quadrant)));
         Renderer2D::DrawStandeesTorchShadowParallel(m_TorchQuadrantScratch, torchPos);
         Renderer2D::EndScene();
     }
@@ -897,6 +894,7 @@ void SceneRenderer::RenderPassCutoutStandees(SceneRenderContext& ctx) {
 
         Renderer2D::EndScene();
 
+        Renderer::SetBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         Renderer::SetDepthFunc(GL_LEQUAL);
         Renderer::SetDepthMask(true);
     }

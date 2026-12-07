@@ -48,16 +48,19 @@ void CombatFrameCache::QueryNearbyEnemies(const Engine::GameObject* self,
 }
 
 void CombatFrameCache::RefreshIfNeeded(const Engine::Scene& scene) {
+    const uint64_t sceneId = scene.GetInstanceId();
     const uint64_t tick = scene.GetFrameTick();
     const uint64_t timeFrame = Engine::Time::GetFrameCount();
     const size_t entityCount = scene.GetGameObjects().size();
     if (m_LastScene == &scene &&
+        m_LastSceneInstanceId == sceneId &&
         m_LastFrameTick == tick &&
         m_LastTimeFrame == timeFrame &&
         m_LastEntityCount == entityCount) {
         return;
     }
     m_LastScene = &scene;
+    m_LastSceneInstanceId = sceneId;
     m_LastFrameTick = tick;
     m_LastTimeFrame = timeFrame;
     m_LastEntityCount = entityCount;

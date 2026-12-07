@@ -640,4 +640,43 @@ TEST(TransformHierarchyTest, DirtyAwareUpdateWorldTransformsSkipsCleanEntitiesAn
     EXPECT_EQ(scene->GetLastWorldTransformRecomputeCount(), 0u);
 }
 
+TEST(TransformHierarchyTest, SiblingWorldMatrixAndInterpCacheStayInSyncAfterDirectParentEdit) {
+    auto scene = std::make_shared<Engine::Scene>("SiblingVersionSyncScene");
+    auto* parent = scene->CreateGameObject("Parent");
+    auto* childA = scene->CreateGameObject("ChildA");
+    auto* childB = scene->CreateGameObject("ChildB");
+    ASSERT_TRUE(childA->GetTransform()->SetParent(parent->GetTransform(), false));
+    ASSERT_TRUE(childB->GetTransform()->SetParent(parent->GetTransform(), false));
+    childA->GetTransform()->position = { 1.0f, 0.0f, 0.0f };
+    childB->GetTransform()->position = { 2.0f, 0.0f, 0.0f };
+
+    scene->UpdateWorldTransforms();
+
+    // Direct edit on parent without SetDirty(), followed by querying childA first (syncing parent)
+    parent->GetTransform()->position = { 7.0f, 0.0f, 0.0f };
+    EXPECT_NEAR(childA->GetTransform()->GetWorldPosition().x, 8.0f, 1e-4f);
+
+    // Sibling childB MUST still see updated parent world version via lazy GetWorldPosition and UpdateWorldTransforms
+    EXPECT_NEAR(childB->GetTransform()->GetWorldPosition().x, 9.0f, 1e-4f);
+
+    // Edit again and evaluate parent directly, then verify Scene::UpdateWorldTransforms updates both children
+    parent->GetTransform()->position = { 12.0f, 0.0f, 0.0f };
+    (void)parent->GetTransform()->GetWorldMatrix();
+    scene->UpdateWorldTransforms();
+    EXPECT_EQ(scene->GetLastWorldTransformRecomputeCount(), 2u);
+    EXPECT_NEAR(childA->GetTransform()->GetWorldPosition().x, 13.0f, 1e-4f);
+    EXPECT_NEAR(childB->GetTransform()->GetWorldPosition().x, 14.0f, 1e-4f);
+
+    // Interpolated transform matrix invalidates on SnapshotPrevious and direct parent edits in same frame
+    parent->GetTransform()->SnapshotPrevious();
+    childB->GetTransform()->SnapshotPrevious();
+    parent->GetTransform()->position = { 20.0f, 0.0f, 0.0f };
+    const glm::vec3 interpBefore = childB->GetTransform()->GetInterpolatedWorldPosition(0.5f);
+    EXPECT_NEAR(interpBefore.x, 18.0f, 1e-4f);
+
+    parent->GetTransform()->position = { 30.0f, 0.0f, 0.0f };
+    const glm::vec3 interpAfter = childB->GetTransform()->GetInterpolatedWorldPosition(0.5f);
+    EXPECT_NEAR(interpAfter.x, 23.0f, 1e-4f);
+}
+
 } // namespace

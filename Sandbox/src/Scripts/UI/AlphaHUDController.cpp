@@ -169,10 +169,7 @@ void AlphaHUDController::Update(float deltaTime) {
             m_MinimapInitialized = true;
             m_MinimapUpdateTimer = 0.0f;
 
-            if (!m_CachedChunkManager) {
-                m_CachedChunkManager = SceneContext::GetTerrainChunkManager<Engine::TerrainChunkManager>(*scene);
-            }
-            const Engine::WorldBiomeGenerator* biomeGen = m_CachedChunkManager ? m_CachedChunkManager->GetBiomeGenerator() : nullptr;
+            const Engine::WorldBiomeGenerator* biomeGen = scene->GetActiveBiomeGenerator();
 
             float heroTorchRadius = 0.0f;
             m_LightScratch.clear();

@@ -777,6 +777,10 @@ TEST(PhysicsTerrainDampingTest, UpdatesDampingOnSpawnLandingAndPaint) {
     terrain->PaintMaterialWorld({ 0.0f, 0.0f }, 2u, 4.0f, 1.0f, terrainGo->GetTransform()->position, terrainGo->GetTransform()->scale);
     EXPECT_FLOAT_EQ(b2Body_GetLinearDamping(groundedBodyId), Engine::SurfacePhysics::LayerDamping[2]);
 
+    // 4. Teleport grounded entity via SetPositionXZ back onto Grass -> damping refreshes immediately
+    groundedRb->SetPositionXZ(8.0f, 8.0f);
+    EXPECT_FLOAT_EQ(b2Body_GetLinearDamping(groundedBodyId), Engine::SurfacePhysics::LayerDamping[0]);
+
     scene.OnRuntimeStop();
 }
 

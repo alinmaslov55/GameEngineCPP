@@ -83,6 +83,8 @@ public:
     [[nodiscard]] const glm::mat4& GetWorldMatrix() const noexcept;
     [[nodiscard]] bool IsWorldDirty() const noexcept { return m_WorldDirty; }
     [[nodiscard]] bool IsLocallyDirtyOrModified() const noexcept;
+    [[nodiscard]] uint64_t GetWorldVersion() const noexcept { return m_WorldVersion; }
+    [[nodiscard]] bool NeedsParentSync() const noexcept { return m_Parent && m_Parent->m_WorldVersion != m_LastSyncedParentVersion; }
     void UpdateWorldMatrixFromParent() const noexcept;
 
     /// @brief Inverts an affine TRS transformation matrix safely, falling back to a regularized
@@ -116,6 +118,10 @@ private:
     mutable glm::vec3 m_LastSyncedPos{ 0.0f, 0.0f, 0.0f };
     mutable glm::vec3 m_LastSyncedRot{ 0.0f, 0.0f, 0.0f };
     mutable glm::vec3 m_LastSyncedScale{ 1.0f, 1.0f, 1.0f };
+    mutable uint64_t m_WorldVersion{ 0 };
+    mutable uint64_t m_LastSyncedParentVersion{ ~0ULL };
+    mutable uint64_t m_InterpVersion{ 0 };
+    mutable uint64_t m_CachedInterpParentVer{ ~0ULL };
     mutable uint64_t m_CachedInterpFrame{ ~0ULL };
     mutable float m_CachedInterpAlpha{ -1.0f };
     mutable bool m_WorldDirty{ true };

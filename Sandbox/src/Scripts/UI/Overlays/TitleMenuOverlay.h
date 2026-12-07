@@ -3,6 +3,7 @@
 
 #include "Scripts/UI/Overlays/IUIOverlay.h"
 
+#include <cstdint>
 #include <functional>
 
 namespace Engine {
@@ -29,8 +30,9 @@ private:
     bool m_Built = false;
     bool m_Open = true;
     bool m_SettingsOpen = false;
-    Engine::GameObject* m_Root = nullptr;
-    Engine::GameObject* m_SettingsPanel = nullptr;
+    Engine::Scene* m_Scene = nullptr;
+    uint64_t m_RootUUID = 0;
+    uint64_t m_SettingsPanelUUID = 0;
 };
 
 } // namespace Sandbox::UI

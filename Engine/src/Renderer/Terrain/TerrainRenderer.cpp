@@ -259,7 +259,7 @@ void AllocateLayerSetArrays(TerrainLayerSetEntry& entry, AsyncLayerBuildState& s
         }
     }
 
-    if (hasCompressedNormal && compatibleCompressedNormal && (IsBC5Format(normFmt) || IsBC7Format(normFmt))) {
+    if (hasCompressedNormal && compatibleCompressedNormal && (normFmt == kGLCompressedRG_RGTC2 || IsBC7Format(normFmt))) {
         for (uint32_t i = 0; i < TerrainComponent::MaxLayers; ++i) {
             if (!state.Results[i].NormalGloss.IsCompressed()) {
                 if (IsBC5Format(normFmt)) {
@@ -312,6 +312,7 @@ bool DecompressCompressedSliceToRGBA8(const PackedTerrainSlice& slice,
         slice.MipSizes.empty() ||
         slice.MipDimensions.empty() ||
         glad_glGenTextures == nullptr ||
+        glad_glTexParameteri == nullptr ||
         glad_glCompressedTexImage2D == nullptr ||
         glad_glGetTexImage == nullptr ||
         glad_glDeleteTextures == nullptr) {
@@ -330,6 +331,10 @@ bool DecompressCompressedSliceToRGBA8(const PackedTerrainSlice& slice,
 
     const uint32_t prevActiveUnit = Renderer::GetActiveTexture();
     const uint32_t prevBoundTex0 = Renderer::GetBoundTexture2D(0);
+
+    if (glad_glGetError != nullptr) {
+        for (int i = 0; i < 16 && glGetError() != GL_NO_ERROR; ++i) {}
+    }
 
     GLuint scratchTex = 0;
     glGenTextures(1, &scratchTex);
@@ -350,7 +355,14 @@ bool DecompressCompressedSliceToRGBA8(const PackedTerrainSlice& slice,
                            static_cast<GLsizei>(mipSize),
                            slice.Data.data() + mipOffset);
 
-    std::vector<uint8_t> srcRgba(static_cast<size_t>(srcW) * static_cast<size_t>(srcH) * 4u, 0u);
+    const bool isSignedBC5 = (slice.CompressedGLFormat == kGLCompressedSignedRG_RGTC2);
+    const size_t srcPixels = static_cast<size_t>(srcW) * static_cast<size_t>(srcH);
+    std::vector<uint8_t> srcRgba(srcPixels * 4u, 0u);
+    std::vector<int8_t> signedRgba;
+    if (isSignedBC5) {
+        signedRgba.resize(srcPixels * 4u, 0);
+    }
+
     GLint prevPackAlign = 4;
     if (glad_glGetIntegerv != nullptr) {
         glGetIntegerv(GL_PACK_ALIGNMENT, &prevPackAlign);
@@ -358,12 +370,23 @@ bool DecompressCompressedSliceToRGBA8(const PackedTerrainSlice& slice,
     if (glad_glPixelStorei != nullptr) {
         glPixelStorei(GL_PACK_ALIGNMENT, 1);
     }
-    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, srcRgba.data());
+    if (isSignedBC5) {
+        glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_BYTE, signedRgba.data());
+    } else {
+        glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, srcRgba.data());
+    }
     if (glad_glPixelStorei != nullptr) {
         glPixelStorei(GL_PACK_ALIGNMENT, prevPackAlign);
     }
 
-    const bool glFailed = (glad_glGetError != nullptr) && (glGetError() != GL_NO_ERROR);
+    bool glFailed = false;
+    if (glad_glGetError != nullptr) {
+        for (int i = 0; i < 16; ++i) {
+            const GLenum err = glGetError();
+            if (err == GL_NO_ERROR) break;
+            glFailed = true;
+        }
+    }
     Renderer::BindTexture2D(0, prevBoundTex0);
     Renderer::SetActiveTexture(prevActiveUnit);
     Renderer::InvalidateCachedTexture(scratchTex);
@@ -374,8 +397,22 @@ bool DecompressCompressedSliceToRGBA8(const PackedTerrainSlice& slice,
         return false;
     }
 
-    if (reconstructBC5Normal && IsBC5Format(slice.CompressedGLFormat)) {
-        const size_t srcPixels = static_cast<size_t>(srcW) * static_cast<size_t>(srcH);
+    if (isSignedBC5) {
+        for (size_t i = 0; i < srcPixels; ++i) {
+            const size_t idx = i * 4u;
+            const float nx = std::clamp(static_cast<float>(signedRgba[idx + 0u]) / 127.0f, -1.0f, 1.0f);
+            const float ny = std::clamp(static_cast<float>(signedRgba[idx + 1u]) / 127.0f, -1.0f, 1.0f);
+            srcRgba[idx + 0u] = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround((nx * 0.5f + 0.5f) * 255.0f)), 0, 255));
+            srcRgba[idx + 1u] = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround((ny * 0.5f + 0.5f) * 255.0f)), 0, 255));
+            if (reconstructBC5Normal) {
+                const float nz = std::sqrt(std::max(0.0f, 1.0f - nx * nx - ny * ny));
+                srcRgba[idx + 2u] = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround((nz * 0.5f + 0.5f) * 255.0f)), 0, 255));
+            } else {
+                srcRgba[idx + 2u] = 255u;
+            }
+            srcRgba[idx + 3u] = 255u;
+        }
+    } else if (reconstructBC5Normal && IsBC5Format(slice.CompressedGLFormat)) {
         for (size_t i = 0; i < srcPixels; ++i) {
             const size_t idx = i * 4u;
             const float nx = (static_cast<float>(srcRgba[idx + 0u]) / 255.0f) * 2.0f - 1.0f;

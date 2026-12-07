@@ -6,10 +6,15 @@
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace Engine {
 
 namespace {
+
+inline bool Vec3BitEqual(const glm::vec3& a, const glm::vec3& b) noexcept {
+    return std::memcmp(&a, &b, sizeof(glm::vec3)) == 0;
+}
 
 /// @brief Direct analytical TRS matrix for R = Rx(x) * Ry(y) * Rz(z), with a 6-op fast path for unrotated transforms.
 glm::mat4 BuildTRSMatrix(const glm::vec3& pos, const glm::vec3& eulerDeg, const glm::vec3& scl) noexcept {
@@ -199,6 +204,7 @@ bool Transform::HasChildren() const noexcept {
 void Transform::SnapshotPrevious() noexcept {
     prevPosition = position;
     prevRotation = rotation;
+    m_CachedInterpFrame = ~0ULL;
 }
 
 glm::vec3 Transform::GetInterpolatedPosition(float alpha) const noexcept {
@@ -324,9 +330,9 @@ glm::mat4 Transform::GetLocalMatrix() const noexcept {
 
 bool Transform::IsLocallyDirtyOrModified() const noexcept {
     return m_WorldDirty ||
-           position != m_LastSyncedPos ||
-           rotation != m_LastSyncedRot ||
-           scale != m_LastSyncedScale;
+           !Vec3BitEqual(position, m_LastSyncedPos) ||
+           !Vec3BitEqual(rotation, m_LastSyncedRot) ||
+           !Vec3BitEqual(scale, m_LastSyncedScale);
 }
 
 void Transform::UpdateWorldMatrixFromParent() const noexcept {
@@ -335,6 +341,9 @@ void Transform::UpdateWorldMatrixFromParent() const noexcept {
     m_LastSyncedPos = position;
     m_LastSyncedRot = rotation;
     m_LastSyncedScale = scale;
+    m_LastSyncedParentVersion = m_Parent ? m_Parent->m_WorldVersion : 0ULL;
+    ++m_WorldVersion;
+    m_CachedInterpFrame = ~0ULL;
     m_WorldDirty = false;
 }
 
@@ -344,13 +353,9 @@ const glm::mat4& Transform::GetTransformMatrix() const noexcept {
 
 const glm::mat4& Transform::GetWorldMatrix() const noexcept {
     if (m_Parent) {
-        const glm::mat4 prevParentMat = m_Parent->m_CachedWorldMatrix;
-        const glm::mat4& currParentMat = m_Parent->GetWorldMatrix();
-        if (currParentMat != prevParentMat) {
-            m_WorldDirty = true;
-        }
+        (void)m_Parent->GetWorldMatrix();
     }
-    if (IsLocallyDirtyOrModified()) {
+    if (IsLocallyDirtyOrModified() || NeedsParentSync()) {
         UpdateWorldMatrixFromParent();
     }
     return m_CachedWorldMatrix;
@@ -415,13 +420,25 @@ glm::mat4 Transform::GetInterpolatedLocalMatrix(float alpha) const noexcept {
 
 const glm::mat4& Transform::GetInterpolatedTransformMatrix(float alpha) const noexcept {
     const uint64_t frame = Time::GetFrameCount();
-    if (!m_WorldDirty && m_CachedInterpFrame == frame && m_CachedInterpAlpha == alpha) {
+    const glm::mat4* parentInterp = nullptr;
+    uint64_t parentInterpVer = 0;
+    if (m_Parent) {
+        parentInterp = &m_Parent->GetInterpolatedTransformMatrix(alpha);
+        parentInterpVer = m_Parent->m_InterpVersion;
+    }
+    if (!IsLocallyDirtyOrModified() &&
+        !NeedsParentSync() &&
+        m_CachedInterpFrame == frame &&
+        m_CachedInterpAlpha == alpha &&
+        m_CachedInterpParentVer == parentInterpVer) {
         return m_CachedInterpMatrix;
     }
     const glm::mat4 local = GetInterpolatedLocalMatrix(alpha);
-    m_CachedInterpMatrix = m_Parent ? (m_Parent->GetInterpolatedTransformMatrix(alpha) * local) : local;
+    m_CachedInterpMatrix = parentInterp ? ((*parentInterp) * local) : local;
     m_CachedInterpFrame = frame;
     m_CachedInterpAlpha = alpha;
+    m_CachedInterpParentVer = parentInterpVer;
+    ++m_InterpVersion;
     return m_CachedInterpMatrix;
 }
 

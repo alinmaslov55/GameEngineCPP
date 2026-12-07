@@ -34,7 +34,8 @@ private:
     [[nodiscard]] static glm::vec4 RarityTint(const std::string& rarity) noexcept;
 
     bool m_Open = false;
-    Engine::GameObject* m_Root = nullptr;
+    Engine::Scene* m_Scene = nullptr;
+    uint64_t m_RootUUID = 0;
     std::vector<Engine::GameObject*> m_CardButtonObjects;
 };
 

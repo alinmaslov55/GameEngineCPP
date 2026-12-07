@@ -323,6 +323,7 @@ void PhysicsWorld2D::RegisterRuntimeBody(GameObject* go) {
                 }
                 if (std::abs(b2Body_GetLinearDamping(bodyId) - rb2d->LinearDamping) > 1e-5f) {
                     b2Body_SetLinearDamping(bodyId, rb2d->LinearDamping);
+                    rb2d->m_LastAppliedLinearDamping = rb2d->LinearDamping;
                 }
                 if (std::abs(b2Body_GetAngularDamping(bodyId) - rb2d->AngularDamping) > 1e-5f) {
                     b2Body_SetAngularDamping(bodyId, rb2d->AngularDamping);
@@ -1077,9 +1078,19 @@ void PhysicsWorld2D::RefreshTerrainDampingForEntity(GameObject* go, Transform* t
     RefreshTerrainDampingAtXZ(rb2d, worldPos.x, worldPos.z);
 }
 
+void PhysicsWorld2D::RefreshTerrainDampingForEntity(GameObject* go) {
+    AssertMainThreadAffinity("PhysicsWorld2D::RefreshTerrainDampingForEntity");
+    if (!m_IsRuntimeRunning || !m_Scene || !go) {
+        return;
+    }
+    RefreshTerrainDampingForEntity(go, go->GetTransform(), go->GetComponent<Rigidbody2D>());
+}
+
 void PhysicsWorld2D::RefreshTerrainDampingInRadius(const glm::vec2& centerXZ, float radius) {
     AssertMainThreadAffinity("PhysicsWorld2D::RefreshTerrainDampingInRadius");
-    if (!m_IsRuntimeRunning || !m_Scene || !std::isfinite(centerXZ.x) || !std::isfinite(centerXZ.y)) {
+    if (!m_IsRuntimeRunning || !m_Scene ||
+        !std::isfinite(centerXZ.x) || !std::isfinite(centerXZ.y) ||
+        !std::isfinite(radius) || radius < 0.0f) {
         return;
     }
     const float effectiveRadius = std::max(0.0f, radius) + 1.5f;
@@ -1151,10 +1162,7 @@ void PhysicsWorld2D::UpdateRuntime(float deltaTime) {
     if (m_IsRuntimeRunning) {
         if (!m_PendingPhysicsSync.empty()) {
             auto pendingSync = std::move(m_PendingPhysicsSync);
-            for (auto* queuedGo : m_PendingPhysicsSync) {
-        if (queuedGo) queuedGo->SetPhysicsDirtyQueued(false);
-    }
-    m_PendingPhysicsSync.clear();
+            m_PendingPhysicsSync.clear();
             for (auto* go : pendingSync) {
                 if (go) {
                     go->SetPhysicsDirtyQueued(false);
@@ -1195,6 +1203,7 @@ void PhysicsWorld2D::UpdateRuntime(float deltaTime) {
             // Pass 2: Fixed update dispatch on active physics & scripted components under iteration guard
             if (m_Scene) {
                 Scene::ScopedIterationGuard guard(*m_Scene);
+                Scene::ScopedFixedUpdateIterationGuard fixedGuard(*m_Scene);
                 const auto& fixedEntities = m_Scene->GetFixedUpdateEntities();
                 for (size_t i = 0; i < fixedEntities.size(); ++i) {
                     auto* go = fixedEntities[i];

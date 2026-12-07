@@ -247,7 +247,7 @@ void WeaponController::ExecuteActiveCleave() {
         behavior.OnTargetHit(*targetGo);
 
         if (auto* bowling = targetGo->GetComponent<KineticBowlingComponent>()) {
-            if (m_Weapon.KnockbackImpulse >= 12.0f) {
+            if (totalKnockback >= 12.0f) {
                 bowling->Launch(0.6f);
             }
         }

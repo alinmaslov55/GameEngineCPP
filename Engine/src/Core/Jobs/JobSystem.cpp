@@ -20,6 +20,10 @@ struct JobStatePoolStorage {
     std::vector<JobState*> Free;
     std::atomic<bool> Alive{ true };
 
+    JobStatePoolStorage() {
+        Free.reserve(kMaxPooledJobStates);
+    }
+
     ~JobStatePoolStorage() {
         Alive.store(false, std::memory_order_release);
         std::lock_guard lock(Mutex);
@@ -28,6 +32,17 @@ struct JobStatePoolStorage {
         }
         Free.clear();
     }
+};
+
+struct ActiveReaderGuard {
+    ActiveReaderGuard() noexcept {
+        s_ActiveReaders.fetch_add(1, std::memory_order_seq_cst);
+    }
+    ~ActiveReaderGuard() noexcept {
+        s_ActiveReaders.fetch_sub(1, std::memory_order_release);
+    }
+    ActiveReaderGuard(const ActiveReaderGuard&) = delete;
+    ActiveReaderGuard& operator=(const ActiveReaderGuard&) = delete;
 };
 
 JobStatePoolStorage& GetJobStatePool() {
@@ -43,7 +58,18 @@ void DrainJobStatePool() noexcept {
     std::vector<JobState*> doomedStates;
     {
         std::lock_guard lock(pool.Mutex);
-        doomedStates.swap(pool.Free);
+        if (!pool.Free.empty()) {
+            try {
+                doomedStates.assign(pool.Free.begin(), pool.Free.end());
+                pool.Free.clear();
+            } catch (...) {
+                for (JobState* state : pool.Free) {
+                    delete state;
+                }
+                pool.Free.clear();
+                return;
+            }
+        }
     }
     for (JobState* state : doomedStates) {
         delete state;
@@ -61,7 +87,10 @@ void RecycleJobState(JobState* state) noexcept {
         state->continuations.clear();
 
         std::lock_guard lock(pool.Mutex);
-        if (pool.Free.size() < kMaxPooledJobStates) {
+        if (pool.Alive.load(std::memory_order_acquire) &&
+            s_AllowStatePooling.load(std::memory_order_acquire) &&
+            pool.Free.size() < kMaxPooledJobStates &&
+            pool.Free.size() < pool.Free.capacity()) {
             pool.Free.push_back(state);
             return;
         }
@@ -184,7 +213,7 @@ std::shared_ptr<JobState> JobSystem::AcquireJobState() {
     auto& pool = GetJobStatePool();
     if (pool.Alive.load(std::memory_order_acquire)) {
         std::lock_guard lock(pool.Mutex);
-        if (!pool.Free.empty()) {
+        if (pool.Alive.load(std::memory_order_acquire) && !pool.Free.empty()) {
             raw = pool.Free.back();
             pool.Free.pop_back();
         }
@@ -366,13 +395,12 @@ JobHandle JobSystem::Dispatch(std::function<void()> job) {
 
     bool submitted = false;
     {
-        s_ActiveReaders.fetch_add(1, std::memory_order_seq_cst);
+        ActiveReaderGuard readerGuard;
         JobSystem* inst = s_ActiveInstance.load(std::memory_order_seq_cst);
         if (inst && inst->m_Initialized.load(std::memory_order_acquire)) {
             inst->SubmitJob(jobState);
             submitted = true;
         }
-        s_ActiveReaders.fetch_sub(1, std::memory_order_release);
     }
     if (submitted) {
         return JobHandle{ jobState };
@@ -659,13 +687,12 @@ void JobSystem::SubmitOrExecuteJobState(std::shared_ptr<JobState> jobState) {
     if (!jobState) return;
     bool submitted = false;
     {
-        s_ActiveReaders.fetch_add(1, std::memory_order_seq_cst);
+        ActiveReaderGuard readerGuard;
         JobSystem* inst = s_ActiveInstance.load(std::memory_order_seq_cst);
         if (inst && inst->m_Initialized.load(std::memory_order_acquire)) {
             inst->SubmitJob(jobState);
             submitted = true;
         }
-        s_ActiveReaders.fetch_sub(1, std::memory_order_release);
     }
     if (!submitted) {
         ExecuteJobState(jobState);
@@ -676,7 +703,7 @@ void JobSystem::SubmitRawJob(QueuedJob::RawCallback callback, void* userData) {
     if (!callback) return;
     bool submitted = false;
     {
-        s_ActiveReaders.fetch_add(1, std::memory_order_seq_cst);
+        ActiveReaderGuard readerGuard;
         JobSystem* inst = s_ActiveInstance.load(std::memory_order_seq_cst);
         if (inst && inst->m_Initialized.load(std::memory_order_acquire)) {
             QueuedJob entry;
@@ -685,7 +712,6 @@ void JobSystem::SubmitRawJob(QueuedJob::RawCallback callback, void* userData) {
             inst->SubmitQueuedJob(std::move(entry));
             submitted = true;
         }
-        s_ActiveReaders.fetch_sub(1, std::memory_order_release);
     }
     if (!submitted) {
         ENGINE_CORE_TRACE("JobSystem::SubmitRawJob executing callback inline (JobSystem uninitialized)");
@@ -697,13 +723,12 @@ void JobSystem::SubmitRawJobsBatch(std::span<const QueuedJob> jobs) {
     if (jobs.empty()) return;
     bool submitted = false;
     {
-        s_ActiveReaders.fetch_add(1, std::memory_order_seq_cst);
+        ActiveReaderGuard readerGuard;
         JobSystem* inst = s_ActiveInstance.load(std::memory_order_seq_cst);
         if (inst && inst->m_Initialized.load(std::memory_order_acquire)) {
             inst->SubmitQueuedJobsBatch(jobs);
             submitted = true;
         }
-        s_ActiveReaders.fetch_sub(1, std::memory_order_release);
     }
     if (!submitted) {
         for (const auto& job : jobs) {
@@ -722,7 +747,7 @@ size_t JobSystem::TrySubmitRawJobsBatch(std::span<const QueuedJob> jobs, std::ex
     size_t submittedCount = 0;
     bool handledByPool = false;
     {
-        s_ActiveReaders.fetch_add(1, std::memory_order_seq_cst);
+        ActiveReaderGuard readerGuard;
         JobSystem* inst = s_ActiveInstance.load(std::memory_order_seq_cst);
         if (inst && inst->m_Initialized.load(std::memory_order_acquire)) {
             handledByPool = true;
@@ -732,7 +757,6 @@ size_t JobSystem::TrySubmitRawJobsBatch(std::span<const QueuedJob> jobs, std::ex
                 outError = std::current_exception();
             }
         }
-        s_ActiveReaders.fetch_sub(1, std::memory_order_release);
     }
 
     if (!handledByPool) {
@@ -758,24 +782,25 @@ void JobSystem::ExecuteJobState(const std::shared_ptr<JobState>& jobState) {
 
     struct CompletionGuard {
         const std::shared_ptr<JobState>& state;
-        ~CompletionGuard() {
+        ~CompletionGuard() noexcept {
             state->jobFunction = nullptr;
             state->isFinished.store(true, std::memory_order_release);
             state->isFinished.notify_all();
 
-            std::vector<std::shared_ptr<JobState>> readyContinuations;
+            std::vector<std::shared_ptr<JobState>> pendingContinuations;
             {
                 std::lock_guard lock(state->continuationMutex);
-                for (auto& cont : state->continuations) {
-                    if (cont->pendingDependencies.fetch_sub(1, std::memory_order_acq_rel) == 1) {
-                        readyContinuations.push_back(std::move(cont));
-                    }
-                }
-                state->continuations.clear();
+                pendingContinuations.swap(state->continuations);
             }
 
-            for (auto& cont : readyContinuations) {
-                SubmitOrExecuteJobState(std::move(cont));
+            for (auto& cont : pendingContinuations) {
+                if (cont && cont->pendingDependencies.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+                    try {
+                        SubmitOrExecuteJobState(cont);
+                    } catch (...) {
+                        ExecuteJobState(cont);
+                    }
+                }
             }
         }
     } completionGuard{ jobState };
@@ -816,7 +841,7 @@ bool JobSystem::HasPendingWork() const {
 bool JobSystem::ExecuteOneJob() {
     QueuedJob job;
     {
-        s_ActiveReaders.fetch_add(1, std::memory_order_seq_cst);
+        ActiveReaderGuard readerGuard;
         JobSystem* inst = s_ActiveInstance.load(std::memory_order_seq_cst);
         if (inst &&
             inst->m_QueuesAlive.load(std::memory_order_acquire) &&
@@ -840,7 +865,6 @@ bool JobSystem::ExecuteOneJob() {
                 }
             }
         }
-        s_ActiveReaders.fetch_sub(1, std::memory_order_release);
     }
 
     if (job.IsValid()) {

@@ -227,6 +227,9 @@ GameObject* EntityPoolManager::AcquirePooled(PoolHandle handle, const Prefab& pr
     if (!instance) {
         instance = m_Scene->InstantiatePrefab(prefab, worldPos);
         if (instance) {
+            if (instance->IsPendingDestroy() || instance->IsDestroyed()) {
+                return nullptr;
+            }
             instance->SetPoolId(handle);
             PushRawPoolIndex(m_Pools[handle].allInstances, instance, &GameObject::m_PoolAllIndex);
             ENGINE_CORE_DEBUG("EntityPoolManager::AcquirePooled('{}'): Pool empty; spawned new instance UUID {}",
@@ -243,7 +246,7 @@ GameObject* EntityPoolManager::AcquirePooled(PoolHandle handle, const Prefab& pr
     }
 
     PropagatePoolAcquire(instance);
-    if (!instance->IsActive()) {
+    if (!instance->IsActive() && !instance->IsInFreeList() && !instance->IsPendingDestroy()) {
         instance->SetActive(true);
     }
 
@@ -295,6 +298,9 @@ void EntityPoolManager::ReleaseToPool(PoolHandle handle, GameObject* instance) {
     }
 
     auto& pool = m_Pools[actualHandle];
+    if (instance->m_PoolAllIndex == GameObject::kInvalidRegistryIndex) {
+        PushRawPoolIndex(pool.allInstances, instance, &GameObject::m_PoolAllIndex);
+    }
     if (m_Scene) {
         if (auto owned = m_Scene->ExtractEntityForPool(instance)) {
             PushInactiveUniqueIndex(pool.inactiveStorage, std::move(owned));

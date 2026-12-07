@@ -246,6 +246,13 @@ void Rigidbody2D::SetPositionXZ(const glm::vec2& worldXZ) {
         if (b2Body_IsValid(bodyId)) {
             b2Rot rot = b2Body_GetRotation(bodyId);
             b2Body_SetTransform(bodyId, b2Vec2{ worldXZ.x, worldXZ.y }, rot);
+            if (UseTerrainFriction && Type == BodyType::Dynamic) {
+                if (auto* go = GetGameObject()) {
+                    if (auto* scene = go->GetScene(); scene && scene->IsRuntimeRunning()) {
+                        scene->GetPhysicsWorld().RefreshTerrainDampingForEntity(go);
+                    }
+                }
+            }
         }
     }
 }
@@ -497,6 +504,13 @@ void Rigidbody2D::OnEnable() {
             if (!b2Body_IsEnabled(bodyId)) {
                 b2Body_Enable(bodyId);
             }
+            if (UseTerrainFriction && Type == BodyType::Dynamic) {
+                if (auto* go = GetGameObject()) {
+                    if (auto* scene = go->GetScene(); scene && scene->IsRuntimeRunning()) {
+                        scene->GetPhysicsWorld().RefreshTerrainDampingForEntity(go);
+                    }
+                }
+            }
         }
     } else if (auto* go = GetGameObject()) {
         if (auto* scene = go->GetScene(); scene && scene->IsRuntimeRunning()) {
@@ -562,6 +576,13 @@ void Rigidbody2D::OnPoolAcquire() {
     m_StasisCachedAngularVelocity = 0.0f;
     m_StasisCachedVerticalVelocity = 0.0f;
     m_AirbornePassThroughActive = false;
+    if (RuntimeBody.IsValid() && UseTerrainFriction && Type == BodyType::Dynamic) {
+        if (auto* go = GetGameObject()) {
+            if (auto* scene = go->GetScene(); scene && scene->IsRuntimeRunning()) {
+                scene->GetPhysicsWorld().RefreshTerrainDampingForEntity(go);
+            }
+        }
+    }
 }
 
 void Rigidbody2D::OnPoolRelease() {

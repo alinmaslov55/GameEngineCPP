@@ -51,7 +51,7 @@ void TorchComponent::Awake() {
         .PrimaryKey = SDL_SCANCODE_E,
         .SecondaryKey = SDL_SCANCODE_F,
         .MouseButton = 0,
-        .PadButton = SDL_GAMEPAD_BUTTON_WEST,
+        .PadButton = SDL_GAMEPAD_BUTTON_NORTH,
         .PadTriggerAxis = SDL_GAMEPAD_AXIS_INVALID
     });
 }

@@ -872,7 +872,21 @@ VoiceHandle AudioManager::PlayOneShot(const std::shared_ptr<AudioClip>& clip, co
     } else {
         for (uint32_t slotIdx : s_ActiveVoiceIndices) {
             auto& slot = s_VoicePool[slotIdx];
-            if (slot.Stream && SDL_GetAudioStreamAvailable(slot.Stream) == 0 && !slot.Params.Loop) {
+            if (!slot.Stream || slot.Params.Loop || IsSlotPaused(slot)) {
+                continue;
+            }
+            bool voiceFinished = false;
+            if (slot.Params.SpatializedXZ && slot.Clip && slot.Clip->IsValid() &&
+                slot.Clip->GetSpec().format == SDL_AUDIO_S16 &&
+                slot.Clip->GetSpec().channels > 0 && slot.Clip->GetSpec().channels <= 2) {
+                const size_t totalFrames = static_cast<size_t>(slot.Clip->GetLength()) /
+                    (static_cast<size_t>(slot.Clip->GetSpec().channels) * sizeof(int16_t));
+                voiceFinished = (slot.CursorFrame >= totalFrames &&
+                                 SDL_GetAudioStreamAvailable(slot.Stream) == 0);
+            } else {
+                voiceFinished = (SDL_GetAudioStreamAvailable(slot.Stream) == 0);
+            }
+            if (voiceFinished) {
                 SDL_ClearAudioStream(slot.Stream);
                 SetStreamPaused(slot.Stream, true);
                 DeactivateVoiceSlot(slotIdx);

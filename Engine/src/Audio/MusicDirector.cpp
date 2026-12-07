@@ -241,19 +241,26 @@ void DispatchSynchronizedStemRefill(PendingStemRefillRequest req) {
         return;
     }
 
-    AudioManager::EnqueueStreamingTask([stems = std::move(req.Stems), framesToPump = req.FramesToPump, gen = req.LoadGeneration]() {
-        auto& s = GetMusicState();
-        std::unique_lock pumpLock(s.StemPumpMutex);
-        struct PendingResetGuard {
-            MusicState& state;
-            std::unique_lock<std::mutex>& lock;
-            ~PendingResetGuard() noexcept {
-                state.StemRefillPending.store(false, std::memory_order_release);
-                lock.unlock();
-                state.StemRefillCV.notify_all();
+    // RAII token ensures StemRefillPending is ALWAYS cleared and StemRefillCV notified even if
+    // AudioManager::Shutdown() discards queued tasks or EnqueueStreamingTask() throws.
+    std::shared_ptr<MusicState> resetToken(
+        &GetMusicState(),
+        [](MusicState* st) noexcept {
+            if (!st) return;
+            {
+                std::lock_guard lock(st->StemPumpMutex);
+                st->StemRefillPending.store(false, std::memory_order_release);
             }
-        } resetGuard{ s, pumpLock };
+            st->StemRefillCV.notify_all();
+        }
+    );
 
+    AudioManager::EnqueueStreamingTask([stems = std::move(req.Stems),
+                                        framesToPump = req.FramesToPump,
+                                        gen = req.LoadGeneration,
+                                        resetToken = std::move(resetToken)]() {
+        auto& s = GetMusicState();
+        std::lock_guard pumpLock(s.StemPumpMutex);
         for (size_t i = 0; i < MusicDirector::kNumStems; ++i) {
             if (s.ActiveLoadGeneration.load(std::memory_order_acquire) != gen) {
                 return;
@@ -543,10 +550,17 @@ void MusicDirector::Update(float unscaledDt) {
 
 void MusicDirector::Stop(float fadeOutSec) {
     auto& state = GetMusicState();
-    std::lock_guard lock(state.Mutex);
-    ++state.LoadGeneration;
-    state.ActiveLoadGeneration.store(state.LoadGeneration, std::memory_order_release);
     if (fadeOutSec <= 0.0f) {
+        {
+            std::lock_guard lock(state.Mutex);
+            ++state.LoadGeneration;
+            state.ActiveLoadGeneration.store(state.LoadGeneration, std::memory_order_release);
+        }
+        WaitForPendingStemRefill(state);
+
+        std::lock_guard lock(state.Mutex);
+        ++state.LoadGeneration;
+        state.ActiveLoadGeneration.store(state.LoadGeneration, std::memory_order_release);
         state.StemWeights.fill(0.0f);
         state.StemTargetWeights.fill(0.0f);
         state.SingleTrackWeight = 0.0f;
@@ -561,13 +575,18 @@ void MusicDirector::Stop(float fadeOutSec) {
         }
         state.InTransition = false;
         state.Mode = MusicMode::Stopped;
-    } else {
-        state.StemTargetWeights.fill(0.0f);
-        state.SingleTrackTargetWeight = 0.0f;
-        state.CurrentTransitionSlewRate = 1.0f / std::max(0.01f, fadeOutSec);
-        state.InTransition = true;
-        state.Mode = MusicMode::Stopped;
+        ApplyGainsInternal(state);
+        return;
     }
+
+    std::lock_guard lock(state.Mutex);
+    ++state.LoadGeneration;
+    state.ActiveLoadGeneration.store(state.LoadGeneration, std::memory_order_release);
+    state.StemTargetWeights.fill(0.0f);
+    state.SingleTrackTargetWeight = 0.0f;
+    state.CurrentTransitionSlewRate = 1.0f / std::max(0.01f, fadeOutSec);
+    state.InTransition = true;
+    state.Mode = MusicMode::Stopped;
     ApplyGainsInternal(state);
 }
 

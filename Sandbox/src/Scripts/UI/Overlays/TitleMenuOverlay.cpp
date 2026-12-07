@@ -20,18 +20,20 @@ void TitleMenuOverlay::Open(Engine::Scene& scene) {
     }
     m_Built = true;
     m_Open = true;
+    m_Scene = &scene;
 
-    m_Root = scene.CreateGameObject("TitleOverlayRoot");
-    WidgetBuilder::MakePanel(*m_Root, Engine::UIAnchor::Center, { 0.0f, 0.0f }, { 520.0f, 360.0f }, 220, { 0.06f, 0.05f, 0.10f, 0.90f });
-    WidgetBuilder::MakeLabel(*m_Root, "CULT OF THE LANTERN", 1.2f);
+    auto* root = scene.CreateGameObject("TitleOverlayRoot");
+    m_RootUUID = root ? root->GetUUID() : 0;
+    WidgetBuilder::MakePanel(*root, Engine::UIAnchor::Center, { 0.0f, 0.0f }, { 520.0f, 360.0f }, 220, { 0.06f, 0.05f, 0.10f, 0.90f });
+    WidgetBuilder::MakeLabel(*root, "CULT OF THE LANTERN", 1.2f);
 
-    WidgetBuilder::MakeButton(scene, "Btn_Play", m_Root, { 0.0f, 40.0f }, { 260.0f, 44.0f }, 221,
+    WidgetBuilder::MakeButton(scene, "Btn_Play", root, { 0.0f, 40.0f }, { 260.0f, 44.0f }, 221,
                               { 0.24f, 0.20f, 0.30f, 0.95f }, "Play / Continue", 0.85f,
                               [this]() { Dismiss(); });
-    WidgetBuilder::MakeButton(scene, "Btn_Settings", m_Root, { 0.0f, -16.0f }, { 260.0f, 44.0f }, 221,
+    WidgetBuilder::MakeButton(scene, "Btn_Settings", root, { 0.0f, -16.0f }, { 260.0f, 44.0f }, 221,
                               { 0.24f, 0.20f, 0.30f, 0.95f }, "Settings", 0.85f,
                               [this]() { ToggleSettings(); });
-    WidgetBuilder::MakeButton(scene, "Btn_Quit", m_Root, { 0.0f, -72.0f }, { 260.0f, 44.0f }, 221,
+    WidgetBuilder::MakeButton(scene, "Btn_Quit", root, { 0.0f, -72.0f }, { 260.0f, 44.0f }, 221,
                               { 0.24f, 0.20f, 0.30f, 0.95f }, "Quit", 0.85f,
                               [this]() {
                                   if (OnQuitRequested) {
@@ -41,23 +43,26 @@ void TitleMenuOverlay::Open(Engine::Scene& scene) {
                                   }
                               });
 
-    m_SettingsPanel = scene.CreateGameObject("TitleSettingsPanel");
-    m_SettingsPanel->GetTransform()->SetParent(m_Root->GetTransform(), false);
-    WidgetBuilder::MakePanel(*m_SettingsPanel, Engine::UIAnchor::Center, { 0.0f, -145.0f }, { 340.0f, 70.0f }, 222, { 0.12f, 0.10f, 0.18f, 0.95f });
-    m_SettingsPanel->SetActive(false);
+    auto* settingsPanel = scene.CreateGameObject("TitleSettingsPanel");
+    m_SettingsPanelUUID = settingsPanel ? settingsPanel->GetUUID() : 0;
+    settingsPanel->GetTransform()->SetParent(root->GetTransform(), false);
+    WidgetBuilder::MakePanel(*settingsPanel, Engine::UIAnchor::Center, { 0.0f, -145.0f }, { 340.0f, 70.0f }, 222, { 0.12f, 0.10f, 0.18f, 0.95f });
+    settingsPanel->SetActive(false);
 }
 
 void TitleMenuOverlay::Close(Engine::Scene* scene) {
+    m_Built = false;
     m_Open = false;
     m_SettingsOpen = false;
-    if (m_Root) {
-        Engine::Scene* targetScene = scene ? scene : m_Root->GetScene();
-        if (targetScene) {
-            targetScene->DestroyGameObject(m_Root);
+    Engine::Scene* targetScene = scene ? scene : m_Scene;
+    if (targetScene && m_RootUUID != 0) {
+        if (auto* root = targetScene->FindGameObjectByUUID(m_RootUUID)) {
+            targetScene->DestroyGameObject(root);
         }
-        m_Root = nullptr;
-        m_SettingsPanel = nullptr;
     }
+    m_RootUUID = 0;
+    m_SettingsPanelUUID = 0;
+    m_Scene = nullptr;
 }
 
 bool TitleMenuOverlay::IsOpen() const noexcept {
@@ -70,15 +75,19 @@ bool TitleMenuOverlay::IsSettingsOpen() const noexcept {
 
 void TitleMenuOverlay::Dismiss() {
     m_Open = false;
-    if (m_Root) {
-        m_Root->SetActive(false);
+    if (m_Scene && m_RootUUID != 0) {
+        if (auto* root = m_Scene->FindGameObjectByUUID(m_RootUUID)) {
+            root->SetActive(false);
+        }
     }
 }
 
 void TitleMenuOverlay::ToggleSettings() {
     m_SettingsOpen = !m_SettingsOpen;
-    if (m_SettingsPanel) {
-        m_SettingsPanel->SetActive(m_SettingsOpen);
+    if (m_Scene && m_SettingsPanelUUID != 0) {
+        if (auto* panel = m_Scene->FindGameObjectByUUID(m_SettingsPanelUUID)) {
+            panel->SetActive(m_SettingsOpen);
+        }
     }
 }
 

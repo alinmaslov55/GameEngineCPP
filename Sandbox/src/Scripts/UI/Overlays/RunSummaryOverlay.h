@@ -33,8 +33,8 @@ public:
 
 private:
     bool m_Open = false;
-    Engine::GameObject* m_Root = nullptr;
-    Engine::UILabel* m_SummaryLabel = nullptr;
+    Engine::Scene* m_Scene = nullptr;
+    uint64_t m_RootUUID = 0;
 };
 
 } // namespace Sandbox::UI

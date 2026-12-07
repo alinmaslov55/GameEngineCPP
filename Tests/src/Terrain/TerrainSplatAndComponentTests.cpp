@@ -530,6 +530,18 @@ TEST(TerrainRendererTest, CachedLayerSetHashInvalidatesOnMutationAndPathEpoch) {
     mgr.SetLayerHeightMapPath(0u, "virtual_mgr_height.png");
     EXPECT_NE(mgr.GetLayerSetSignatureHash(), m0);
     EXPECT_EQ(mgr.GetLayerSetSignatureHash(), Engine::TerrainRenderer::ComputeLayerSetSignatureHash(mgr.GetLayers()));
+
+    // Verify delimiter prevents slot-swap hash collisions across diffuse/height/normal fields
+    Engine::TerrainLayer layerDiff{}, layerHeight{}, layerNormal{};
+    layerDiff.DiffusePath = "shared_path.png";
+    layerHeight.HeightMapPath = "shared_path.png";
+    layerNormal.NormalMapPath = "shared_path.png";
+    const uint64_t hDiff = Engine::TerrainHelpers::ComputeLayerSignatureHash(layerDiff, 0u);
+    const uint64_t hHeight = Engine::TerrainHelpers::ComputeLayerSignatureHash(layerHeight, 0u);
+    const uint64_t hNormal = Engine::TerrainHelpers::ComputeLayerSignatureHash(layerNormal, 0u);
+    EXPECT_NE(hDiff, hHeight);
+    EXPECT_NE(hHeight, hNormal);
+    EXPECT_NE(hDiff, hNormal);
 }
 
 } // namespace

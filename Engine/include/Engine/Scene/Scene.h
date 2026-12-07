@@ -180,6 +180,19 @@ public:
     [[nodiscard]] const WorldBiomeGenerator* GetActiveBiomeGenerator() const noexcept;
 
     // FixedUpdate entity registry
+    class ScopedFixedUpdateIterationGuard {
+    public:
+        explicit ScopedFixedUpdateIterationGuard(Scene& scene) noexcept;
+        ~ScopedFixedUpdateIterationGuard() noexcept;
+        ScopedFixedUpdateIterationGuard(const ScopedFixedUpdateIterationGuard&) = delete;
+        ScopedFixedUpdateIterationGuard& operator=(const ScopedFixedUpdateIterationGuard&) = delete;
+        ScopedFixedUpdateIterationGuard(ScopedFixedUpdateIterationGuard&&) = delete;
+        ScopedFixedUpdateIterationGuard& operator=(ScopedFixedUpdateIterationGuard&&) = delete;
+
+    private:
+        Scene& m_Scene;
+    };
+
     [[nodiscard]] const std::vector<GameObject*>& GetFixedUpdateEntities() const noexcept;
     void RegisterFixedUpdateEntity(GameObject* go);
     void UnregisterFixedUpdateEntity(GameObject* go);
@@ -276,6 +289,8 @@ private:
     // Active physics & scripted entity registry for FixedUpdate
     std::vector<GameObject*> m_FixedUpdateEntities;
     std::vector<GameObject*> m_PendingFixedUpdateAdditions;
+    uint32_t m_FixedUpdateIterDepth{ 0 };
+    bool m_FixedUpdateHasHoles{ false };
 
     // Active PointLight entity registry for O(N_lights) queries
     std::vector<GameObject*> m_PointLightEntities;
@@ -293,9 +308,9 @@ private:
     std::vector<Component*> m_PendingStartComponents;
     std::vector<Component*> m_UpdateComponents;
     std::vector<Component*> m_LateUpdateComponents;
-    bool m_IteratingStartPhase{ false };
-    bool m_IteratingUpdatePhase{ false };
-    bool m_IteratingLateUpdatePhase{ false };
+    uint32_t m_StartPhaseIterDepth{ 0 };
+    uint32_t m_UpdatePhaseIterDepth{ 0 };
+    uint32_t m_LateUpdatePhaseIterDepth{ 0 };
     bool m_StartPhaseHasHoles{ false };
     bool m_UpdatePhaseHasHoles{ false };
     bool m_LateUpdatePhaseHasHoles{ false };
@@ -309,9 +324,13 @@ private:
     std::vector<TransformLevelEntry> m_TransformLevelNext;
     std::vector<Transform*> m_TransformDirtyBatch;
     uint64_t m_LastWorldTransformRecomputeCount{ 0 };
+    struct ParallelAnimatorEntry {
+        Component* comp{ nullptr };
+        uint32_t updateSlot{ Component::kInvalidPhaseIndex };
+    };
     std::vector<Component*> m_ParallelSquashScratch;
     std::vector<Component*> m_ParallelParticleScratch;
-    std::vector<Component*> m_ParallelAnimatorScratch;
+    std::vector<ParallelAnimatorEntry> m_ParallelAnimatorScratch;
     std::vector<uint8_t> m_ParallelAnimatorDeferred;
 };
 

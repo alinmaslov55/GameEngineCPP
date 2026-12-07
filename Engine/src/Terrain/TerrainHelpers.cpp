@@ -93,8 +93,11 @@ uint64_t ComputeLayerSignatureHash(const TerrainLayer& layer, uint32_t layerInde
     const std::string heightPath  = NormalizeLayerPath(layer.HeightMapPath);
     const std::string normalPath  = NormalizeLayerPath(layer.NormalMapPath);
 
+    constexpr uint8_t kFieldSeparator = 0xFFu;
     hash = Fnv1a64Str(diffusePath, hash);
+    hash = Fnv1a64(&kFieldSeparator, sizeof(kFieldSeparator), hash);
     hash = Fnv1a64Str(heightPath, hash);
+    hash = Fnv1a64(&kFieldSeparator, sizeof(kFieldSeparator), hash);
     hash = Fnv1a64Str(normalPath, hash);
     return hash;
 }

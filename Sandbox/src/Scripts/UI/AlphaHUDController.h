@@ -78,7 +78,6 @@ private:
     Engine::UILabel* m_PromptLabel = nullptr;
     std::vector<Engine::GameObject*> m_BrazierScratch;
     std::vector<glm::vec3> m_LightScratch;
-    Engine::TerrainChunkManager* m_CachedChunkManager = nullptr;
     float m_MinimapUpdateTimer = 0.0f;
     bool m_MinimapInitialized = false;
 

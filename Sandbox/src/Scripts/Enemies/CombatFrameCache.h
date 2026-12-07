@@ -33,6 +33,7 @@ struct CombatFrameCache {
 
 private:
     const Engine::Scene* m_LastScene = nullptr;
+    uint64_t m_LastSceneInstanceId = 0;
     uint64_t m_LastFrameTick = ~0ULL;
     uint64_t m_LastTimeFrame = ~0ULL;
     size_t m_LastEntityCount = ~size_t(0);

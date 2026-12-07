@@ -17,8 +17,10 @@ void RunSummaryOverlay::Open(Engine::Scene& scene) {
     m_Open = true;
     SimulationPauseStack::Acquire();
 
-    m_Root = scene.CreateGameObject("RunSummaryOverlay");
-    WidgetBuilder::MakePanel(*m_Root, Engine::UIAnchor::Center, { 0.0f, 0.0f }, { 460.0f, 320.0f }, 230, { 0.07f, 0.06f, 0.11f, 0.94f });
+    m_Scene = &scene;
+    auto* root = scene.CreateGameObject("RunSummaryOverlay");
+    m_RootUUID = root ? root->GetUUID() : 0;
+    WidgetBuilder::MakePanel(*root, Engine::UIAnchor::Center, { 0.0f, 0.0f }, { 460.0f, 320.0f }, 230, { 0.07f, 0.06f, 0.11f, 0.94f });
 
     char buf[192];
     const int mins = static_cast<int>(SurvivalSec) / 60;
@@ -27,16 +29,16 @@ void RunSummaryOverlay::Open(Engine::Scene& scene) {
                   "%s | Time %02d:%02d | Slain %u | Domino %u | Ashes +%llu",
                   Victory ? "DAWN BREAK VICTORY" : "EXTINGUISHED",
                   mins, secs, EnemiesSlain, DominoKills, static_cast<unsigned long long>(AshesEarned));
-    m_SummaryLabel = WidgetBuilder::MakeLabel(*m_Root, buf, 0.85f);
+    WidgetBuilder::MakeLabel(*root, buf, 0.85f);
 
-    WidgetBuilder::MakeButton(scene, "Btn_RetryRun", m_Root, { -105.0f, -90.0f }, { 180.0f, 42.0f }, 231,
+    WidgetBuilder::MakeButton(scene, "Btn_RetryRun", root, { -105.0f, -90.0f }, { 180.0f, 42.0f }, 231,
                               { 0.28f, 0.22f, 0.34f, 0.95f }, "Retry Run", 0.80f,
                               [this]() {
                                   if (OnRetry) {
                                       OnRetry();
                                   }
                               });
-    WidgetBuilder::MakeButton(scene, "Btn_ReturnSanctuary", m_Root, { 105.0f, -90.0f }, { 180.0f, 42.0f }, 231,
+    WidgetBuilder::MakeButton(scene, "Btn_ReturnSanctuary", root, { 105.0f, -90.0f }, { 180.0f, 42.0f }, 231,
                               { 0.28f, 0.22f, 0.34f, 0.95f }, "Return to Sanctuary", 0.80f,
                               [this]() {
                                   if (OnReturnToSanctuary) {
@@ -50,14 +52,14 @@ void RunSummaryOverlay::Close(Engine::Scene* scene) {
         m_Open = false;
         SimulationPauseStack::Release();
     }
-    if (m_Root) {
-        Engine::Scene* targetScene = scene ? scene : m_Root->GetScene();
-        if (targetScene) {
-            targetScene->DestroyGameObject(m_Root);
+    Engine::Scene* targetScene = scene ? scene : m_Scene;
+    if (targetScene && m_RootUUID != 0) {
+        if (auto* root = targetScene->FindGameObjectByUUID(m_RootUUID)) {
+            targetScene->DestroyGameObject(root);
         }
-        m_Root = nullptr;
-        m_SummaryLabel = nullptr;
     }
+    m_RootUUID = 0;
+    m_Scene = nullptr;
 }
 
 bool RunSummaryOverlay::IsOpen() const noexcept {
@@ -69,7 +71,11 @@ bool RunSummaryOverlay::PausesSimulation() const noexcept {
 }
 
 Engine::UILabel* RunSummaryOverlay::GetSummaryLabel() const noexcept {
-    return m_SummaryLabel;
+    if (!m_Scene || m_RootUUID == 0) {
+        return nullptr;
+    }
+    auto* root = m_Scene->FindGameObjectByUUID(m_RootUUID);
+    return root ? root->GetComponent<Engine::UILabel>() : nullptr;
 }
 
 } // namespace Sandbox::UI

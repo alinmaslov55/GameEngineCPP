@@ -333,6 +333,7 @@ ResourceManager::ResolvedPathInfo ResourceManager::ResolvePathInfo(std::string_v
 
     uint64_t epoch = 0;
     std::filesystem::path assetRoot;
+    bool cacheBelowLimit = false;
     {
         std::shared_lock lock(s_PathMutex);
         auto it = s_PathResolutionCache.find(filepath);
@@ -341,6 +342,7 @@ ResourceManager::ResolvedPathInfo ResourceManager::ResolvePathInfo(std::string_v
         }
         assetRoot = s_AssetRoot;
         epoch = s_AssetRootEpoch.load(std::memory_order_acquire);
+        cacheBelowLimit = (s_PathResolutionCache.size() < 4096u);
     }
 
     std::string filepathStr(filepath);
@@ -350,7 +352,7 @@ ResourceManager::ResolvedPathInfo ResourceManager::ResolvePathInfo(std::string_v
 
     std::error_code ec;
     const bool existsOnDisk = std::filesystem::exists(resolved, ec);
-    if (existsOnDisk || s_PathResolutionCache.size() < 4096u) {
+    if (existsOnDisk || cacheBelowLimit) {
         std::unique_lock lock(s_PathMutex);
         if (s_AssetRootEpoch.load(std::memory_order_acquire) == epoch &&
             (existsOnDisk || s_PathResolutionCache.size() < 4096u)) {
@@ -468,8 +470,8 @@ std::shared_ptr<Texture> ResourceManager::LoadTextureAsync(std::string_view file
         placeholder = std::move(candidate);
     }
 
-    s_ActiveAsyncLoads.fetch_add(1, std::memory_order_acq_rel);
     auto loadGuard = std::make_shared<ActiveLoadGuard>();
+    s_ActiveAsyncLoads.fetch_add(1, std::memory_order_acq_rel);
     ENGINE_CORE_INFO("ResourceManager: Dispatched async load for '{}' (placeholder ID: {})",
                      info.CacheKey, placeholder->GetRendererID());
 
