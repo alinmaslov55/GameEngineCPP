@@ -21,6 +21,8 @@ struct InputState {
     std::array<bool, SDL_SCANCODE_COUNT> CurrKeys{};
     std::array<bool, SDL_SCANCODE_COUNT> PrevKeys{};
     std::array<bool, SDL_SCANCODE_COUNT> LatchedKeysDown{};
+    std::array<uint64_t, SDL_SCANCODE_COUNT> KeyPressOrder{};
+    uint64_t NextKeyPressSeq = 1;
 
     std::array<bool, kMaxMouseButtons> CurrMouseButtons{};
     std::array<bool, kMaxMouseButtons> PrevMouseButtons{};
@@ -52,6 +54,8 @@ struct InputState {
         CurrKeys.fill(false);
         PrevKeys.fill(false);
         LatchedKeysDown.fill(false);
+        KeyPressOrder.fill(0);
+        NextKeyPressSeq = 1;
         CurrMouseButtons.fill(false);
         PrevMouseButtons.fill(false);
         LatchedMouseButtonsDown.fill(false);
@@ -216,6 +220,13 @@ void Input::Update() {
         if (s_State.LatchedKeysDown[k]) {
             s_State.CurrKeys[k] = true;
         }
+        if (s_State.CurrKeys[k]) {
+            if (!s_State.PrevKeys[k] && s_State.KeyPressOrder[k] == 0) {
+                s_State.KeyPressOrder[k] = s_State.NextKeyPressSeq++;
+            }
+        } else {
+            s_State.KeyPressOrder[k] = 0;
+        }
     }
     for (size_t b = 1; b < kMaxMouseButtons; ++b) {
         if (s_State.LatchedMouseButtonsDown[b]) {
@@ -244,11 +255,18 @@ void Input::OnKeyEvent(bool pressed) {
 }
 
 void Input::OnKeyEvent(SDL_Scancode key, bool pressed) {
+    if (!IsValidScancode(key)) {
+        return;
+    }
+    const size_t idx = static_cast<size_t>(key);
     if (pressed) {
         s_State.ActiveDeviceMode = InputDeviceMode::KeyboardMouse;
-        if (IsValidScancode(key)) {
-            s_State.LatchedKeysDown[static_cast<size_t>(key)] = true;
+        s_State.LatchedKeysDown[idx] = true;
+        if (!s_State.CurrKeys[idx] && s_State.KeyPressOrder[idx] == 0) {
+            s_State.KeyPressOrder[idx] = s_State.NextKeyPressSeq++;
         }
+    } else {
+        s_State.KeyPressOrder[idx] = 0;
     }
 }
 
@@ -506,11 +524,23 @@ glm::vec2 Input::ApplyRadialDeadzone(glm::vec2 rawStick, float deadzone) noexcep
 }
 
 glm::vec2 Input::GetMoveVector(float deadzone) {
-    glm::vec2 keyMove(0.0f);
-    if (IsKeyPressed(SDL_SCANCODE_D)) keyMove.x += 1.0f;
-    if (IsKeyPressed(SDL_SCANCODE_A)) keyMove.x -= 1.0f;
-    if (IsKeyPressed(SDL_SCANCODE_W)) keyMove.y += 1.0f;
-    if (IsKeyPressed(SDL_SCANCODE_S)) keyMove.y -= 1.0f;
+    auto resolveSocdAxis = [](SDL_Scancode negKey, SDL_Scancode posKey) noexcept -> float {
+        const bool negHeld = IsKeyPressed(negKey);
+        const bool posHeld = IsKeyPressed(posKey);
+        if (negHeld && posHeld) {
+            const uint64_t negSeq = s_State.KeyPressOrder[static_cast<size_t>(negKey)];
+            const uint64_t posSeq = s_State.KeyPressOrder[static_cast<size_t>(posKey)];
+            return (posSeq >= negSeq) ? 1.0f : -1.0f;
+        }
+        if (posHeld) return 1.0f;
+        if (negHeld) return -1.0f;
+        return 0.0f;
+    };
+
+    glm::vec2 keyMove(
+        resolveSocdAxis(SDL_SCANCODE_A, SDL_SCANCODE_D),
+        resolveSocdAxis(SDL_SCANCODE_S, SDL_SCANCODE_W)
+    );
 
     const float keyLenSq = keyMove.x * keyMove.x + keyMove.y * keyMove.y;
     if (keyLenSq > 1.0f) {
@@ -647,9 +677,16 @@ void Input::SetKeyStateForTesting(SDL_Scancode key, bool down) {
     if (!IsValidScancode(key)) {
         return;
     }
-    s_State.CurrKeys[static_cast<size_t>(key)] = down;
+    const size_t idx = static_cast<size_t>(key);
+    const bool wasDown = s_State.CurrKeys[idx];
+    s_State.CurrKeys[idx] = down;
     if (down) {
         s_State.ActiveDeviceMode = InputDeviceMode::KeyboardMouse;
+        if (!wasDown) {
+            s_State.KeyPressOrder[idx] = s_State.NextKeyPressSeq++;
+        }
+    } else {
+        s_State.KeyPressOrder[idx] = 0;
     }
 }
 

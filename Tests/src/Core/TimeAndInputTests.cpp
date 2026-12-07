@@ -572,5 +572,38 @@ TEST(InputActionMapTest, JsonScancodeFallbackAndOverflowSafety) {
     EXPECT_EQ(attackBinding->PadTriggerAxis, SDL_GAMEPAD_AXIS_INVALID);
 }
 
+TEST(InputTest, GetMoveVectorSocdLastKeyWins) {
+    ScopedInputSession input;
+
+    // Hold D -> +1 on X
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_D, true);
+    EXPECT_NEAR(Engine::Input::GetMoveVector().x, 1.0f, 1e-5f);
+
+    // Press A while D is still held -> A wins (-1 on X)
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_A, true);
+    EXPECT_NEAR(Engine::Input::GetMoveVector().x, -1.0f, 1e-5f);
+
+    // Release A while D is still held -> falls back to D (+1 on X)
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_A, false);
+    EXPECT_NEAR(Engine::Input::GetMoveVector().x, 1.0f, 1e-5f);
+
+    // Vertical axis: Hold W (+1), press S (-1 wins), release S (+1 resumes)
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_D, false);
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_W, true);
+    EXPECT_NEAR(Engine::Input::GetMoveVector().y, 1.0f, 1e-5f);
+
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_S, true);
+    EXPECT_NEAR(Engine::Input::GetMoveVector().y, -1.0f, 1e-5f);
+
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_S, false);
+    EXPECT_NEAR(Engine::Input::GetMoveVector().y, 1.0f, 1e-5f);
+}
+
 } // namespace
 

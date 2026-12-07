@@ -196,8 +196,16 @@ void PlayerController::FixedUpdate(float fixedDt) {
         ? glm::vec2(movement.x * m_EffectiveMoveSpeed, movement.z * m_EffectiveMoveSpeed)
         : glm::vec2(0.0f, 0.0f);
 
-    // Bounded acceleration preserves Box2D knockback impulses while giving crisp idle braking
-    const float maxAccel = isMoving ? 28.0f : 35.0f;
+    // Bounded acceleration preserves Box2D knockback impulses while giving crisp braking & counter-steering
+    float maxAccel = isMoving ? 28.0f : 35.0f;
+    if (isMoving && glm::dot(curVel, targetVel) < -1e-4f) {
+        // Preserve high-speed knockback impulses above effective move speed; snap-turn normal locomotion
+        const float curSpeedSq = glm::dot(curVel, curVel);
+        const float maxMoveSq = m_EffectiveMoveSpeed * m_EffectiveMoveSpeed;
+        if (curSpeedSq <= maxMoveSq * 1.15f) {
+            maxAccel = 60.0f;
+        }
+    }
     const float maxDeltaV = maxAccel * std::max(0.0f, fixedDt);
     const glm::vec2 dv = targetVel - curVel;
     const float dvLen = glm::length(dv);
