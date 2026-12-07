@@ -28,7 +28,7 @@
 | **`MOV-01`** | **Counter-Steering Acceleration & SOCD (Last-Key-Wins)** | All | **P0** | `DONE` | `Input.cpp`, `PlayerController.cpp` |
 | **`MOV-02`** | **Dodge Input Buffering, Velocity Curve & Wall-Slide** | All | **P0** | `DONE` | `PlayerController.h/.cpp`, `WeaponController.cpp` |
 | **`MOV-03`** | **Attack–Movement Coupling & Facing Lock Windows** | All | **P1** | `DONE` | `WeaponController.h/.cpp`, `PlayerController.cpp` |
-| **`MOV-04`** | **Input Binding Hygiene, Action Isolation & Radial Wheel Gate** | All | **P0** | `TODO` | `InputActionMap.cpp`, `UIRadialWheelComponent.cpp`, `StructurePlacerComponent.cpp`, `TorchComponent.cpp`, `SanctuaryStationComponent.cpp` |
+| **`MOV-04`** | **Input Binding Hygiene, Action Isolation & Radial Wheel Gate** | All | **P0** | `DONE` | `InputActionMap.cpp`, `UIRadialWheelComponent.cpp`, `StructurePlacerComponent.cpp`, `TorchComponent.cpp`, `SanctuaryStationComponent.cpp` |
 | **`MOV-05`** | **Cursor Foot-Deadzone & Anti-Spin Aim Hysteresis** | Mouse + KB | **P0** | `TODO` | `Input.cpp`, `PlayerController.cpp` |
 | **`MOV-06`** | **Distance-Weighted Cursor Camera Look-Ahead** | Mouse + KB | **P1** | `TODO` | `PlayerController.cpp`, `CameraComponent.cpp` |
 | **`MOV-07`** | **UI / Radial Wheel Pointer Input Consumption** | Mouse + KB | **P0** | `TODO` | `Input.h/.cpp`, `UIRadialWheelComponent.cpp`, `WeaponController.cpp` |
@@ -125,7 +125,7 @@ flowchart TD
   - Sprite `FlipX` never jitters backward mid-dodge or mid-cleave.
 
 #### `MOV-04` — Input Binding Hygiene, Action Isolation & Radial Wheel Gate
-- **Status:** `TODO` | **Priority:** `P0`
+- **Status:** `DONE` | **Priority:** `P0`
 - **Problem:**
   - `PlayerController::Awake()`, `TorchComponent::Awake()`, and `SanctuaryStationComponent::Awake()` unconditionally call `Input::BindAction(...)`, overwriting defaults from `InputActionMap::RegisterDefaults()` and any user-saved JSON bindings.
   - `StokeTorch` and `Interact` are both bound to `E` and `F` on keyboard, causing accidental torch stoking (burning wood) when interacting with sanctuary stations.

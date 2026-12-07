@@ -54,9 +54,12 @@ public:
 
     // Action Bindings & Radial Deadzone Locomotion
     static void BindAction(std::string_view actionName, const ActionBinding& binding);
+    static void BindActionIfUnbound(std::string_view actionName, const ActionBinding& binding);
     static void UnbindAction(std::string_view actionName);
     static void ClearActions();
     static const ActionBinding* GetActionBinding(std::string_view actionName);
+    static void SetGameplayInputBlocked(bool blocked) noexcept;
+    [[nodiscard]] static bool IsGameplayInputBlocked() noexcept;
 
     static bool IsActionPressed(std::string_view actionName);
     static bool IsActionJustPressed(std::string_view actionName);

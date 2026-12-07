@@ -197,12 +197,26 @@ void InputActionMap::RegisterDefaults() {
         .PadButton = SDL_GAMEPAD_BUTTON_WEST
     });
     BindAction("Dodge", ActionBinding{
-        .PrimaryKey = SDL_SCANCODE_LSHIFT,
-        .PadButton = SDL_GAMEPAD_BUTTON_EAST
+        .PrimaryKey = SDL_SCANCODE_SPACE,
+        .SecondaryKey = SDL_SCANCODE_LSHIFT,
+        .PadButton = SDL_GAMEPAD_BUTTON_SOUTH
     });
     BindAction("Interact", ActionBinding{
         .PrimaryKey = SDL_SCANCODE_E,
+        .PadButton = SDL_GAMEPAD_BUTTON_EAST
+    });
+    BindAction("StokeTorch", ActionBinding{
+        .PrimaryKey = SDL_SCANCODE_F,
         .PadButton = SDL_GAMEPAD_BUTTON_NORTH
+    });
+    BindAction("CastRune", ActionBinding{
+        .PrimaryKey = SDL_SCANCODE_Q,
+        .MouseButton = SDL_BUTTON_RIGHT,
+        .PadTriggerAxis = SDL_GAMEPAD_AXIS_LEFT_TRIGGER
+    });
+    BindAction("DropWheel", ActionBinding{
+        .PrimaryKey = SDL_SCANCODE_TAB,
+        .PadButton = SDL_GAMEPAD_BUTTON_LEFT_SHOULDER
     });
 }
 

@@ -19,7 +19,7 @@
 namespace Sandbox {
 
 void RuneCasterComponent::Awake() {
-    Engine::Input::BindAction("CastRune", {
+    Engine::Input::BindActionIfUnbound("CastRune", {
         .PrimaryKey = SDL_SCANCODE_Q,
         .SecondaryKey = SDL_SCANCODE_UNKNOWN,
         .MouseButton = SDL_BUTTON_RIGHT,
@@ -92,7 +92,7 @@ void RuneCasterComponent::Update(float deltaTime) {
     if (m_CooldownTimer > 0.0f) {
         m_CooldownTimer = std::max(0.0f, m_CooldownTimer - deltaTime);
     }
-    if (Engine::Input::IsActionJustPressed("CastRune")) {
+    if (!Engine::Input::IsGameplayInputBlocked() && Engine::Input::IsActionJustPressed("CastRune")) {
         TryCastRune();
     }
 }

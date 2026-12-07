@@ -16,9 +16,9 @@
 namespace Sandbox {
 
 void SanctuaryStationComponent::Awake() {
-    Engine::Input::BindAction("Interact", {
+    Engine::Input::BindActionIfUnbound("Interact", {
         .PrimaryKey = SDL_SCANCODE_E,
-        .SecondaryKey = SDL_SCANCODE_F,
+        .SecondaryKey = SDL_SCANCODE_UNKNOWN,
         .MouseButton = 0,
         .PadButton = SDL_GAMEPAD_BUTTON_EAST,
         .PadTriggerAxis = SDL_GAMEPAD_AXIS_INVALID

@@ -74,6 +74,7 @@ void UIRadialWheelComponent::Open() {
     IsOpen = true;
     ActiveWedge = -1;
     WasStickDeflected = false;
+    Input::SetGameplayInputBlocked(true);
 }
 
 void UIRadialWheelComponent::Close() {
@@ -82,6 +83,7 @@ void UIRadialWheelComponent::Close() {
     IsOpen = false;
     ActiveWedge = -1;
     WasStickDeflected = false;
+    Input::SetGameplayInputBlocked(false);
 }
 
 void UIRadialWheelComponent::Toggle() {
@@ -114,13 +116,6 @@ bool UIRadialWheelComponent::ConfirmSelection(int wedgeIndex) {
 
 void UIRadialWheelComponent::Update(float deltaTime) {
     (void)deltaTime;
-
-    // Toggle check (Tab or Gamepad Left Shoulder)
-    if (Input::IsKeyJustPressed(SDL_SCANCODE_TAB) ||
-        Input::IsGamepadButtonJustPressed(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)) {
-        Toggle();
-        return;
-    }
 
     if (!IsOpen) return;
 

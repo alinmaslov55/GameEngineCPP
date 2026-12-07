@@ -28,7 +28,7 @@
 namespace Sandbox {
 
 void StructurePlacerComponent::Awake() {
-    Engine::Input::BindAction("DropWheel", {
+    Engine::Input::BindActionIfUnbound("DropWheel", {
         .PrimaryKey = SDL_SCANCODE_TAB,
         .SecondaryKey = SDL_SCANCODE_UNKNOWN,
         .MouseButton = 0,

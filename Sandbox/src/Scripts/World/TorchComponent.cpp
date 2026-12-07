@@ -47,9 +47,9 @@ TorchComponent* TorchComponent::FindOnEntityOrChildren(Engine::GameObject* entit
 }
 
 void TorchComponent::Awake() {
-    Engine::Input::BindAction("StokeTorch", {
-        .PrimaryKey = SDL_SCANCODE_E,
-        .SecondaryKey = SDL_SCANCODE_F,
+    Engine::Input::BindActionIfUnbound("StokeTorch", {
+        .PrimaryKey = SDL_SCANCODE_F,
+        .SecondaryKey = SDL_SCANCODE_UNKNOWN,
         .MouseButton = 0,
         .PadButton = SDL_GAMEPAD_BUTTON_NORTH,
         .PadTriggerAxis = SDL_GAMEPAD_AXIS_INVALID

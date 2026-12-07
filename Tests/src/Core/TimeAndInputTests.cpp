@@ -605,5 +605,27 @@ TEST(InputTest, GetMoveVectorSocdLastKeyWins) {
     EXPECT_NEAR(Engine::Input::GetMoveVector().y, 1.0f, 1e-5f);
 }
 
+TEST(InputTest, BindActionIfUnboundPreservesExistingAndGameplayGateToggles) {
+    ScopedInputSession input;
+
+    Engine::ActionBinding custom;
+    custom.PrimaryKey = SDL_SCANCODE_V;
+    Engine::Input::BindAction("Interact", custom);
+
+    Engine::ActionBinding fallback;
+    fallback.PrimaryKey = SDL_SCANCODE_E;
+    Engine::Input::BindActionIfUnbound("Interact", fallback);
+
+    const auto* bound = Engine::Input::GetActionBinding("Interact");
+    ASSERT_NE(bound, nullptr);
+    EXPECT_EQ(bound->PrimaryKey, SDL_SCANCODE_V);
+
+    EXPECT_FALSE(Engine::Input::IsGameplayInputBlocked());
+    Engine::Input::SetGameplayInputBlocked(true);
+    EXPECT_TRUE(Engine::Input::IsGameplayInputBlocked());
+    Engine::Input::SetGameplayInputBlocked(false);
+    EXPECT_FALSE(Engine::Input::IsGameplayInputBlocked());
+}
+
 } // namespace
 

@@ -39,6 +39,7 @@ struct InputState {
 
     InputDeviceMode ActiveDeviceMode = InputDeviceMode::KeyboardMouse;
     bool GamepadConnectedForTesting = false;
+    bool GameplayInputBlocked = false;
 
     glm::vec2 ViewportTopLeft{ 0.0f, 0.0f };
     glm::vec2 ViewportSize{ 0.0f, 0.0f };
@@ -69,6 +70,7 @@ struct InputState {
         PrevPadAxes.fill(0.0f);
         ActiveDeviceMode = InputDeviceMode::KeyboardMouse;
         GamepadConnectedForTesting = false;
+        GameplayInputBlocked = false;
         ViewportTopLeft = { 0.0f, 0.0f };
         ViewportSize = { 0.0f, 0.0f };
         LastRumbleLow01 = 0.0f;
@@ -476,6 +478,20 @@ float Input::GetGamepadAxis(SDL_GamepadAxis axis) {
 
 void Input::BindAction(std::string_view actionName, const ActionBinding& binding) {
     s_State.Actions.BindAction(actionName, binding);
+}
+
+void Input::BindActionIfUnbound(std::string_view actionName, const ActionBinding& binding) {
+    if (!s_State.Actions.GetBinding(actionName)) {
+        s_State.Actions.BindAction(actionName, binding);
+    }
+}
+
+void Input::SetGameplayInputBlocked(bool blocked) noexcept {
+    s_State.GameplayInputBlocked = blocked;
+}
+
+bool Input::IsGameplayInputBlocked() noexcept {
+    return s_State.GameplayInputBlocked;
 }
 
 void Input::UnbindAction(std::string_view actionName) {

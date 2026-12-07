@@ -26,7 +26,7 @@ namespace Sandbox {
 
 void PlayerController::Awake() {
     ENGINE_INFO("PlayerController initialized (GAM-01 Brawler Mode)");
-    Engine::Input::BindAction("Dodge", {
+    Engine::Input::BindActionIfUnbound("Dodge", {
         .PrimaryKey = SDL_SCANCODE_SPACE,
         .SecondaryKey = SDL_SCANCODE_LSHIFT,
         .MouseButton = 0,
@@ -50,6 +50,9 @@ void PlayerController::Awake() {
 }
 
 glm::vec3 PlayerController::GetMovementInput() const {
+    if (Engine::Input::IsGameplayInputBlocked()) {
+        return glm::vec3(0.0f);
+    }
     const glm::vec2 moveInput = Engine::Input::GetMoveVector(0.20f);
     const float inputLenSq = moveInput.x * moveInput.x + moveInput.y * moveInput.y;
     if (inputLenSq <= 1e-5f) {
@@ -268,7 +271,7 @@ void PlayerController::Update(float deltaTime) {
     }
 
     // Dodge Roll (Space / Left Shift / Gamepad A) with 120ms input buffer
-    if (Engine::Input::IsActionJustPressed("Dodge")) {
+    if (!Engine::Input::IsGameplayInputBlocked() && Engine::Input::IsActionJustPressed("Dodge")) {
         const glm::vec2 dashDir = isMoving
             ? glm::normalize(glm::vec2(movement.x, movement.z))
             : m_AimDirectionXZ;

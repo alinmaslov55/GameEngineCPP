@@ -27,7 +27,7 @@
 namespace Sandbox {
 
 void WeaponController::Awake() {
-    Engine::Input::BindAction("Attack", {
+    Engine::Input::BindActionIfUnbound("Attack", {
         .PrimaryKey = SDL_SCANCODE_J,
         .SecondaryKey = SDL_SCANCODE_UNKNOWN,
         .MouseButton = SDL_BUTTON_LEFT,
@@ -139,7 +139,7 @@ void WeaponController::Update(float deltaTime) {
         return;
     }
 
-    if (Engine::Input::IsActionJustPressed("Attack")) {
+    if (!Engine::Input::IsGameplayInputBlocked() && Engine::Input::IsActionJustPressed("Attack")) {
         RequestAttack();
     }
 
