@@ -30,7 +30,8 @@ void PlayerController::Awake() {
         .PrimaryKey = SDL_SCANCODE_SPACE,
         .SecondaryKey = SDL_SCANCODE_LSHIFT,
         .MouseButton = 0,
-        .PadButton = SDL_GAMEPAD_BUTTON_SOUTH,
+        .PadButton = SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
+        .SecondaryPadButton = SDL_GAMEPAD_BUTTON_SOUTH,
         .PadTriggerAxis = SDL_GAMEPAD_AXIS_INVALID
     });
 

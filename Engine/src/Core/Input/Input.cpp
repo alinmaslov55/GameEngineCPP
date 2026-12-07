@@ -156,6 +156,9 @@ bool EvaluateBinding(const ActionBinding& binding, bool usePrevious) noexcept {
     if (IsValidGamepadButton(binding.PadButton) && padBtns[static_cast<size_t>(binding.PadButton)]) {
         return true;
     }
+    if (IsValidGamepadButton(binding.SecondaryPadButton) && padBtns[static_cast<size_t>(binding.SecondaryPadButton)]) {
+        return true;
+    }
     if (IsValidGamepadAxis(binding.PadTriggerAxis) &&
         padAxes[static_cast<size_t>(binding.PadTriggerAxis)] > kTriggerPressThreshold) {
         return true;

@@ -29,10 +29,10 @@ namespace Sandbox {
 void WeaponController::Awake() {
     Engine::Input::BindActionIfUnbound("Attack", {
         .PrimaryKey = SDL_SCANCODE_J,
-        .SecondaryKey = SDL_SCANCODE_UNKNOWN,
+        .SecondaryKey = SDL_SCANCODE_RETURN,
         .MouseButton = SDL_BUTTON_LEFT,
         .PadButton = SDL_GAMEPAD_BUTTON_WEST,
-        .PadTriggerAxis = SDL_GAMEPAD_AXIS_INVALID
+        .PadTriggerAxis = SDL_GAMEPAD_AXIS_RIGHT_TRIGGER
     });
     EquipWeapon(InitialWeaponId);
 }

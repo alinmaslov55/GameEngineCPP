@@ -17,6 +17,7 @@ struct ActionBinding {
     SDL_Scancode SecondaryKey = SDL_SCANCODE_UNKNOWN;
     int MouseButton = 0; // 0 = none, SDL_BUTTON_LEFT, SDL_BUTTON_RIGHT, etc.
     SDL_GamepadButton PadButton = SDL_GAMEPAD_BUTTON_INVALID;
+    SDL_GamepadButton SecondaryPadButton = SDL_GAMEPAD_BUTTON_INVALID;
     SDL_GamepadAxis PadTriggerAxis = SDL_GAMEPAD_AXIS_INVALID; // > 0.5f threshold for LT/RT
 
     bool operator==(const ActionBinding&) const = default;

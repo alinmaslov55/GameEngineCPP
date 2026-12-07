@@ -32,6 +32,11 @@ nlohmann::json SerializeBinding(const ActionBinding& binding) {
         : nullptr;
     j["padButton"] = (padBtnName && padBtnName[0] != '\0') ? std::string(padBtnName) : std::string();
 
+    const char* secPadBtnName = InputActionMap::IsValidGamepadButton(binding.SecondaryPadButton)
+        ? SDL_GetGamepadStringForButton(binding.SecondaryPadButton)
+        : nullptr;
+    j["secondaryPadButton"] = (secPadBtnName && secPadBtnName[0] != '\0') ? std::string(secPadBtnName) : std::string();
+
     const char* padAxisName = InputActionMap::IsValidGamepadAxis(binding.PadTriggerAxis)
         ? SDL_GetGamepadStringForAxis(binding.PadTriggerAxis)
         : nullptr;
@@ -76,12 +81,12 @@ SDL_Scancode ParseScancodeField(const nlohmann::json& j, const char* idKey, cons
     return SDL_SCANCODE_UNKNOWN;
 }
 
-SDL_GamepadButton ParseGamepadButtonField(const nlohmann::json& j) {
-    if (!j.contains("padButton")) {
+SDL_GamepadButton ParseGamepadButtonField(const nlohmann::json& j, const char* key = "padButton") {
+    if (!j.contains(key)) {
         return SDL_GAMEPAD_BUTTON_INVALID;
     }
     try {
-        const auto& val = j.at("padButton");
+        const auto& val = j.at(key);
         if (val.is_string()) {
             const std::string& str = val.get_ref<const std::string&>();
             if (str.empty()) {
@@ -205,12 +210,14 @@ void InputActionMap::RegisterDefaults() {
         .PrimaryKey = SDL_SCANCODE_J,
         .SecondaryKey = SDL_SCANCODE_RETURN,
         .MouseButton = SDL_BUTTON_LEFT,
-        .PadButton = SDL_GAMEPAD_BUTTON_WEST
+        .PadButton = SDL_GAMEPAD_BUTTON_WEST,
+        .PadTriggerAxis = SDL_GAMEPAD_AXIS_RIGHT_TRIGGER
     });
     BindAction("Dodge", ActionBinding{
         .PrimaryKey = SDL_SCANCODE_SPACE,
         .SecondaryKey = SDL_SCANCODE_LSHIFT,
-        .PadButton = SDL_GAMEPAD_BUTTON_SOUTH
+        .PadButton = SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
+        .SecondaryPadButton = SDL_GAMEPAD_BUTTON_SOUTH
     });
     BindAction("Interact", ActionBinding{
         .PrimaryKey = SDL_SCANCODE_E,
@@ -283,7 +290,8 @@ bool InputActionMap::DeserializeFromString(std::string_view jsonStr) {
                     ? static_cast<int>(btn)
                     : 0;
             }
-            binding.PadButton = ParseGamepadButtonField(entry);
+            binding.PadButton = ParseGamepadButtonField(entry, "padButton");
+            binding.SecondaryPadButton = ParseGamepadButtonField(entry, "secondaryPadButton");
             binding.PadTriggerAxis = ParseGamepadAxisField(entry);
             parsed.emplace(actionName, binding);
         } catch (const std::exception& e) {

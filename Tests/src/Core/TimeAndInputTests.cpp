@@ -761,5 +761,31 @@ TEST(InputTest, RightStickStickyAimHoldPreventsLeftStickSnapBack) {
     EXPECT_NEAR(aimExpired.x, -1.0f, 1e-3f);
 }
 
+TEST(InputTest, TwinStickGamepadLayoutRTAndRBWithFaceFallbacks) {
+    ScopedInputSession input;
+    Engine::Input::SetGamepadConnectedForTesting(true);
+
+    // RT triggers Attack; X also triggers Attack
+    Engine::Input::BeginFrame();
+    Engine::Input::SetGamepadAxisStateForTesting(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 0.75f);
+    EXPECT_TRUE(Engine::Input::IsActionPressed("Attack"));
+
+    Engine::Input::BeginFrame();
+    Engine::Input::SetGamepadAxisStateForTesting(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 0.0f);
+    Engine::Input::SetGamepadButtonStateForTesting(SDL_GAMEPAD_BUTTON_WEST, true);
+    EXPECT_TRUE(Engine::Input::IsActionPressed("Attack"));
+    Engine::Input::SetGamepadButtonStateForTesting(SDL_GAMEPAD_BUTTON_WEST, false);
+
+    // RB triggers Dodge; South (A) also triggers Dodge
+    Engine::Input::BeginFrame();
+    Engine::Input::SetGamepadButtonStateForTesting(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, true);
+    EXPECT_TRUE(Engine::Input::IsActionPressed("Dodge"));
+    Engine::Input::SetGamepadButtonStateForTesting(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, false);
+
+    Engine::Input::BeginFrame();
+    Engine::Input::SetGamepadButtonStateForTesting(SDL_GAMEPAD_BUTTON_SOUTH, true);
+    EXPECT_TRUE(Engine::Input::IsActionPressed("Dodge"));
+}
+
 } // namespace
 

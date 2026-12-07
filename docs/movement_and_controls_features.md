@@ -36,7 +36,7 @@
 | **`MOV-09`** | **Rebindable Movement, Arrow-Key / Twin-Stick Keyboard Layouts** | Keyboard-Only | **P0** | `DONE` | `Input.h/.cpp`, `InputActionMap.cpp`, `UIRadialWheelComponent.cpp` |
 | **`MOV-10`** | **8-Way Aim Smoothing, Strafe-Lock & Forward Cone Aim-Assist** | Keyboard-Only | **P1** | `DONE` | `PlayerController.cpp`, `WeaponController.cpp`, `InputActionMap.cpp` |
 | **`MOV-11`** | **Right-Stick Sticky Aim Hold (Anti-Snap-Back Kiting)** | Controller | **P0** | `DONE` | `Input.cpp`, `PlayerController.cpp` |
-| **`MOV-12`** | **Twin-Stick Trigger/Bumper Combat Layout (`RT` / `RB`)** | Controller | **P0** | `TODO` | `InputActionMap.cpp`, `WeaponController.cpp`, `PlayerController.cpp` |
+| **`MOV-12`** | **Twin-Stick Trigger/Bumper Combat Layout (`RT` / `RB`)** | Controller | **P0** | `DONE` | `InputActionMap.h/.cpp`, `Input.cpp`, `WeaponController.cpp`, `PlayerController.cpp` |
 | **`MOV-13`** | **Outer Deadzone, Non-Linear Stick Curve & Radial Wheel Stick Fix** | Controller | **P1** | `TODO` | `Input.cpp`, `UIRadialWheelComponent.cpp` |
 | **`MOV-14`** | **Trigger Hysteresis & Rumble-Proof Device Switching** | Controller | **P0** | `TODO` | `Input.cpp` |
 | **`MOV-15`** | **Stick-Scaled Look-Ahead, Subtle Target Magnetism & Movement Haptics** | Controller | **P2** | `TODO` | `PlayerController.cpp`, `WeaponController.cpp`, `StructurePlacerComponent.cpp` |
@@ -229,7 +229,7 @@ flowchart TD
   - Running left (LS left) while aiming right (RS right) and releasing RS to tap Attack or Dodge keeps aim pointing right instead of snapping left.
 
 #### `MOV-12` — Twin-Stick Trigger/Bumper Combat Layout (`RT` / `RB`)
-- **Status:** `TODO` | **Priority:** `P0`
+- **Status:** `DONE` | **Priority:** `P0`
 - **Problem:**
   - `Attack` (`West/X`) and `Dodge` (`South/A`) require lifting the right thumb off the Right Stick, while `Right Trigger (RT)` and `Right Bumper (RB)` are completely unbound.
 - **Feature Requirements:**
