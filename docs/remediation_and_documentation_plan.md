@@ -756,7 +756,7 @@ c:\DEV\GameEngineCPP\docs\
 ---
 
 #### `DOC-04` — 2.5D Box2D Physics (`XZ` + `Y`-Arc), Spatial Queries & Particle/Decal Manual (`docs/architecture/03_25d_physics_and_particles.md`)
-- **Status:** `TODO` | **Priority:** `P1` | **Wave:** `W3`
+- **Status:** `DONE` | **Priority:** `P1` | **Wave:** `W3`
 - **Dependencies:** Hard: `FIX-PHY-04`, `FIX-VFX-01`
 - **Deliverable Specification:**
   - Mathematical mapping between 3D world space $(X, Y, Z)$ and Box2D v3 ground plane $(x, z)$ + analytical vertical $Y$-parabola (`PHY-01`), including yaw angle convention ($\theta_{\text{box2d}} = -\theta_{\text{world}, y}$).
