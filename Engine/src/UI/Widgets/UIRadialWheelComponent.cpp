@@ -150,9 +150,9 @@ void UIRadialWheelComponent::Update(float deltaTime) {
         }
     }
 
-    // Stick resolution (Right stick prioritized, Left stick fallback)
-    const glm::vec2 rStick(Input::GetGamepadAxis(SDL_GAMEPAD_AXIS_RIGHTX), -Input::GetGamepadAxis(SDL_GAMEPAD_AXIS_RIGHTY));
-    const glm::vec2 lStick(Input::GetGamepadAxis(SDL_GAMEPAD_AXIS_LEFTX),  -Input::GetGamepadAxis(SDL_GAMEPAD_AXIS_LEFTY));
+    // Stick resolution (Right stick prioritized, Left stick fallback, radial deadzone)
+    const glm::vec2 rStick = Input::GetGamepadStick(true, 0.20f, 0.92f, 1.0f);
+    const glm::vec2 lStick = Input::GetGamepadStick(false, 0.20f, 0.92f, 1.0f);
     const glm::vec2 stick = (glm::length(rStick) >= glm::length(lStick)) ? rStick : lStick;
     const float stickMag = glm::length(stick);
 

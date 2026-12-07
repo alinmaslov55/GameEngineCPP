@@ -84,7 +84,14 @@ public:
     static bool IsActionJustPressed(std::string_view actionName);
     static bool IsActionJustReleased(std::string_view actionName);
 
-    static glm::vec2 ApplyRadialDeadzone(glm::vec2 rawStick, float deadzone = 0.20f) noexcept;
+    static glm::vec2 ApplyRadialDeadzone(glm::vec2 rawStick,
+                                         float innerDeadzone = 0.20f,
+                                         float outerDeadzone = 1.0f,
+                                         float responseExponent = 1.0f) noexcept;
+    [[nodiscard]] static glm::vec2 GetGamepadStick(bool rightStick,
+                                                   float innerDeadzone = 0.15f,
+                                                   float outerDeadzone = 0.92f,
+                                                   float responseExponent = 1.6f) noexcept;
     static glm::vec2 GetMoveVector(float deadzone = 0.20f);
 
     // Viewport-Aware Ground Raycasting, Unified Aim Resolver & Haptics

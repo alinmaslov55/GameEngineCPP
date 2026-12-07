@@ -652,22 +652,41 @@ bool Input::IsActionJustReleased(std::string_view actionName) {
     return binding ? (EvaluateBinding(*binding, true) && !EvaluateBinding(*binding, false)) : false;
 }
 
-glm::vec2 Input::ApplyRadialDeadzone(glm::vec2 rawStick, float deadzone) noexcept {
-    if (!std::isfinite(rawStick.x) || !std::isfinite(rawStick.y) || !std::isfinite(deadzone)) {
+glm::vec2 Input::ApplyRadialDeadzone(glm::vec2 rawStick,
+                                     float innerDeadzone,
+                                     float outerDeadzone,
+                                     float responseExponent) noexcept {
+    if (!std::isfinite(rawStick.x) || !std::isfinite(rawStick.y) ||
+        !std::isfinite(innerDeadzone) || !std::isfinite(outerDeadzone) || !std::isfinite(responseExponent)) {
         return glm::vec2(0.0f);
     }
-    if (deadzone >= 1.0f) {
+    if (innerDeadzone >= 1.0f) {
         return glm::vec2(0.0f);
     }
 
-    const float d = std::max(0.0f, deadzone);
+    const float d = std::max(0.0f, innerDeadzone);
+    const float outer = std::clamp(outerDeadzone, d + 1e-4f, 1.0f);
+    const float exp = std::max(0.1f, responseExponent);
     const float m = std::sqrt(rawStick.x * rawStick.x + rawStick.y * rawStick.y);
     if (m < d || m <= 1e-6f) {
         return glm::vec2(0.0f);
     }
 
-    const float remappedMagnitude = std::min(1.0f, (m - d) / (1.0f - d));
-    return (rawStick / m) * remappedMagnitude;
+    const float linear = std::clamp((m - d) / (outer - d), 0.0f, 1.0f);
+    const float curved = std::pow(linear, exp);
+    return (rawStick / m) * curved;
+}
+
+glm::vec2 Input::GetGamepadStick(bool rightStick,
+                                 float innerDeadzone,
+                                 float outerDeadzone,
+                                 float responseExponent) noexcept {
+    if (!IsGamepadConnected()) {
+        return glm::vec2(0.0f);
+    }
+    const float rawX = s_State.CurrPadAxes[rightStick ? SDL_GAMEPAD_AXIS_RIGHTX : SDL_GAMEPAD_AXIS_LEFTX];
+    const float rawY = -s_State.CurrPadAxes[rightStick ? SDL_GAMEPAD_AXIS_RIGHTY : SDL_GAMEPAD_AXIS_LEFTY];
+    return ApplyRadialDeadzone({ rawX, rawY }, innerDeadzone, outerDeadzone, responseExponent);
 }
 
 static uint64_t MaxHeldActionKeySeq(std::string_view actionName, SDL_Scancode fallbackKey) noexcept {
@@ -715,7 +734,7 @@ glm::vec2 Input::GetMoveVector(float deadzone) {
     if (IsGamepadConnected()) {
         const float rawX = s_State.CurrPadAxes[SDL_GAMEPAD_AXIS_LEFTX];
         const float rawY = -s_State.CurrPadAxes[SDL_GAMEPAD_AXIS_LEFTY];
-        stickMove = ApplyRadialDeadzone({ rawX, rawY }, deadzone);
+        stickMove = ApplyRadialDeadzone({ rawX, rawY }, std::min(deadzone, 0.15f), 0.92f, 1.6f);
     }
 
     const float stickLenSq = stickMove.x * stickMove.x + stickMove.y * stickMove.y;

@@ -226,8 +226,9 @@ TEST(InputTest, RadialDeadzoneMathAndContinuity) {
     Engine::Input::SetGamepadAxisStateForTesting(SDL_GAMEPAD_AXIS_LEFTY, -0.5f);
 
     const glm::vec2 stickDiag = Engine::Input::GetMoveVector(kDeadzone);
-    EXPECT_NEAR(stickDiag.x, midDiag.x, 1e-5f);
-    EXPECT_NEAR(stickDiag.y, midDiag.y, 1e-5f);
+    const glm::vec2 expectedDiag = Engine::Input::ApplyRadialDeadzone({ 0.50f, 0.50f }, std::min(kDeadzone, 0.15f), 0.92f, 1.6f);
+    EXPECT_NEAR(stickDiag.x, expectedDiag.x, 1e-5f);
+    EXPECT_NEAR(stickDiag.y, expectedDiag.y, 1e-5f);
 }
 
 TEST(InputTest, ActionBindingsMultiInputAndTriggerEdges) {
@@ -785,6 +786,20 @@ TEST(InputTest, TwinStickGamepadLayoutRTAndRBWithFaceFallbacks) {
     Engine::Input::BeginFrame();
     Engine::Input::SetGamepadButtonStateForTesting(SDL_GAMEPAD_BUTTON_SOUTH, true);
     EXPECT_TRUE(Engine::Input::IsActionPressed("Dodge"));
+}
+
+TEST(InputTest, OuterDeadzoneAndNonLinearStickCurve) {
+    // Diagonal 0.92 magnitude saturates to 1.0
+    const glm::vec2 diag(0.92f / std::sqrt(2.0f), 0.92f / std::sqrt(2.0f));
+    const glm::vec2 outFull = Engine::Input::ApplyRadialDeadzone(diag, 0.15f, 0.92f, 1.6f);
+    EXPECT_NEAR(glm::length(outFull), 1.0f, 1e-4f);
+
+    // Mid-range tilt (0.50) is attenuated by exponent 1.6 compared to linear
+    const glm::vec2 mid(0.50f, 0.0f);
+    const glm::vec2 outMid = Engine::Input::ApplyRadialDeadzone(mid, 0.15f, 0.92f, 1.6f);
+    const float linearMid = (0.50f - 0.15f) / (0.92f - 0.15f);
+    EXPECT_LT(outMid.x, linearMid);
+    EXPECT_NEAR(outMid.x, std::pow(linearMid, 1.6f), 1e-4f);
 }
 
 } // namespace
