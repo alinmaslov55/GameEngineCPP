@@ -723,7 +723,7 @@ c:\DEV\GameEngineCPP\docs\
 ---
 
 #### `DOC-01` — Master Engine Architecture & *"Life of a Frame"* Execution Guide (`docs/README.md`)
-- **Status:** `TODO` | **Priority:** `P1` | **Wave:** `W3`
+- **Status:** `DONE` | **Priority:** `P1` | **Wave:** `W3`
 - **Dependencies:** Hard: `FIX-CORE-02`, `FIX-ECS-02` | Unlocks: Master Documentation Entrypoint
 - **Deliverable Specification (`docs/README.md`):**
   1. **System Architecture Map:** High-level Mermaid `flowchart TD` connecting `Core`, `Scene/ECS`, `PhysicsWorld2D`, `TerrainChunkManager`, `SceneRenderer`, `AudioManager`/`MusicDirector`, `UICanvas`, `DataRegistry`/`SaveManager`, and `Sandbox/Editor`.
