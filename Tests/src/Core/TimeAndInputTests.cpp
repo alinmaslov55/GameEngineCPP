@@ -836,5 +836,43 @@ TEST(InputTest, TriggerHysteresisPreventsChatterAndRumbleProofMouseSwitch) {
     }
 }
 
+TEST(InputTest, PauseAndUICancelDefaultBindingsEdgeTrigger) {
+    ScopedInputSession input;
+    Engine::Input::SetGamepadConnectedForTesting(true);
+
+    const auto* pauseBinding = Engine::Input::GetActionBinding("Pause");
+    ASSERT_NE(pauseBinding, nullptr);
+    EXPECT_EQ(pauseBinding->PrimaryKey, SDL_SCANCODE_ESCAPE);
+    EXPECT_EQ(pauseBinding->PadButton, SDL_GAMEPAD_BUTTON_START);
+
+    const auto* cancelBinding = Engine::Input::GetActionBinding("UICancel");
+    ASSERT_NE(cancelBinding, nullptr);
+    EXPECT_EQ(cancelBinding->PrimaryKey, SDL_SCANCODE_ESCAPE);
+    EXPECT_EQ(cancelBinding->PadButton, SDL_GAMEPAD_BUTTON_EAST);
+
+    // Escape triggers both Pause and UICancel once on press
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, true);
+    EXPECT_TRUE(Engine::Input::IsActionJustPressed("Pause"));
+    EXPECT_TRUE(Engine::Input::IsActionJustPressed("UICancel"));
+
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, false);
+    EXPECT_FALSE(Engine::Input::IsActionPressed("Pause"));
+    EXPECT_FALSE(Engine::Input::IsActionPressed("UICancel"));
+
+    // Gamepad Start triggers Pause (not UICancel); Gamepad East (B) triggers UICancel (not Pause)
+    Engine::Input::BeginFrame();
+    Engine::Input::SetGamepadButtonStateForTesting(SDL_GAMEPAD_BUTTON_START, true);
+    EXPECT_TRUE(Engine::Input::IsActionJustPressed("Pause"));
+    EXPECT_FALSE(Engine::Input::IsActionJustPressed("UICancel"));
+
+    Engine::Input::BeginFrame();
+    Engine::Input::SetGamepadButtonStateForTesting(SDL_GAMEPAD_BUTTON_START, false);
+    Engine::Input::SetGamepadButtonStateForTesting(SDL_GAMEPAD_BUTTON_EAST, true);
+    EXPECT_FALSE(Engine::Input::IsActionJustPressed("Pause"));
+    EXPECT_TRUE(Engine::Input::IsActionJustPressed("UICancel"));
+}
+
 } // namespace
 

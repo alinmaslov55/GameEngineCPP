@@ -612,4 +612,74 @@ TEST(UIWidgetsTest, UILabelCachesLayoutAndUIPanelReusesQuadScratch) {
     EXPECT_EQ(scratch.capacity(), cap);
 }
 
+TEST(UIButtonComponentTest, LeftStickDebouncedNavigationPausedAndAutoFocus) {
+    Engine::Time::Reset();
+    Engine::Input::Init();
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Engine::Input::BeginFrame();
+    Engine::Input::SetGamepadConnectedForTesting(true);
+    Engine::Time::SetTimeScale(0.0f); // Simulate paused menu where scaled dt == 0
+    Engine::Time::SetMockDeltaTime(0.10f);
+    Engine::Time::Update();
+
+    Engine::Scene scene("StickNavScene");
+    auto* go0 = scene.CreateGameObject("Btn0");
+    auto* go1 = scene.CreateGameObject("Btn1");
+    auto* go2 = scene.CreateGameObject("Btn2");
+    auto* btn0 = go0->AddComponent<Engine::UIButtonComponent>();
+    auto* btn1 = go1->AddComponent<Engine::UIButtonComponent>();
+    auto* btn2 = go2->AddComponent<Engine::UIButtonComponent>();
+    btn0->SetNeighbors(go2->GetUUID(), go1->GetUUID(), 0, 0);
+    btn1->SetNeighbors(go0->GetUUID(), go2->GetUUID(), 0, 0);
+    btn2->SetNeighbors(go1->GetUUID(), go0->GetUUID(), 0, 0);
+
+    // EnsureDefaultFocusInNonPointerMode selects Btn0 when connected to Gamepad
+    EXPECT_TRUE(Engine::UIButtonComponent::EnsureDefaultFocusInNonPointerMode(scene));
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), btn0);
+
+    // Frame 1: Hold Left Stick Down (SDL +LEFTY = +0.85) -> steps once to Btn1
+    Engine::Input::BeginFrame();
+    Engine::Time::Update();
+    Engine::Input::SetGamepadAxisStateForTesting(SDL_GAMEPAD_AXIS_LEFTY, 0.85f);
+    scene.Update(0.0f);
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), btn1);
+
+    // Frame 2 (+0.10s unscaled, < 0.22s debounce): stays on Btn1
+    Engine::Input::BeginFrame();
+    Engine::Time::Update();
+    scene.Update(0.0f);
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), btn1);
+
+    // Frame 3 (+0.10s unscaled = 0.20s cumulative, < 0.22s): still on Btn1
+    Engine::Input::BeginFrame();
+    Engine::Time::Update();
+    scene.Update(0.0f);
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), btn1);
+
+    // Frame 4 (+0.10s unscaled = 0.30s cumulative, >= 0.22s): repeats once to Btn2
+    Engine::Input::BeginFrame();
+    Engine::Time::Update();
+    scene.Update(0.0f);
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), btn2);
+
+    // Returning stick to neutral then tilting again steps immediately without waiting for debounce
+    Engine::Input::BeginFrame();
+    Engine::Time::Update();
+    Engine::Input::SetGamepadAxisStateForTesting(SDL_GAMEPAD_AXIS_LEFTY, 0.0f);
+    scene.Update(0.0f);
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), btn2);
+
+    Engine::Input::BeginFrame();
+    Engine::Time::Update();
+    Engine::Input::SetGamepadAxisStateForTesting(SDL_GAMEPAD_AXIS_LEFTY, 0.85f);
+    scene.Update(0.0f);
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), btn0);
+
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Engine::Input::SetGamepadConnectedForTesting(false);
+    Engine::Time::Reset();
+}
+
 } // namespace

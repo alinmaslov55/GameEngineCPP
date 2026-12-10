@@ -82,7 +82,7 @@ A direct inspection of `Engine/` and `Sandbox/` shows a strong low-level foundat
 | ID | Feature Name | Track | Priority | Current Status | Primary Files |
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | **`UIX-05`** | **Default BMFont, Centered Label Layout & Menu Widget Toolkit** | Shared UI | **P0** | `DONE` | `Font.h/.cpp`, `SceneRenderer.cpp`, `UIWidgetBuilder.h/.cpp`, `Sandbox/assets/fonts/` |
-| **`UIX-06`** | **Pause/Cancel Actions, Stick Focus Navigation & `MenuOverlayStack`** | Shared UI | **P0** | `PARTIAL` | `InputActionMap.cpp`, `UIButtonComponent.cpp`, `MenuOverlayStack.h/.cpp` *(new)*, `SimulationPauseStack.cpp` |
+| **`UIX-06`** | **Pause/Cancel Actions, Stick Focus Navigation & `MenuOverlayStack`** | Shared UI | **P0** | `DONE` | `InputActionMap.cpp`, `UIButtonComponent.cpp`, `MenuOverlayStack.h/.cpp`, `SimulationPauseStack.cpp` |
 | **`UIX-07`** | **Confirmation Modal, Save Toast & Shared `SettingsMenuOverlay`** | Shared UI | **P1** | `PARTIAL` | `ConfirmModalOverlay.h/.cpp` *(new)*, `ToastNotificationOverlay.h/.cpp` *(new)*, `SettingsMenuOverlay.h/.cpp` *(new)* |
 | **`SAV-03`** | **Global `user_settings.json` Split & `SaveSlotMetadata` API** | Save System | **P0** | `PARTIAL` | `SaveManager.h/.cpp`, `Input.h/.cpp` |
 | **`SAV-04`** | **Mid-Run `ActiveRunSnapshot` Serialization (Schema v2)** | Save System | **P0** | `TODO` | `SaveManager.h/.cpp`, `RunSessionManager.h/.cpp`, `AlphaRunScene.cpp` |
@@ -182,7 +182,7 @@ flowchart TD
   - `WidgetBuilder::WireVerticalFocus` connects `Up`/`Down` neighbor UUIDs with optional wrap-around.
 
 #### `UIX-06` — Pause/Cancel Actions, Stick Focus Navigation & `MenuOverlayStack`
-- **Status:** `PARTIAL` | **Priority:** `P0` | **Dependencies:** None
+- **Status:** `DONE` | **Priority:** `P0` | **Dependencies:** None
 - **Current State:** `UIButtonComponent` handles `W/S/A/D`, `Arrows`, `D-Pad`, `Enter/Space/South`, and mouse hover/click ([UIButtonComponent.cpp#L221-L275](../Engine/src/UI/Widgets/UIButtonComponent.cpp#L221-L275)), and `IUIOverlay` exists. Missing: `"Pause"` / `"UICancel"` actions, gamepad Left Stick menu navigation, initial focus assignment, and a coordinated modal overlay stack.
 - **Specification:**
   1. Register `"Pause"` (`SDL_SCANCODE_ESCAPE`, `SDL_GAMEPAD_BUTTON_START`) and `"UICancel"` (`SDL_SCANCODE_ESCAPE`, `SDL_GAMEPAD_BUTTON_EAST`) in `InputActionMap::RegisterDefaults()`.

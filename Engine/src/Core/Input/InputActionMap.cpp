@@ -240,6 +240,14 @@ void InputActionMap::RegisterDefaults() {
     BindAction("StrafeLock", ActionBinding{
         .PrimaryKey = SDL_SCANCODE_LALT
     });
+    BindAction("Pause", ActionBinding{
+        .PrimaryKey = SDL_SCANCODE_ESCAPE,
+        .PadButton = SDL_GAMEPAD_BUTTON_START
+    });
+    BindAction("UICancel", ActionBinding{
+        .PrimaryKey = SDL_SCANCODE_ESCAPE,
+        .PadButton = SDL_GAMEPAD_BUTTON_EAST
+    });
 }
 
 const ActionBinding* InputActionMap::GetBinding(std::string_view actionName) const noexcept {

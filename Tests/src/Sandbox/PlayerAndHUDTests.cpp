@@ -6,6 +6,7 @@
 #include "Engine/Audio/AudioManager.h"
 #include "Engine/Audio/MusicDirector.h"
 #include "Engine/Core/Assets/ResourceManager.h"
+#include "Engine/Core/Input/Input.h"
 #include "Engine/Core/Time.h"
 #include "Engine/Data/GameplayData.h"
 #include "Engine/Data/SaveManager.h"
@@ -43,6 +44,8 @@
 #include "Scripts/Utils/AudioCueHelper.h"
 #include "Scripts/Deployables/BarricadeBehavior.h"
 #include "Scripts/UI/Overlays/BranchDraftOverlay.h"
+#include "Scripts/UI/Overlays/MenuOverlayStack.h"
+#include "Scripts/UI/Overlays/TitleMenuOverlay.h"
 #include "Scripts/Runes/ChronosRuneStrategy.h"
 #include "Scripts/Combat/CombatDamageHelper.h"
 #include "Scripts/Enemies/CombatFrameCache.h"
@@ -553,6 +556,124 @@ TEST(SandboxUnitTest, WidgetBuilderPopulatesFontRectTransformAndToolkitWidgets) 
     EXPECT_EQ(stepper.IncrementButton->GetComponent<Engine::UIButtonComponent>()->RightNeighborUUID, stepper.DecrementButton->GetUUID());
     EXPECT_EQ(stepper.IncrementButton->GetComponent<Engine::UIButtonComponent>()->UpNeighborUUID, btn0->GetUUID());
     EXPECT_EQ(stepper.IncrementButton->GetComponent<Engine::UIButtonComponent>()->DownNeighborUUID, row2Extra->GetUUID());
+}
+
+TEST(SandboxUnitTest, MenuOverlayStackRestoresFocusAcrossNestedOverlaysAndBlocksCancelOnRoot) {
+    Engine::Time::Reset();
+    Engine::Input::Init();
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+
+    Engine::Scene scene("MenuOverlayStackTestScene");
+
+    class MockSettingsOverlay final : public Sandbox::UI::IUIOverlay {
+    public:
+        void Open(Engine::Scene& sc) override {
+            m_Open = true;
+            m_Scene = &sc;
+            m_Root = Sandbox::UI::WidgetBuilder::MakeButton(
+                sc, "Btn_MockSettingsBack", nullptr,
+                { 0.0f, 0.0f }, { 200.0f, 44.0f }, 260,
+                { 0.25f, 0.25f, 0.35f, 1.0f }, "Back", 0.9f,
+                [this]() { ++BackClicks; });
+        }
+        void Close(Engine::Scene* sc) override {
+            m_Open = false;
+            Engine::Scene* target = sc ? sc : m_Scene;
+            if (target && m_Root) {
+                target->DestroyGameObject(m_Root);
+            }
+            m_Root = nullptr;
+            m_Scene = nullptr;
+        }
+        [[nodiscard]] bool IsOpen() const noexcept override { return m_Open; }
+        [[nodiscard]] bool PausesSimulation() const noexcept override { return true; }
+        [[nodiscard]] Engine::GameObject* GetInitialFocusButton(Engine::Scene&) const noexcept override { return m_Root; }
+        int BackClicks = 0;
+
+    private:
+        bool m_Open = false;
+        Engine::Scene* m_Scene = nullptr;
+        Engine::GameObject* m_Root = nullptr;
+    };
+
+    Sandbox::UI::TitleMenuOverlay titleOverlay;
+    MockSettingsOverlay settingsOverlay;
+    Sandbox::UI::MenuOverlayStack overlayStack;
+
+    // 1. Push root Start Menu (non-cancellable); initial focus claims Btn_Play
+    ASSERT_TRUE(overlayStack.Push(&titleOverlay, scene));
+    EXPECT_EQ(overlayStack.Size(), 1u);
+    auto* playGo = titleOverlay.GetPlayButton(scene);
+    auto* settingsGo = titleOverlay.GetSettingsButton(scene);
+    ASSERT_NE(playGo, nullptr);
+    ASSERT_NE(settingsGo, nullptr);
+    auto* playBtn = playGo->GetComponent<Engine::UIButtonComponent>();
+    auto* settingsBtn = settingsGo->GetComponent<Engine::UIButtonComponent>();
+    ASSERT_NE(playBtn, nullptr);
+    ASSERT_NE(settingsBtn, nullptr);
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), playBtn);
+
+    // Navigate Down to Btn_Settings
+    ASSERT_TRUE(Engine::UIButtonComponent::NavigateFocus(Engine::UIFocusDirection::Down, scene));
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), settingsBtn);
+
+    // Track if any underlying button accidentally fires during cancel
+    int underlyingQuitClicks = 0;
+    titleOverlay.OnQuitRequested = [&]() { ++underlyingQuitClicks; };
+
+    // 2. Push child Settings overlay: underlying buttons disabled, child claims focus
+    ASSERT_TRUE(overlayStack.Push(&settingsOverlay, scene));
+    EXPECT_EQ(overlayStack.Size(), 2u);
+    EXPECT_FALSE(playBtn->Interactable);
+    EXPECT_FALSE(settingsBtn->Interactable);
+    auto* backGo = settingsOverlay.GetInitialFocusButton(scene);
+    ASSERT_NE(backGo, nullptr);
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), backGo->GetComponent<Engine::UIButtonComponent>());
+
+    // 3. Cancel via Esc ("UICancel") -> closes child, re-enables Start Menu buttons, restores focus to Btn_Settings
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, true);
+    EXPECT_TRUE(overlayStack.Update(scene));
+    EXPECT_EQ(overlayStack.Size(), 1u);
+    EXPECT_FALSE(settingsOverlay.IsOpen());
+    EXPECT_TRUE(playBtn->Interactable);
+    EXPECT_TRUE(settingsBtn->Interactable);
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), settingsBtn);
+    EXPECT_EQ(underlyingQuitClicks, 0);
+
+    // 4. Push child again and cancel via Gamepad East (B)
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, false);
+    Engine::Input::SetGamepadConnectedForTesting(true);
+    ASSERT_TRUE(overlayStack.Push(&settingsOverlay, scene));
+    Engine::Input::BeginFrame();
+    Engine::Input::SetGamepadButtonStateForTesting(SDL_GAMEPAD_BUTTON_EAST, true);
+    EXPECT_TRUE(overlayStack.Update(scene));
+    EXPECT_EQ(overlayStack.Size(), 1u);
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), settingsBtn);
+
+    // 5. Pressing UICancel on non-cancellable root Start Menu leaves root open
+    Engine::Input::BeginFrame();
+    Engine::Input::SetGamepadButtonStateForTesting(SDL_GAMEPAD_BUTTON_EAST, false);
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, true);
+    EXPECT_FALSE(overlayStack.Update(scene));
+    EXPECT_EQ(overlayStack.Size(), 1u);
+    EXPECT_TRUE(titleOverlay.IsOpen());
+
+    // 6. Push pausing BranchDraftOverlay and call Clear(&scene) -> cleanly unwinds stack & restores pause depth
+    Sandbox::UI::BranchDraftOverlay draftOverlay;
+    ASSERT_TRUE(overlayStack.Push(&draftOverlay, scene));
+    EXPECT_EQ(Sandbox::UI::SimulationPauseStack::GetDepth(), 1);
+    overlayStack.Clear(&scene);
+    EXPECT_TRUE(overlayStack.IsEmpty());
+    EXPECT_EQ(Sandbox::UI::SimulationPauseStack::GetDepth(), 0);
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), nullptr);
+
+    Engine::Input::SetGamepadConnectedForTesting(false);
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Engine::Time::Reset();
 }
 
 } // namespace

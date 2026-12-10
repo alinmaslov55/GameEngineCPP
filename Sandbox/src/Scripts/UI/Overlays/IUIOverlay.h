@@ -2,6 +2,7 @@
 #define SANDBOX_I_UI_OVERLAY_H
 
 namespace Engine {
+class GameObject;
 class Scene;
 } // namespace Engine
 
@@ -15,6 +16,8 @@ public:
     virtual void Close(Engine::Scene* scene) = 0;
     [[nodiscard]] virtual bool IsOpen() const noexcept = 0;
     [[nodiscard]] virtual bool PausesSimulation() const noexcept;
+    [[nodiscard]] virtual bool IsCancellable() const noexcept;
+    [[nodiscard]] virtual Engine::GameObject* GetInitialFocusButton(Engine::Scene& scene) const noexcept;
 };
 
 } // namespace Sandbox::UI

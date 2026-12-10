@@ -65,6 +65,9 @@ public:
 
     static bool NavigateFocus(UIFocusDirection direction, const Scene& scene);
     static bool SubmitActiveFocus(); // Triggers Click() on s_FocusedButton if valid & interactable
+    static bool EnsureDefaultFocus(const Scene& scene, UIButtonComponent* preferred = nullptr);
+    static bool EnsureDefaultFocusInNonPointerMode(const Scene& scene, UIButtonComponent* preferred = nullptr);
+    static void ResetNavigationStateForTesting() noexcept;
 
     // Point test against this button's resolved screen rect (using sibling UIPanel's rectTransform)
     [[nodiscard]] bool ContainsScreenPoint(const glm::vec2& screenPt, uint32_t viewportW, uint32_t viewportH) const;
@@ -89,6 +92,10 @@ private:
     inline static UIButtonComponent* s_FocusedButton = nullptr;
     inline static uint64_t s_LastFocusStepFrame = std::numeric_limits<uint64_t>::max();
     inline static uint64_t s_LastSubmitFrame = std::numeric_limits<uint64_t>::max();
+    inline static uint64_t s_LastStickEvalFrame = std::numeric_limits<uint64_t>::max();
+    inline static int s_LastStickDir = -1;
+    inline static float s_StickRepeatTimer = 0.0f;
+    inline static int s_PendingStickStepDir = -1;
     inline static uint64_t s_TopmostEvalFrame = std::numeric_limits<uint64_t>::max();
     inline static const Scene* s_TopmostEvalScene = nullptr;
     inline static UIButtonComponent* s_TopmostHoveredButton = nullptr;

@@ -5,7 +5,18 @@
 #include "Engine/Core/Input/Input.h"
 #include "Engine/Core/Time.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace Engine {
+
+namespace {
+
+constexpr float kStickNavInnerDeadzone = 0.40f;
+constexpr float kStickInitialRepeatDelaySec = 0.22f;
+constexpr float kStickRepeatIntervalSec = 0.14f;
+
+} // namespace
 
 UIButtonComponent::~UIButtonComponent() {
     ClearFocusIfSelf();
@@ -75,6 +86,42 @@ void UIButtonComponent::ClearFocus() noexcept {
         s_FocusedButton->SetFocused(false);
         s_FocusedButton = nullptr;
     }
+    s_LastStickDir = -1;
+    s_StickRepeatTimer = 0.0f;
+    s_PendingStickStepDir = -1;
+}
+
+bool UIButtonComponent::EnsureDefaultFocus(const Scene& scene, UIButtonComponent* preferred) {
+    if (preferred && preferred->CanInteract()) {
+        SetFocusedButton(preferred);
+        return true;
+    }
+    for (const auto& go : scene.GetGameObjects()) {
+        if (!go || go->IsPendingDestroy() || !go->IsActiveInHierarchy()) {
+            continue;
+        }
+        if (auto* btn = go->GetComponent<UIButtonComponent>(); btn && btn->CanInteract()) {
+            SetFocusedButton(btn);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool UIButtonComponent::EnsureDefaultFocusInNonPointerMode(const Scene& scene, UIButtonComponent* preferred) {
+    if (Input::GetActiveDeviceMode() == InputDeviceMode::KeyboardMouse) {
+        return false;
+    }
+    return EnsureDefaultFocus(scene, preferred);
+}
+
+void UIButtonComponent::ResetNavigationStateForTesting() noexcept {
+    s_LastFocusStepFrame = std::numeric_limits<uint64_t>::max();
+    s_LastSubmitFrame = std::numeric_limits<uint64_t>::max();
+    s_LastStickEvalFrame = std::numeric_limits<uint64_t>::max();
+    s_LastStickDir = -1;
+    s_StickRepeatTimer = 0.0f;
+    s_PendingStickStepDir = -1;
 }
 
 void UIButtonComponent::Click() {
@@ -208,7 +255,7 @@ UIButtonComponent* UIButtonComponent::ResolveTopmostHoveredButton(
     return s_TopmostHoveredButton;
 }
 
-void UIButtonComponent::Update(float /*deltaTime*/) {
+void UIButtonComponent::Update(float deltaTime) {
     if (!CanInteract()) {
         ClearFocusIfSelf();
         SetState(ButtonState::Disabled);
@@ -218,27 +265,72 @@ void UIButtonComponent::Update(float /*deltaTime*/) {
     auto* go = GetGameObject();
     const uint64_t currentFrame = Time::GetFrameCount();
 
+    // Update Left Stick cardinal debounce once per frame (uses unscaled time so paused menus repeat cleanly)
+    if (s_LastStickEvalFrame != currentFrame) {
+        s_LastStickEvalFrame = currentFrame;
+        s_PendingStickStepDir = -1;
+
+        const glm::vec2 stick = Input::GetGamepadStick(false, kStickNavInnerDeadzone, 0.92f, 1.0f);
+        int stickDir = -1;
+        if (stick.x != 0.0f || stick.y != 0.0f) {
+            if (std::abs(stick.y) >= std::abs(stick.x)) {
+                stickDir = (stick.y > 0.0f) ? static_cast<int>(UIFocusDirection::Up)
+                                            : static_cast<int>(UIFocusDirection::Down);
+            } else {
+                stickDir = (stick.x > 0.0f) ? static_cast<int>(UIFocusDirection::Right)
+                                            : static_cast<int>(UIFocusDirection::Left);
+            }
+        }
+
+        if (stickDir < 0) {
+            s_LastStickDir = -1;
+            s_StickRepeatTimer = 0.0f;
+        } else if (stickDir != s_LastStickDir) {
+            s_LastStickDir = stickDir;
+            s_StickRepeatTimer = kStickInitialRepeatDelaySec;
+            s_PendingStickStepDir = stickDir;
+        } else {
+            const float dt = (Time::GetUnscaledDeltaTime() > 0.0f)
+                ? Time::GetUnscaledDeltaTime()
+                : std::max(0.0f, deltaTime);
+            s_StickRepeatTimer -= dt;
+            if (s_StickRepeatTimer <= 0.0f) {
+                s_PendingStickStepDir = stickDir;
+                s_StickRepeatTimer = kStickRepeatIntervalSec;
+            }
+        }
+    }
+
     // Directional navigation processing (at most one focus step per frame to prevent cascading)
-    if (s_FocusedButton == this && s_LastFocusStepFrame != currentFrame && go && go->GetScene()) {
+    const bool isActiveHandler = (s_FocusedButton == this) || (s_FocusedButton == nullptr);
+    if (isActiveHandler && s_LastFocusStepFrame != currentFrame && go && go->GetScene()) {
         const Scene& scene = *go->GetScene();
         bool navigated = false;
         if (Input::IsKeyJustPressed(SDL_SCANCODE_W) || Input::IsKeyJustPressed(SDL_SCANCODE_UP) ||
-            Input::IsGamepadButtonJustPressed(SDL_GAMEPAD_BUTTON_DPAD_UP)) {
+            Input::IsGamepadButtonJustPressed(SDL_GAMEPAD_BUTTON_DPAD_UP) ||
+            s_PendingStickStepDir == static_cast<int>(UIFocusDirection::Up)) {
+            s_PendingStickStepDir = -1;
             navigated = NavigateFocus(UIFocusDirection::Up, scene);
         } else if (Input::IsKeyJustPressed(SDL_SCANCODE_S) || Input::IsKeyJustPressed(SDL_SCANCODE_DOWN) ||
-                   Input::IsGamepadButtonJustPressed(SDL_GAMEPAD_BUTTON_DPAD_DOWN)) {
+                   Input::IsGamepadButtonJustPressed(SDL_GAMEPAD_BUTTON_DPAD_DOWN) ||
+                   s_PendingStickStepDir == static_cast<int>(UIFocusDirection::Down)) {
+            s_PendingStickStepDir = -1;
             navigated = NavigateFocus(UIFocusDirection::Down, scene);
         } else if (Input::IsKeyJustPressed(SDL_SCANCODE_A) || Input::IsKeyJustPressed(SDL_SCANCODE_LEFT) ||
-                   Input::IsGamepadButtonJustPressed(SDL_GAMEPAD_BUTTON_DPAD_LEFT)) {
+                   Input::IsGamepadButtonJustPressed(SDL_GAMEPAD_BUTTON_DPAD_LEFT) ||
+                   s_PendingStickStepDir == static_cast<int>(UIFocusDirection::Left)) {
+            s_PendingStickStepDir = -1;
             navigated = NavigateFocus(UIFocusDirection::Left, scene);
         } else if (Input::IsKeyJustPressed(SDL_SCANCODE_D) || Input::IsKeyJustPressed(SDL_SCANCODE_RIGHT) ||
-                   Input::IsGamepadButtonJustPressed(SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) {
+                   Input::IsGamepadButtonJustPressed(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) ||
+                   s_PendingStickStepDir == static_cast<int>(UIFocusDirection::Right)) {
+            s_PendingStickStepDir = -1;
             navigated = NavigateFocus(UIFocusDirection::Right, scene);
         }
 
         if (navigated) {
             s_LastFocusStepFrame = currentFrame;
-        } else if (s_LastSubmitFrame != currentFrame &&
+        } else if (s_FocusedButton == this && s_LastSubmitFrame != currentFrame &&
                    (Input::IsKeyJustPressed(SDL_SCANCODE_RETURN) || Input::IsKeyJustPressed(SDL_SCANCODE_SPACE) ||
                     Input::IsGamepadButtonJustPressed(SDL_GAMEPAD_BUTTON_SOUTH))) {
             s_LastSubmitFrame = currentFrame;
