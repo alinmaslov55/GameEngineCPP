@@ -2,6 +2,7 @@
 
 #include "Engine/Audio/AudioManager.h"
 #include "Engine/Core/Input/Input.h"
+#include "Engine/Data/Checksum.h"
 #include "Engine/Data/SaveManager.h"
 #include "Engine/Scene/Scene.h"
 #include "Engine/Scene/SceneManager.h"
@@ -427,6 +428,145 @@ TEST(SaveManagerTests, SaveAndLoadUserSettingsRoundTripAndIndependentOfSlots) {
 
     EXPECT_TRUE(SaveManager::DeleteUserSettings());
     EXPECT_FALSE(SaveManager::HasUserSettings());
+    SaveManager::ClearSaveDirectoryOverride();
+    fs::remove_all(tempDir, ec);
+}
+
+TEST(SaveManagerTests, ProfileMetadataRoundTripAndLegacyV1Compatibility) {
+    namespace fs = std::filesystem;
+    const fs::path tempDir = fs::temp_directory_path() / "SaveManagerTest_Metadata";
+    std::error_code ec;
+    fs::remove_all(tempDir, ec);
+    fs::create_directories(tempDir, ec);
+    SaveManager::SetSaveDirectoryOverride(tempDir);
+
+    PlayerProfileData profile;
+    profile.ProfileName = "Torchbearer";
+    profile.LastSavedUnixSec = 1765380000ULL;
+    profile.TotalPlaytimeSec = 3675ULL;
+    profile.BankedAshes = 420ULL;
+    profile.TotalRuns = 7u;
+    profile.BestSurvivalSeconds = 510u;
+    profile.SelectedWeaponId = "weapon_halberd_t1";
+    profile.SelectedRuneId = "rune_chronos";
+    profile.NextRunSeed = 98765ULL;
+
+    ASSERT_TRUE(SaveManager::SaveProfileAtomic(1, profile));
+    PlayerProfileData loaded;
+    ASSERT_TRUE(SaveManager::LoadProfile(1, loaded));
+    EXPECT_EQ(loaded.ProfileName, "Torchbearer");
+    EXPECT_EQ(loaded.LastSavedUnixSec, 1765380000ULL);
+    EXPECT_EQ(loaded.TotalPlaytimeSec, 3675ULL);
+    EXPECT_EQ(loaded.SelectedWeaponId, "weapon_halberd_t1");
+    EXPECT_EQ(loaded.SelectedRuneId, "rune_chronos");
+    EXPECT_EQ(loaded.NextRunSeed, 98765ULL);
+
+    // Craft a legacy SchemaVersion=1 payload omitting all 6 new metadata/loadout keys
+    nlohmann::json legacyPayload;
+    legacyPayload["SchemaVersion"] = 1u;
+    legacyPayload["BankedAshes"] = 99ULL;
+    legacyPayload["TotalRuns"] = 3u;
+    legacyPayload["BestSurvivalSeconds"] = 120u;
+    nlohmann::json env;
+    env["CRC32"] = Checksum::CRC32(legacyPayload.dump());
+    env["Payload"] = legacyPayload;
+    {
+        std::ofstream out(tempDir / "profile_2.json", std::ios::trunc | std::ios::binary);
+        out << env.dump(2);
+    }
+
+    PlayerProfileData legacyLoaded;
+    ASSERT_TRUE(SaveManager::LoadProfile(2, legacyLoaded));
+    EXPECT_EQ(legacyLoaded.BankedAshes, 99ULL);
+    EXPECT_EQ(legacyLoaded.ProfileName, "Slot 1");
+    EXPECT_EQ(legacyLoaded.SelectedWeaponId, "weapon_maul_t1");
+    EXPECT_EQ(legacyLoaded.SelectedRuneId, "rune_ignite");
+    EXPECT_EQ(legacyLoaded.NextRunSeed, 42ULL);
+
+    SaveManager::ClearSaveDirectoryOverride();
+    fs::remove_all(tempDir, ec);
+}
+
+TEST(SaveManagerTests, ListSlotsReportsEmptyPopulatedRecoverableAndCorruptWithoutMutation) {
+    namespace fs = std::filesystem;
+    const fs::path tempDir = fs::temp_directory_path() / "SaveManagerTest_ListSlots";
+    std::error_code ec;
+    fs::remove_all(tempDir, ec);
+    fs::create_directories(tempDir, ec);
+    SaveManager::SetSaveDirectoryOverride(tempDir);
+
+    // Slot 0: Populated healthy save
+    PlayerProfileData slot0;
+    slot0.ProfileName = "AshenOne";
+    slot0.LastSavedUnixSec = 1700000100ULL;
+    slot0.TotalPlaytimeSec = 900ULL;
+    slot0.BankedAshes = 250ULL;
+    slot0.TotalRuns = 2u;
+    slot0.BestSurvivalSeconds = 240u;
+    ASSERT_TRUE(SaveManager::SaveProfileAtomic(0, slot0));
+
+    // Slot 1: .bak-recoverable (v1 valid in .bak, v2 primary corrupted on disk)
+    PlayerProfileData slot1v1;
+    slot1v1.ProfileName = "BackupHero";
+    slot1v1.BankedAshes = 150ULL;
+    slot1v1.TotalRuns = 5u;
+    ASSERT_TRUE(SaveManager::SaveProfileAtomic(1, slot1v1));
+    PlayerProfileData slot1v2 = slot1v1;
+    slot1v2.BankedAshes = 999ULL;
+    ASSERT_TRUE(SaveManager::SaveProfileAtomic(1, slot1v2));
+    {
+        std::ofstream corruptPrimary(tempDir / "profile_1.json", std::ios::trunc | std::ios::binary);
+        corruptPrimary << "{ corrupted primary bytes ";
+    }
+
+    // Slot 2: Corrupt primary with no backup
+    {
+        std::ofstream corruptOnly(tempDir / "profile_2.json", std::ios::trunc | std::ios::binary);
+        corruptOnly << "{ unrecoverable garbage ";
+    }
+
+    // Slot 3: Empty (not created)
+
+    const auto slots = SaveManager::ListSlots(4);
+    ASSERT_EQ(slots.size(), 4u);
+
+    EXPECT_EQ(slots[0].SlotIndex, 0u);
+    EXPECT_TRUE(slots[0].Exists);
+    EXPECT_FALSE(slots[0].RecoveredFromBackup);
+    EXPECT_FALSE(slots[0].Corrupt);
+    EXPECT_EQ(slots[0].ProfileName, "AshenOne");
+    EXPECT_EQ(slots[0].LastSavedUnixSec, 1700000100ULL);
+    EXPECT_EQ(slots[0].TotalPlaytimeSec, 900ULL);
+    EXPECT_EQ(slots[0].BankedAshes, 250ULL);
+    EXPECT_EQ(slots[0].TotalRuns, 2u);
+    EXPECT_EQ(slots[0].BestSurvivalSeconds, 240u);
+
+    EXPECT_EQ(slots[1].SlotIndex, 1u);
+    EXPECT_TRUE(slots[1].Exists);
+    EXPECT_TRUE(slots[1].RecoveredFromBackup);
+    EXPECT_FALSE(slots[1].Corrupt);
+    EXPECT_EQ(slots[1].ProfileName, "BackupHero");
+    EXPECT_EQ(slots[1].BankedAshes, 150ULL);
+    EXPECT_EQ(slots[1].TotalRuns, 5u);
+
+    // Ensure ReadSlotMetadata did NOT mutate the corrupted primary file on disk
+    {
+        std::ifstream verifyUnmutated(tempDir / "profile_1.json", std::ios::binary);
+        std::string raw((std::istreambuf_iterator<char>(verifyUnmutated)), std::istreambuf_iterator<char>());
+        EXPECT_EQ(raw, "{ corrupted primary bytes ");
+    }
+
+    EXPECT_EQ(slots[2].SlotIndex, 2u);
+    EXPECT_TRUE(slots[2].Exists);
+    EXPECT_FALSE(slots[2].RecoveredFromBackup);
+    EXPECT_TRUE(slots[2].Corrupt);
+
+    EXPECT_EQ(slots[3].SlotIndex, 3u);
+    EXPECT_FALSE(slots[3].Exists);
+    EXPECT_FALSE(slots[3].RecoveredFromBackup);
+    EXPECT_FALSE(slots[3].Corrupt);
+    EXPECT_EQ(slots[3].ProfileName, "Slot 4");
+
     SaveManager::ClearSaveDirectoryOverride();
     fs::remove_all(tempDir, ec);
 }

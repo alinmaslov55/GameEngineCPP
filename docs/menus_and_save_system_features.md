@@ -84,7 +84,7 @@ A direct inspection of `Engine/` and `Sandbox/` shows a strong low-level foundat
 | **`UIX-05`** | **Default BMFont, Centered Label Layout & Menu Widget Toolkit** | Shared UI | **P0** | `DONE` | `Font.h/.cpp`, `SceneRenderer.cpp`, `UIWidgetBuilder.h/.cpp`, `Sandbox/assets/fonts/` |
 | **`UIX-06`** | **Pause/Cancel Actions, Stick Focus Navigation & `MenuOverlayStack`** | Shared UI | **P0** | `DONE` | `InputActionMap.cpp`, `UIButtonComponent.cpp`, `MenuOverlayStack.h/.cpp`, `SimulationPauseStack.cpp` |
 | **`UIX-07`** | **Confirmation Modal, Save Toast & Shared `SettingsMenuOverlay`** | Shared UI | **P1** | `DONE` | `ConfirmModalOverlay.h/.cpp`, `ToastNotificationOverlay.h/.cpp`, `SettingsMenuOverlay.h/.cpp`, `SaveManager.h/.cpp` |
-| **`SAV-03`** | **Global `user_settings.json` Split & `SaveSlotMetadata` API** | Save System | **P0** | `PARTIAL` | `SaveManager.h/.cpp`, `Input.h/.cpp` |
+| **`SAV-03`** | **Global `user_settings.json` Split & `SaveSlotMetadata` API** | Save System | **P0** | `DONE` | `SaveManager.h/.cpp`, `RunSessionManager.cpp`, `RuntimeLayer.cpp`, `Input.h/.cpp` |
 | **`SAV-04`** | **Mid-Run `ActiveRunSnapshot` Serialization (Schema v2)** | Save System | **P0** | `TODO` | `SaveManager.h/.cpp`, `RunSessionManager.h/.cpp`, `AlphaRunScene.cpp` |
 | **`SAV-05`** | **Slot Lifecycle API (`NewGame`, `Continue`, `Load`, `Save`, `Delete`)** | Save System | **P0** | `PARTIAL` | `RunSessionManager.h/.cpp`, `RunTransitionService.h/.cpp` |
 | **`SAV-06`** | **Multi-Slot Save/Load Browser UI (`SaveLoadMenuOverlay`)** | Save System | **P0** | `TODO` | `SaveLoadMenuOverlay.h/.cpp` *(new)*, `UIWidgetBuilder.h/.cpp` |
@@ -216,7 +216,7 @@ flowchart TD
 ### Track 2: Save System (`SAV-03` – `SAV-07`)
 
 #### `SAV-03` — Global `user_settings.json` Split & `SaveSlotMetadata` API
-- **Status:** `PARTIAL` | **Priority:** `P0` | **Dependencies:** None
+- **Status:** `DONE` | **Priority:** `P0` | **Dependencies:** None
 - **Current State:** `SaveManager` persists `profile_<N>.json` with CRC32 + atomic `.bak` ([SaveManager.cpp](../Engine/src/Data/SaveManager.cpp)), but embeds global settings inside each profile slot and lacks slot summary/timestamp metadata.
 - **Specification:**
   1. Add `Engine::UserSettingsData` (`user_settings.json` + `.bak`, CRC32-checked via `SaveManager::SaveUserSettingsAtomic()` / `LoadUserSettings()`):

@@ -872,4 +872,60 @@ TEST(SandboxUnitTest, SettingsMenuOverlayLivePreviewApplyPersistsAndCancelRevert
     Engine::Time::Reset();
 }
 
+TEST(SandboxUnitTest, GlobalUserSettingsSurviveAcrossSlotsAndSlotDeletion) {
+    Engine::Time::Reset();
+    Engine::Input::Init();
+    const auto tempDir = std::filesystem::temp_directory_path() / "umbral_sav03_global_settings_test";
+    std::error_code ec;
+    std::filesystem::remove_all(tempDir, ec);
+    Engine::SaveManager::SetSaveDirectoryOverride(tempDir);
+
+    Engine::UserSettingsData globalSettings;
+    globalSettings.BusVolumes[0] = 0.35f;
+    globalSettings.ControlScheme = Engine::ControlSchemePreference::KeyboardOnly;
+    globalSettings.LastPlayedSlotIndex = 1;
+    ASSERT_TRUE(Engine::SaveManager::SaveUserSettingsAtomic(globalSettings));
+
+    // Populate slots 0, 1, 2 with stale legacy BusVolumes[0] == 1.0f and load each via RunSessionManager
+    for (uint32_t slot = 0; slot < 3; ++slot) {
+        Engine::PlayerProfileData p;
+        p.ProfileName = "Hero_" + std::to_string(slot);
+        p.BusVolumes[0] = 1.0f;
+        p.SelectedWeaponId = (slot == 1) ? "weapon_halberd_t1" : "weapon_maul_t1";
+        ASSERT_TRUE(Engine::SaveManager::SaveProfileAtomic(slot, p));
+    }
+
+    auto& session = RunSessionManager::Get();
+    for (uint32_t slot = 0; slot < 3; ++slot) {
+        ASSERT_TRUE(session.LoadOrCreateProfile(slot));
+        EXPECT_NEAR(Engine::AudioManager::GetBusVolume(Engine::AudioBus::Master), 0.35f, 1e-4f);
+        EXPECT_EQ(Engine::Input::GetControlSchemePreference(), Engine::ControlSchemePreference::KeyboardOnly);
+        EXPECT_EQ(session.Profile.ProfileName, "Hero_" + std::to_string(slot));
+    }
+
+    // Delete all 3 save slots -> user_settings.json survives untouched
+    for (uint32_t slot = 0; slot < 3; ++slot) {
+        EXPECT_TRUE(Engine::SaveManager::DeleteProfile(slot));
+    }
+    EXPECT_TRUE(Engine::SaveManager::HasUserSettings());
+    Engine::UserSettingsData reloaded;
+    ASSERT_TRUE(Engine::SaveManager::LoadUserSettings(reloaded));
+    EXPECT_NEAR(reloaded.BusVolumes[0], 0.35f, 1e-4f);
+    EXPECT_EQ(reloaded.ControlScheme, Engine::ControlSchemePreference::KeyboardOnly);
+    EXPECT_EQ(reloaded.LastPlayedSlotIndex, 1);
+
+    session.SlotIndex = 0;
+    session.Profile = Engine::PlayerProfileData{};
+    session.SelectedWeaponId = "weapon_maul_t1";
+    session.SelectedRuneId = "rune_ignite";
+    session.NextRunSeed = 42ULL;
+    session.ResetRunTelemetry();
+
+    Engine::AudioManager::SetBusVolume(Engine::AudioBus::Master, 1.0f);
+    Engine::Input::SetControlSchemePreference(Engine::ControlSchemePreference::Auto);
+    Engine::SaveManager::ClearSaveDirectoryOverride();
+    std::filesystem::remove_all(tempDir, ec);
+    Engine::Time::Reset();
+}
+
 } // namespace

@@ -29,13 +29,41 @@ void RunSessionManager::ResetRunTelemetry() noexcept {
 
 bool RunSessionManager::LoadOrCreateProfile(uint32_t slot) {
     SlotIndex = slot;
+    Engine::UserSettingsData userSettings;
+    const bool hasGlobalSettings = Engine::SaveManager::LoadUserSettings(userSettings);
+
     Engine::PlayerProfileData loaded;
     if (Engine::SaveManager::LoadProfile(slot, loaded)) {
         Profile = std::move(loaded);
-        Engine::SaveManager::ApplyAudioAndVideoSettings(Profile);
+        if (Profile.ProfileName.empty()) {
+            Profile.ProfileName = "Slot " + std::to_string(slot + 1);
+        }
+        if (!Profile.SelectedWeaponId.empty()) {
+            SelectedWeaponId = Profile.SelectedWeaponId;
+        }
+        if (!Profile.SelectedRuneId.empty()) {
+            SelectedRuneId = Profile.SelectedRuneId;
+        }
+        if (Profile.NextRunSeed > 0ULL) {
+            NextRunSeed = Profile.NextRunSeed;
+        }
+
+        if (hasGlobalSettings) {
+            Engine::SaveManager::ApplyUserSettings(userSettings);
+        } else {
+            Engine::SaveManager::ApplyAudioAndVideoSettings(Profile);
+        }
         return true;
     }
+
     Profile = Engine::PlayerProfileData{};
+    Profile.ProfileName = "Slot " + std::to_string(slot + 1);
+    SelectedWeaponId = Profile.SelectedWeaponId;
+    SelectedRuneId = Profile.SelectedRuneId;
+    NextRunSeed = Profile.NextRunSeed;
+    if (hasGlobalSettings) {
+        Engine::SaveManager::ApplyUserSettings(userSettings);
+    }
     Engine::SaveManager::SaveProfileAtomic(slot, Profile);
     return false;
 }

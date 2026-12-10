@@ -30,9 +30,15 @@ static std::filesystem::path s_DirectoryOverride;
 static nlohmann::json ProfileToJson(const PlayerProfileData& p) {
     nlohmann::json j;
     j["SchemaVersion"] = p.SchemaVersion;
+    j["ProfileName"] = p.ProfileName;
+    j["LastSavedUnixSec"] = p.LastSavedUnixSec;
+    j["TotalPlaytimeSec"] = p.TotalPlaytimeSec;
     j["BankedAshes"] = p.BankedAshes;
     j["TotalRuns"] = p.TotalRuns;
     j["BestSurvivalSeconds"] = p.BestSurvivalSeconds;
+    j["SelectedWeaponId"] = p.SelectedWeaponId;
+    j["SelectedRuneId"] = p.SelectedRuneId;
+    j["NextRunSeed"] = p.NextRunSeed;
     j["UnlockedRootRanks"] = p.UnlockedRootRanks;
     j["DiscoveredRunes"] = p.DiscoveredRunes;
     j["RescuedCompanions"] = p.RescuedCompanions;
@@ -51,9 +57,27 @@ static bool ProfileFromJson(const nlohmann::json& j, PlayerProfileData& out) {
     if (j.contains("SchemaVersion") && j["SchemaVersion"].is_number_integer() && !j["SchemaVersion"].is_number_unsigned() && j["SchemaVersion"].get<int64_t>() < 0) {
         out.SchemaVersion = 1u;
     }
+    if (j.contains("ProfileName") && j["ProfileName"].is_string() && !j["ProfileName"].get_ref<const std::string&>().empty()) {
+        out.ProfileName = j["ProfileName"].get<std::string>();
+    } else {
+        out.ProfileName = "Slot 1";
+    }
+    out.LastSavedUnixSec = (j.contains("LastSavedUnixSec") && j["LastSavedUnixSec"].is_number_unsigned()) ? j["LastSavedUnixSec"].get<uint64_t>() : 0ULL;
+    out.TotalPlaytimeSec = (j.contains("TotalPlaytimeSec") && j["TotalPlaytimeSec"].is_number_unsigned()) ? j["TotalPlaytimeSec"].get<uint64_t>() : 0ULL;
     out.BankedAshes = (j.contains("BankedAshes") && j["BankedAshes"].is_number_unsigned()) ? j["BankedAshes"].get<uint64_t>() : 0ULL;
     out.TotalRuns = (j.contains("TotalRuns") && j["TotalRuns"].is_number_unsigned()) ? j["TotalRuns"].get<uint32_t>() : 0u;
     out.BestSurvivalSeconds = (j.contains("BestSurvivalSeconds") && j["BestSurvivalSeconds"].is_number_unsigned()) ? j["BestSurvivalSeconds"].get<uint32_t>() : 0u;
+    if (j.contains("SelectedWeaponId") && j["SelectedWeaponId"].is_string() && !j["SelectedWeaponId"].get_ref<const std::string&>().empty()) {
+        out.SelectedWeaponId = j["SelectedWeaponId"].get<std::string>();
+    } else {
+        out.SelectedWeaponId = "weapon_maul_t1";
+    }
+    if (j.contains("SelectedRuneId") && j["SelectedRuneId"].is_string() && !j["SelectedRuneId"].get_ref<const std::string&>().empty()) {
+        out.SelectedRuneId = j["SelectedRuneId"].get<std::string>();
+    } else {
+        out.SelectedRuneId = "rune_ignite";
+    }
+    out.NextRunSeed = (j.contains("NextRunSeed") && j["NextRunSeed"].is_number_unsigned()) ? j["NextRunSeed"].get<uint64_t>() : 42ULL;
 
     out.UnlockedRootRanks.clear();
     if (j.contains("UnlockedRootRanks") && j["UnlockedRootRanks"].is_object()) {
@@ -365,6 +389,77 @@ bool SaveManager::DeleteProfile(uint32_t slotIndex) {
     removedAny |= fs::remove(saveDir / (baseName + ".json.bak"), ec);
     removedAny |= fs::remove(saveDir / (baseName + ".json.tmp"), ec);
     return removedAny;
+}
+
+SaveSlotMetadata SaveManager::ReadSlotMetadata(uint32_t slotIndex) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path saveDir = GetSaveDirectory();
+    const std::string baseName = "profile_" + std::to_string(slotIndex);
+    const fs::path primaryPath = saveDir / (baseName + ".json");
+    const fs::path backupPath = saveDir / (baseName + ".json.bak");
+
+    SaveSlotMetadata meta;
+    meta.SlotIndex = slotIndex;
+    meta.ProfileName = "Slot " + std::to_string(slotIndex + 1);
+
+    const bool hasPrimary = fs::exists(primaryPath, ec) && fs::is_regular_file(primaryPath, ec);
+    ec.clear();
+    const bool hasBackup = fs::exists(backupPath, ec) && fs::is_regular_file(backupPath, ec);
+    if (!hasPrimary && !hasBackup) {
+        return meta;
+    }
+
+    auto populateFromPayload = [&](const nlohmann::json& payload, bool recoveredFromBak) -> bool {
+        PlayerProfileData parsed;
+        if (!ProfileFromJson(payload, parsed)) {
+            return false;
+        }
+        meta.Exists = true;
+        meta.RecoveredFromBackup = recoveredFromBak;
+        meta.Corrupt = false;
+        if (payload.contains("ProfileName") && payload["ProfileName"].is_string() &&
+            !payload["ProfileName"].get_ref<const std::string&>().empty()) {
+            meta.ProfileName = parsed.ProfileName;
+        }
+        meta.LastSavedUnixSec = parsed.LastSavedUnixSec;
+        meta.TotalPlaytimeSec = parsed.TotalPlaytimeSec;
+        meta.BankedAshes = parsed.BankedAshes;
+        meta.TotalRuns = parsed.TotalRuns;
+        meta.BestSurvivalSeconds = parsed.BestSurvivalSeconds;
+        if (payload.contains("ActiveRun") && payload["ActiveRun"].is_object()) {
+            const auto& ar = payload["ActiveRun"];
+            meta.HasActiveRun = JsonHelper::Get(ar, "HasActiveRun", false);
+            meta.ActiveRunElapsedSec = JsonHelper::Get(ar, "ElapsedSeconds", 0.0f);
+            meta.ActiveRunWave = (ar.contains("WaveIndex") && ar["WaveIndex"].is_number_unsigned())
+                ? ar["WaveIndex"].get<uint32_t>()
+                : 0u;
+        }
+        return true;
+    };
+
+    nlohmann::json payload;
+    if (hasPrimary && TryLoadPayload(primaryPath, payload) && populateFromPayload(payload, false)) {
+        return meta;
+    }
+    payload.clear();
+    if (hasBackup && TryLoadPayload(backupPath, payload) && populateFromPayload(payload, true)) {
+        return meta;
+    }
+
+    meta.Exists = true;
+    meta.Corrupt = true;
+    meta.RecoveredFromBackup = false;
+    return meta;
+}
+
+std::vector<SaveSlotMetadata> SaveManager::ListSlots(uint32_t maxSlots) {
+    std::vector<SaveSlotMetadata> result;
+    result.reserve(maxSlots);
+    for (uint32_t i = 0; i < maxSlots; ++i) {
+        result.push_back(ReadSlotMetadata(i));
+    }
+    return result;
 }
 
 bool SaveManager::SaveUserSettingsAtomic(const UserSettingsData& data) {

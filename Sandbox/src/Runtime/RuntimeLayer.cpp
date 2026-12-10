@@ -9,6 +9,7 @@
 #include <Engine/Core/Input/Input.h>
 #include <Engine/Core/Assets/ResourceManager.h>
 #include <Engine/Data/GameplayData.h>
+#include <Engine/Data/SaveManager.h>
 #include <Engine/Renderer/Renderer2D.h>
 #include <Engine/Scene/SceneManager.h>
 #include <Engine/Scene/Serialization/SceneSerializer.h>
@@ -26,6 +27,11 @@ RuntimeLayer::RuntimeLayer(std::string startupScenePath)
 void RuntimeLayer::OnAttach() {
     ENGINE_INFO("Attaching RuntimeLayer (Standalone Distribution Mode)...");
     Engine::ResourceManager::DiscoverAssetRoot("Sandbox");
+
+    Engine::UserSettingsData userSettings;
+    if (Engine::SaveManager::LoadUserSettings(userSettings)) {
+        Engine::SaveManager::ApplyUserSettings(userSettings);
+    }
 
     std::filesystem::path dataDir = Engine::ResourceManager::GetAssetRoot() / "assets" / "data";
     if (!std::filesystem::exists(dataDir)) {

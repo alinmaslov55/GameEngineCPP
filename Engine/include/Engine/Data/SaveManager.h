@@ -27,9 +27,15 @@ struct UserSettingsData {
 
 struct PlayerProfileData {
     uint32_t SchemaVersion = 1;
+    std::string ProfileName = "Slot 1";
+    uint64_t LastSavedUnixSec = 0;
+    uint64_t TotalPlaytimeSec = 0;
     uint64_t BankedAshes = 0;
     uint32_t TotalRuns = 0;
     uint32_t BestSurvivalSeconds = 0;
+    std::string SelectedWeaponId = "weapon_maul_t1";
+    std::string SelectedRuneId = "rune_ignite";
+    uint64_t NextRunSeed = 42ULL;
     std::unordered_map<std::string, uint32_t> UnlockedRootRanks; // 16 Physical/Spiritual Roots
     std::vector<std::string> DiscoveredRunes;
     std::vector<std::string> RescuedCompanions;
@@ -38,6 +44,22 @@ struct PlayerProfileData {
     bool Fullscreen = false;
     bool VSync = true;
     nlohmann::json CustomActionBindings;
+};
+
+struct SaveSlotMetadata {
+    uint32_t SlotIndex = 0;
+    bool Exists = false;
+    bool RecoveredFromBackup = false;
+    bool Corrupt = false;
+    std::string ProfileName = "Slot 1";
+    uint64_t LastSavedUnixSec = 0;
+    uint64_t TotalPlaytimeSec = 0;
+    uint64_t BankedAshes = 0;
+    uint32_t TotalRuns = 0;
+    uint32_t BestSurvivalSeconds = 0;
+    bool HasActiveRun = false;
+    float ActiveRunElapsedSec = 0.0f;
+    uint32_t ActiveRunWave = 0;
 };
 
 class SaveManager {
@@ -50,6 +72,8 @@ public:
     static bool LoadProfile(uint32_t slotIndex, PlayerProfileData& outData);
     [[nodiscard]] static bool HasProfile(uint32_t slotIndex);
     static bool DeleteProfile(uint32_t slotIndex);
+    [[nodiscard]] static SaveSlotMetadata ReadSlotMetadata(uint32_t slotIndex);
+    [[nodiscard]] static std::vector<SaveSlotMetadata> ListSlots(uint32_t maxSlots = 3);
 
     static bool SaveUserSettingsAtomic(const UserSettingsData& data);
     static bool LoadUserSettings(UserSettingsData& outData);
