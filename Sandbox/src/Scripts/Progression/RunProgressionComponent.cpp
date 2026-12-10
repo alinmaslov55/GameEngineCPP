@@ -53,6 +53,10 @@ const std::vector<Engine::GameObject*>& RunProgressionComponent::GetCardButtons(
     return m_DraftOverlay.GetCardButtons();
 }
 
+const std::vector<std::string>& RunProgressionComponent::GetAcquiredBranchIds() const noexcept {
+    return m_AcquiredBranchIds;
+}
+
 void RunProgressionComponent::Awake() {
     m_Rng.Seed(RunSessionManager::Get().ActiveRunSeed ^ 0x51C8A231ULL);
 }
@@ -109,6 +113,41 @@ void RunProgressionComponent::ApplyBranchCard(const Engine::BranchDefinition& ca
         go->AddComponent<PlayerStatsComponent>();
     }
     Sandbox::StatModifierRegistry::Apply(*go, card.StatModifier, card.Value, StatLayer::Run);
+    if (!card.Id.empty()) {
+        m_AcquiredBranchIds.push_back(card.Id);
+    }
+}
+
+void RunProgressionComponent::RestoreProgress(int level, const std::vector<std::string>& acquiredBranchIds) {
+    m_Level = std::max(0, level);
+    m_AcquiredBranchIds.clear();
+    m_Rng.Seed((RunSessionManager::Get().ActiveRunSeed ^ 0x51C8A231ULL) + static_cast<uint64_t>(m_Level) * 0x9E3779B97F4A7C15ULL);
+
+    const std::vector<Engine::BranchDefinition> fallbackPool = BuildCandidatePool();
+    for (const auto& branchId : acquiredBranchIds) {
+        if (branchId.empty()) {
+            continue;
+        }
+        bool applied = false;
+        if (Engine::GameplayData::IsInitialized()) {
+            if (const auto* def = Engine::GameplayData::Branches().Find(branchId)) {
+                ApplyBranchCard(*def);
+                applied = true;
+            }
+        }
+        if (!applied) {
+            for (const auto& def : fallbackPool) {
+                if (def.Id == branchId) {
+                    ApplyBranchCard(def);
+                    applied = true;
+                    break;
+                }
+            }
+        }
+        if (!applied) {
+            m_AcquiredBranchIds.push_back(branchId);
+        }
+    }
 }
 
 void RunProgressionComponent::OnDestroy() {

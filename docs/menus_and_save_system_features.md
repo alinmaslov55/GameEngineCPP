@@ -85,7 +85,7 @@ A direct inspection of `Engine/` and `Sandbox/` shows a strong low-level foundat
 | **`UIX-06`** | **Pause/Cancel Actions, Stick Focus Navigation & `MenuOverlayStack`** | Shared UI | **P0** | `DONE` | `InputActionMap.cpp`, `UIButtonComponent.cpp`, `MenuOverlayStack.h/.cpp`, `SimulationPauseStack.cpp` |
 | **`UIX-07`** | **Confirmation Modal, Save Toast & Shared `SettingsMenuOverlay`** | Shared UI | **P1** | `DONE` | `ConfirmModalOverlay.h/.cpp`, `ToastNotificationOverlay.h/.cpp`, `SettingsMenuOverlay.h/.cpp`, `SaveManager.h/.cpp` |
 | **`SAV-03`** | **Global `user_settings.json` Split & `SaveSlotMetadata` API** | Save System | **P0** | `DONE` | `SaveManager.h/.cpp`, `RunSessionManager.cpp`, `RuntimeLayer.cpp`, `Input.h/.cpp` |
-| **`SAV-04`** | **Mid-Run `ActiveRunSnapshot` Serialization (Schema v2)** | Save System | **P0** | `TODO` | `SaveManager.h/.cpp`, `RunSessionManager.h/.cpp`, `AlphaRunScene.cpp` |
+| **`SAV-04`** | **Mid-Run `ActiveRunSnapshot` Serialization (Schema v2)** | Save System | **P0** | `DONE` | `SaveManager.h/.cpp`, `RunSessionManager.h/.cpp`, `RunProgressionComponent.cpp`, `WaveDirectorComponent.cpp`, `StructurePlacerComponent.cpp` |
 | **`SAV-05`** | **Slot Lifecycle API (`NewGame`, `Continue`, `Load`, `Save`, `Delete`)** | Save System | **P0** | `PARTIAL` | `RunSessionManager.h/.cpp`, `RunTransitionService.h/.cpp` |
 | **`SAV-06`** | **Multi-Slot Save/Load Browser UI (`SaveLoadMenuOverlay`)** | Save System | **P0** | `TODO` | `SaveLoadMenuOverlay.h/.cpp` *(new)*, `UIWidgetBuilder.h/.cpp` |
 | **`SAV-07`** | **Autosave Milestones & Clean Exit / PIE-Safe Shutdown** | Save System | **P1** | `PARTIAL` | `RunSessionManager.cpp`, `AlphaRunScene.cpp`, `EditorLayer.cpp`, `RuntimeLayer.cpp` |
@@ -229,7 +229,7 @@ flowchart TD
   - `SaveManager::ListSlots(3)` accurately reports empty, populated, `.bak`-recoverable, and corrupt slots.
 
 #### `SAV-04` — Mid-Run `ActiveRunSnapshot` Serialization (Schema v2)
-- **Status:** `TODO` | **Priority:** `P0` | **Dependencies:** `SAV-03`
+- **Status:** `DONE` | **Priority:** `P0` | **Dependencies:** `SAV-03`
 - **Current State:** `PlayerProfileData` only stores meta-progression; quitting or saving during an `AlphaRunScene` run loses all in-run progress.
 - **Specification:**
   1. Define `Engine::DeployedStructureSnapshot` (`Kind`, `PositionXZ`, `Health`) and `Engine::ActiveRunSnapshot` inside `SaveManager.h`:

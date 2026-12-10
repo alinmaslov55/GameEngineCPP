@@ -928,4 +928,170 @@ TEST(SandboxUnitTest, GlobalUserSettingsSurviveAcrossSlotsAndSlotDeletion) {
     Engine::Time::Reset();
 }
 
+TEST(SandboxUnitTest, ActiveRunSnapshotCaptureSaveAndRestorePreservesExactMidRunState) {
+    Engine::Time::Reset();
+    if (!Engine::GameplayData::IsInitialized()) {
+        Engine::GameplayData::Init("Sandbox/assets/data");
+    }
+
+    const auto tempDir = std::filesystem::temp_directory_path() / "umbral_sav04_midrun_test";
+    std::error_code ec;
+    std::filesystem::remove_all(tempDir, ec);
+    Engine::SaveManager::SetSaveDirectoryOverride(tempDir);
+
+    auto& session = RunSessionManager::Get();
+    session.SlotIndex = 0;
+    session.Profile = Engine::PlayerProfileData{};
+    session.Profile.UnlockedRootRanks["root_iron_sinew"] = 1u;
+    session.SelectedWeaponId = "weapon_halberd_t1";
+    session.SelectedRuneId = "rune_chronos";
+
+    // 1. Run until 01:45 (105s), draft 2 branches, spend/set resources, place 1 SplinterBarricade
+    {
+        auto runScene = Sandbox::AlphaRunScene::Create(1337ULL);
+        Sandbox::AlphaRunScene::BindRuntimeGameplayScripts(runScene);
+        runScene->OnRuntimeStart();
+
+        auto* player = Sandbox::SceneContext::GetPlayer(*runScene);
+        ASSERT_NE(player, nullptr);
+        player->GetTransform()->position = { 6.5f, 0.0f, -4.25f };
+        player->GetTransform()->SnapshotPrevious();
+
+        auto* stats = player->GetComponent<Sandbox::PlayerStatsComponent>();
+        auto* health = player->GetComponent<Sandbox::HealthComponent>();
+        auto* torch = Sandbox::TorchComponent::FindOnEntityOrChildren(player);
+        auto* weapon = player->GetComponent<Sandbox::WeaponController>();
+        auto* prog = player->GetComponent<Sandbox::RunProgressionComponent>();
+        auto* placer = player->GetComponent<Sandbox::StructurePlacerComponent>();
+        ASSERT_NE(stats, nullptr);
+        ASSERT_NE(health, nullptr);
+        ASSERT_NE(torch, nullptr);
+        ASSERT_NE(weapon, nullptr);
+        ASSERT_NE(prog, nullptr);
+        ASSERT_NE(placer, nullptr);
+
+        // Find WaveDirector
+        Sandbox::WaveDirectorComponent* director = nullptr;
+        for (const auto& go : runScene->GetGameObjects()) {
+            if (go) {
+                if (auto* d = go->GetComponent<Sandbox::WaveDirectorComponent>()) {
+                    director = d;
+                    break;
+                }
+            }
+        }
+        ASSERT_NE(director, nullptr);
+        director->AdvanceClockForTest(105.0f);
+
+        prog->RestoreProgress(2, { "branch_thick_bark", "branch_cleaving_momentum" });
+        const float swingArcWithBranches = weapon->GetEquippedWeapon().SwingArcDeg;
+
+        stats->Wood = 20;
+        stats->XP = 40;
+        stats->RunAshes = 88;
+        health->MaxHP = 145.0f;
+        health->CurrentHP = 72.0f;
+        torch->Fuel = 65.0f;
+        session.EnemiesSlain = 23u;
+        session.DominoKills = 4u;
+
+        // Place 1 SplinterBarricade (wood: 20 -> 14 if cost is 6; explicitly test Wood=14 before capture)
+        auto* barricadeGo = placer->RestoreStructureAt(
+            Engine::RadialWheelItem::SplinterBarricade, { 8.0f, 0.0f, -3.5f }, 85.0f);
+        ASSERT_NE(barricadeGo, nullptr);
+        stats->Wood = 14;
+
+        ASSERT_TRUE(session.CaptureActiveRunSnapshot(*runScene));
+        ASSERT_EQ(session.Profile.ActiveRun.PlacedDeployables.size(), 1u);
+        ASSERT_TRUE(session.SaveProfile());
+        EXPECT_GT(swingArcWithBranches, 90.0f);
+
+        runScene->OnRuntimeStop();
+        Sandbox::SceneContext::Invalidate(*runScene);
+    }
+
+    // 2. Simulate restart: wipe in-memory session state, reload slot 0, restore into fresh AlphaRunScene
+    session.Profile = Engine::PlayerProfileData{};
+    session.ActiveRunSeed = 1ULL;
+    session.EnemiesSlain = 0;
+    session.DominoKills = 0;
+
+    ASSERT_TRUE(session.LoadOrCreateProfile(0));
+    ASSERT_TRUE(session.Profile.ActiveRun.HasActiveRun);
+    EXPECT_EQ(session.Profile.ActiveRun.RunSeed, 1337ULL);
+
+    {
+        auto resumedScene = Sandbox::AlphaRunScene::Create(session.Profile.ActiveRun.RunSeed);
+        Sandbox::AlphaRunScene::BindRuntimeGameplayScripts(resumedScene);
+        ASSERT_TRUE(session.RestoreActiveRunSnapshot(*resumedScene));
+        resumedScene->OnRuntimeStart();
+
+        auto* player = Sandbox::SceneContext::GetPlayer(*resumedScene);
+        ASSERT_NE(player, nullptr);
+        EXPECT_NEAR(player->GetTransform()->position.x, 6.5f, 1e-3f);
+        EXPECT_NEAR(player->GetTransform()->position.z, -4.25f, 1e-3f);
+
+        auto* stats = player->GetComponent<Sandbox::PlayerStatsComponent>();
+        auto* health = player->GetComponent<Sandbox::HealthComponent>();
+        auto* torch = Sandbox::TorchComponent::FindOnEntityOrChildren(player);
+        auto* weapon = player->GetComponent<Sandbox::WeaponController>();
+        auto* rune = player->GetComponent<Sandbox::RuneCasterComponent>();
+        auto* prog = player->GetComponent<Sandbox::RunProgressionComponent>();
+        ASSERT_NE(stats, nullptr);
+        ASSERT_NE(health, nullptr);
+        ASSERT_NE(torch, nullptr);
+        ASSERT_NE(weapon, nullptr);
+        ASSERT_NE(rune, nullptr);
+        ASSERT_NE(prog, nullptr);
+
+        EXPECT_NEAR(health->CurrentHP, 72.0f, 1e-3f);
+        EXPECT_NEAR(health->MaxHP, 145.0f, 1e-3f);
+        EXPECT_NEAR(torch->Fuel, 65.0f, 1e-3f);
+        EXPECT_EQ(stats->Wood, 14);
+        EXPECT_EQ(stats->XP, 40);
+        EXPECT_EQ(stats->RunAshes, 88);
+        EXPECT_EQ(weapon->GetEquippedWeapon().Id, "weapon_halberd_t1");
+        EXPECT_EQ(rune->GetEquippedRune().Id, "rune_chronos");
+        EXPECT_EQ(prog->GetLevel(), 2);
+        ASSERT_EQ(prog->GetAcquiredBranchIds().size(), 2u);
+        EXPECT_FLOAT_EQ(weapon->GetEquippedWeapon().SwingArcDeg, 110.0f);
+
+        Sandbox::WaveDirectorComponent* director = nullptr;
+        Sandbox::DeployableStructureComponent* restoredBarricade = nullptr;
+        for (const auto& go : resumedScene->GetGameObjects()) {
+            if (!go) continue;
+            if (auto* d = go->GetComponent<Sandbox::WaveDirectorComponent>()) director = d;
+            if (auto* dep = go->GetComponent<Sandbox::DeployableStructureComponent>()) restoredBarricade = dep;
+        }
+        ASSERT_NE(director, nullptr);
+        EXPECT_NEAR(director->GetElapsedSeconds(), 105.0f, 1e-3f);
+        EXPECT_EQ(director->GetCurrentPhase(), Sandbox::NightPhase::DeepNight);
+        ASSERT_NE(restoredBarricade, nullptr);
+        EXPECT_EQ(restoredBarricade->GetKind(), Engine::RadialWheelItem::SplinterBarricade);
+        auto* depHealth = restoredBarricade->GetGameObject()->GetComponent<Sandbox::HealthComponent>();
+        ASSERT_NE(depHealth, nullptr);
+        EXPECT_NEAR(depHealth->CurrentHP, 85.0f, 1e-3f);
+
+        resumedScene->OnRuntimeStop();
+        Sandbox::SceneContext::Invalidate(*resumedScene);
+    }
+
+    // 3. Finishing or dying clears HasActiveRun
+    session.BankRunSummary(120.0f, 30u, 5u, 45ULL, false);
+    Engine::PlayerProfileData reloadedAfterFinish;
+    ASSERT_TRUE(Engine::SaveManager::LoadProfile(0, reloadedAfterFinish));
+    EXPECT_FALSE(reloadedAfterFinish.ActiveRun.HasActiveRun);
+    EXPECT_FALSE(Engine::SaveManager::ReadSlotMetadata(0).HasActiveRun);
+
+    session.SlotIndex = 0;
+    session.Profile = Engine::PlayerProfileData{};
+    session.SelectedWeaponId = "weapon_maul_t1";
+    session.SelectedRuneId = "rune_ignite";
+    session.NextRunSeed = 42ULL;
+    session.ResetRunTelemetry();
+    Engine::SaveManager::ClearSaveDirectoryOverride();
+    std::filesystem::remove_all(tempDir, ec);
+    Engine::Time::Reset();
+}
+
 } // namespace

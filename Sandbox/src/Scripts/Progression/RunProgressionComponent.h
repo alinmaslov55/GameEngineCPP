@@ -35,12 +35,14 @@ public:
     [[nodiscard]] bool IsDraftOpen() const noexcept;
     [[nodiscard]] const std::vector<Engine::BranchDefinition>& GetCurrentCards() const noexcept;
     [[nodiscard]] const std::vector<Engine::GameObject*>& GetCardButtons() const noexcept;
+    [[nodiscard]] const std::vector<std::string>& GetAcquiredBranchIds() const noexcept;
 
     void Awake() override;
     void Update(float deltaTime) override;
 
     bool SelectCard(size_t cardIndex);
     void ApplyBranchCard(const Engine::BranchDefinition& card);
+    void RestoreProgress(int level, const std::vector<std::string>& acquiredBranchIds);
 
     void OnDestroy() override;
 
@@ -58,6 +60,7 @@ private:
     Sandbox::SplitMixRng m_Rng{ 0x51C8A231ULL };
     Sandbox::UI::BranchDraftOverlay m_DraftOverlay;
     std::vector<Engine::BranchDefinition> m_CurrentCards;
+    std::vector<std::string> m_AcquiredBranchIds;
 };
 
 } // namespace Sandbox

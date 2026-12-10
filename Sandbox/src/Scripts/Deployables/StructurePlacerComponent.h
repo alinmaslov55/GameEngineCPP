@@ -29,6 +29,9 @@ public:
     [[nodiscard]] glm::vec3 ComputePlacementPosition() const;
     [[nodiscard]] bool IsPlacementClear(const glm::vec3& worldPos) const;
     Engine::GameObject* TryPlaceStructure(Engine::RadialWheelItem item);
+    Engine::GameObject* RestoreStructureAt(Engine::RadialWheelItem item,
+                                             const glm::vec3& worldPos,
+                                             float currentHealth);
 
     void Update(float deltaTime) override;
 

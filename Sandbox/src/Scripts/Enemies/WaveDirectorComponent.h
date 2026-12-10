@@ -78,6 +78,7 @@ public:
     [[nodiscard]] size_t GetActiveBossCount() const noexcept;
 
     void AdvanceClockForTest(float elapsedSeconds);
+    void RestoreClockState(float elapsedSeconds, uint32_t waveIndex);
     Engine::GameObject* SpawnPooledEnemy(const std::string& enemyId);
     void Update(float deltaTime) override;
 

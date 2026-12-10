@@ -84,6 +84,16 @@ void WaveDirectorComponent::AdvanceClockForTest(float elapsedSeconds) {
     EvaluatePhaseAndMood();
 }
 
+void WaveDirectorComponent::RestoreClockState(float elapsedSeconds, uint32_t waveIndex) {
+    EnsureDefaultPhaseConfigs();
+    m_ElapsedSec = std::max(0.0f, elapsedSeconds);
+    m_EnteredPhasesMask = 0u;
+    for (uint32_t p = 0; p < waveIndex && p < 31u; ++p) {
+        m_EnteredPhasesMask |= (1u << p);
+    }
+    EvaluatePhaseAndMood();
+}
+
 Engine::GameObject* WaveDirectorComponent::SpawnPooledEnemy(const std::string& enemyId) {
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;

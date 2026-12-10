@@ -34,13 +34,16 @@ void WeaponController::Awake() {
         .PadButton = SDL_GAMEPAD_BUTTON_WEST,
         .PadTriggerAxis = SDL_GAMEPAD_AXIS_RIGHT_TRIGGER
     });
-    EquipWeapon(InitialWeaponId);
+    if (m_Weapon.Id.empty()) {
+        EquipWeapon(InitialWeaponId);
+    }
 }
 
 bool WeaponController::EquipWeapon(std::string_view weaponId) {
     if (Engine::GameplayData::IsInitialized()) {
         if (const auto* def = Engine::GameplayData::FindWeapon(weaponId)) {
             m_Weapon = *def;
+            InitialWeaponId = m_Weapon.Id;
             m_Behavior = &WeaponArchetypeRegistry::Resolve(m_Weapon.WeaponType);
             m_FrenzyStacks = 0;
             return true;
@@ -49,6 +52,7 @@ bool WeaponController::EquipWeapon(std::string_view weaponId) {
     // Fallback defaults matching weapons.json weapon_maul_t1 if registry isn't loaded
     m_Weapon = Engine::WeaponDefinition{};
     m_Weapon.Id = std::string(weaponId);
+    InitialWeaponId = m_Weapon.Id;
     m_Weapon.WeaponType = "Maul";
     m_Weapon.Tier = 1;
     m_Weapon.Name = "Rough Iron Maul";

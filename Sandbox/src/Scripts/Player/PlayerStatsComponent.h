@@ -65,6 +65,7 @@ public:
     float SolarFlareBlindSec = 0.0f;
     float QuakeRadius = 0.0f;
     float BeaconRegenRate = 0.0f;
+    bool HasAppliedPermanentRoots = false;
 
     void AddWood(int amount) noexcept;
     void AddXP(int amount) noexcept;

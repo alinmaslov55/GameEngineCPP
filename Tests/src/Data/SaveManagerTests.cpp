@@ -570,3 +570,90 @@ TEST(SaveManagerTests, ListSlotsReportsEmptyPopulatedRecoverableAndCorruptWithou
     SaveManager::ClearSaveDirectoryOverride();
     fs::remove_all(tempDir, ec);
 }
+
+TEST(SaveManagerTests, ActiveRunSnapshotSchemaV2RoundTripAndV1BackCompat) {
+    namespace fs = std::filesystem;
+    const fs::path tempDir = fs::temp_directory_path() / "SaveManagerTest_ActiveRunV2";
+    std::error_code ec;
+    fs::remove_all(tempDir, ec);
+    fs::create_directories(tempDir, ec);
+    SaveManager::SetSaveDirectoryOverride(tempDir);
+
+    PlayerProfileData profile;
+    EXPECT_EQ(profile.SchemaVersion, 2u);
+    profile.ProfileName = "MidRunTester";
+    profile.ActiveRun.HasActiveRun = true;
+    profile.ActiveRun.RunSeed = 1337ULL;
+    profile.ActiveRun.ElapsedSeconds = 105.0f;
+    profile.ActiveRun.WaveIndex = 1u;
+    profile.ActiveRun.PlayerPositionXZ = { 6.5f, -4.25f };
+    profile.ActiveRun.PlayerHP = 72.0f;
+    profile.ActiveRun.PlayerMaxHP = 115.0f;
+    profile.ActiveRun.TorchFuel = 65.0f;
+    profile.ActiveRun.Wood = 14;
+    profile.ActiveRun.RunAshes = 88ULL;
+    profile.ActiveRun.PlayerLevel = 3u;
+    profile.ActiveRun.CurrentXP = 40.0f;
+    profile.ActiveRun.EnemiesSlain = 23u;
+    profile.ActiveRun.DominoKills = 4u;
+    profile.ActiveRun.EquippedWeaponId = "weapon_halberd_t1";
+    profile.ActiveRun.EquippedRuneId = "rune_chronos";
+    profile.ActiveRun.AcquiredBranchIds = { "branch_thick_bark", "branch_cleaving_momentum" };
+    profile.ActiveRun.PlacedDeployables = {
+        { 1u, { 8.0f, -3.5f }, 85.0f },
+        { 2u, { 4.5f, -5.0f }, 40.0f }
+    };
+
+    ASSERT_TRUE(SaveManager::SaveProfileAtomic(0, profile));
+
+    PlayerProfileData loaded;
+    ASSERT_TRUE(SaveManager::LoadProfile(0, loaded));
+    EXPECT_EQ(loaded.SchemaVersion, 2u);
+    EXPECT_TRUE(loaded.ActiveRun.HasActiveRun);
+    EXPECT_EQ(loaded.ActiveRun.RunSeed, 1337ULL);
+    EXPECT_FLOAT_EQ(loaded.ActiveRun.ElapsedSeconds, 105.0f);
+    EXPECT_EQ(loaded.ActiveRun.WaveIndex, 1u);
+    EXPECT_FLOAT_EQ(loaded.ActiveRun.PlayerPositionXZ.x, 6.5f);
+    EXPECT_FLOAT_EQ(loaded.ActiveRun.PlayerPositionXZ.y, -4.25f);
+    EXPECT_FLOAT_EQ(loaded.ActiveRun.PlayerHP, 72.0f);
+    EXPECT_FLOAT_EQ(loaded.ActiveRun.PlayerMaxHP, 115.0f);
+    EXPECT_FLOAT_EQ(loaded.ActiveRun.TorchFuel, 65.0f);
+    EXPECT_EQ(loaded.ActiveRun.Wood, 14);
+    EXPECT_EQ(loaded.ActiveRun.RunAshes, 88ULL);
+    EXPECT_EQ(loaded.ActiveRun.PlayerLevel, 3u);
+    EXPECT_FLOAT_EQ(loaded.ActiveRun.CurrentXP, 40.0f);
+    EXPECT_EQ(loaded.ActiveRun.EnemiesSlain, 23u);
+    EXPECT_EQ(loaded.ActiveRun.DominoKills, 4u);
+    EXPECT_EQ(loaded.ActiveRun.EquippedWeaponId, "weapon_halberd_t1");
+    EXPECT_EQ(loaded.ActiveRun.EquippedRuneId, "rune_chronos");
+    ASSERT_EQ(loaded.ActiveRun.AcquiredBranchIds.size(), 2u);
+    EXPECT_EQ(loaded.ActiveRun.AcquiredBranchIds[0], "branch_thick_bark");
+    EXPECT_EQ(loaded.ActiveRun.AcquiredBranchIds[1], "branch_cleaving_momentum");
+    ASSERT_EQ(loaded.ActiveRun.PlacedDeployables.size(), 2u);
+    EXPECT_EQ(loaded.ActiveRun.PlacedDeployables[0].Kind, 1u);
+    EXPECT_FLOAT_EQ(loaded.ActiveRun.PlacedDeployables[0].Health, 85.0f);
+
+    const SaveSlotMetadata meta = SaveManager::ReadSlotMetadata(0);
+    EXPECT_TRUE(meta.HasActiveRun);
+    EXPECT_FLOAT_EQ(meta.ActiveRunElapsedSec, 105.0f);
+    EXPECT_EQ(meta.ActiveRunWave, 1u);
+
+    // Schema v1 JSON without "ActiveRun" must load cleanly with HasActiveRun = false
+    nlohmann::json v1Payload;
+    v1Payload["SchemaVersion"] = 1u;
+    v1Payload["BankedAshes"] = 500ULL;
+    nlohmann::json env;
+    env["CRC32"] = Checksum::CRC32(v1Payload.dump());
+    env["Payload"] = v1Payload;
+    {
+        std::ofstream out(tempDir / "profile_1.json", std::ios::trunc | std::ios::binary);
+        out << env.dump(2);
+    }
+    PlayerProfileData v1Loaded;
+    ASSERT_TRUE(SaveManager::LoadProfile(1, v1Loaded));
+    EXPECT_EQ(v1Loaded.BankedAshes, 500ULL);
+    EXPECT_FALSE(v1Loaded.ActiveRun.HasActiveRun);
+
+    SaveManager::ClearSaveDirectoryOverride();
+    fs::remove_all(tempDir, ec);
+}

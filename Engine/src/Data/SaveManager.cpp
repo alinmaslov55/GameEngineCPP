@@ -9,6 +9,7 @@
 
 #include <SDL3/SDL.h>
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 
 #ifdef _WIN32
@@ -27,6 +28,106 @@ namespace {
 
 static std::filesystem::path s_DirectoryOverride;
 
+static nlohmann::json ActiveRunToJson(const ActiveRunSnapshot& run) {
+    nlohmann::json j;
+    j["HasActiveRun"] = run.HasActiveRun;
+    j["RunSeed"] = run.RunSeed;
+    j["ElapsedSeconds"] = run.ElapsedSeconds;
+    j["WaveIndex"] = run.WaveIndex;
+    j["PlayerPositionXZ"] = { run.PlayerPositionXZ.x, run.PlayerPositionXZ.y };
+    j["PlayerHP"] = run.PlayerHP;
+    j["PlayerMaxHP"] = run.PlayerMaxHP;
+    j["TorchFuel"] = run.TorchFuel;
+    j["Wood"] = run.Wood;
+    j["RunAshes"] = run.RunAshes;
+    j["PlayerLevel"] = run.PlayerLevel;
+    j["CurrentXP"] = run.CurrentXP;
+    j["EnemiesSlain"] = run.EnemiesSlain;
+    j["DominoKills"] = run.DominoKills;
+    j["EquippedWeaponId"] = run.EquippedWeaponId;
+    j["EquippedRuneId"] = run.EquippedRuneId;
+    j["AcquiredBranchIds"] = run.AcquiredBranchIds;
+
+    nlohmann::json deployArr = nlohmann::json::array();
+    for (const auto& d : run.PlacedDeployables) {
+        nlohmann::json dj;
+        dj["Kind"] = d.Kind;
+        dj["PositionXZ"] = { d.PositionXZ.x, d.PositionXZ.y };
+        dj["Health"] = d.Health;
+        deployArr.push_back(std::move(dj));
+    }
+    j["PlacedDeployables"] = std::move(deployArr);
+    return j;
+}
+
+static void ActiveRunFromJson(const nlohmann::json& j, ActiveRunSnapshot& out) {
+    out = ActiveRunSnapshot{};
+    if (!j.is_object()) {
+        return;
+    }
+    out.HasActiveRun = JsonHelper::Get(j, "HasActiveRun", false);
+    out.RunSeed = (j.contains("RunSeed") && j["RunSeed"].is_number_unsigned()) ? j["RunSeed"].get<uint64_t>() : 42ULL;
+    out.ElapsedSeconds = std::max(0.0f, JsonHelper::Get(j, "ElapsedSeconds", 0.0f));
+    out.WaveIndex = (j.contains("WaveIndex") && j["WaveIndex"].is_number_unsigned()) ? j["WaveIndex"].get<uint32_t>() : 0u;
+    if (j.contains("PlayerPositionXZ") && j["PlayerPositionXZ"].is_array() && j["PlayerPositionXZ"].size() >= 2 &&
+        j["PlayerPositionXZ"][0].is_number() && j["PlayerPositionXZ"][1].is_number()) {
+        const float px = j["PlayerPositionXZ"][0].get<float>();
+        const float pz = j["PlayerPositionXZ"][1].get<float>();
+        if (std::isfinite(px) && std::isfinite(pz)) {
+            out.PlayerPositionXZ = { px, pz };
+        }
+    }
+    out.PlayerMaxHP = std::max(1.0f, JsonHelper::Get(j, "PlayerMaxHP", 100.0f));
+    out.PlayerHP = std::clamp(JsonHelper::Get(j, "PlayerHP", 100.0f), 0.0f, out.PlayerMaxHP);
+    out.TorchFuel = std::max(0.0f, JsonHelper::Get(j, "TorchFuel", 100.0f));
+    out.Wood = (j.contains("Wood") && j["Wood"].is_number_integer()) ? std::max(0, j["Wood"].get<int32_t>()) : 0;
+    out.RunAshes = (j.contains("RunAshes") && j["RunAshes"].is_number_unsigned()) ? j["RunAshes"].get<uint64_t>() : 0ULL;
+    out.PlayerLevel = (j.contains("PlayerLevel") && j["PlayerLevel"].is_number_unsigned()) ? j["PlayerLevel"].get<uint32_t>() : 1u;
+    out.CurrentXP = std::max(0.0f, JsonHelper::Get(j, "CurrentXP", 0.0f));
+    out.EnemiesSlain = (j.contains("EnemiesSlain") && j["EnemiesSlain"].is_number_unsigned()) ? j["EnemiesSlain"].get<uint32_t>() : 0u;
+    out.DominoKills = (j.contains("DominoKills") && j["DominoKills"].is_number_unsigned()) ? j["DominoKills"].get<uint32_t>() : 0u;
+
+    if (j.contains("EquippedWeaponId") && j["EquippedWeaponId"].is_string() && !j["EquippedWeaponId"].get_ref<const std::string&>().empty()) {
+        out.EquippedWeaponId = j["EquippedWeaponId"].get<std::string>();
+    }
+    if (j.contains("EquippedRuneId") && j["EquippedRuneId"].is_string() && !j["EquippedRuneId"].get_ref<const std::string&>().empty()) {
+        out.EquippedRuneId = j["EquippedRuneId"].get<std::string>();
+    }
+    if (j.contains("AcquiredBranchIds") && j["AcquiredBranchIds"].is_array()) {
+        for (const auto& item : j["AcquiredBranchIds"]) {
+            if (item.is_string() && !item.get_ref<const std::string&>().empty()) {
+                out.AcquiredBranchIds.push_back(item.get<std::string>());
+            }
+        }
+    }
+    if (j.contains("PlacedDeployables") && j["PlacedDeployables"].is_array()) {
+        for (const auto& dj : j["PlacedDeployables"]) {
+            if (!dj.is_object()) {
+                continue;
+            }
+            DeployedStructureSnapshot snap;
+            if (dj.contains("Kind") && dj["Kind"].is_number_unsigned()) {
+                const uint64_t rawKind = dj["Kind"].get<uint64_t>();
+                if (rawKind <= 255ULL) {
+                    snap.Kind = static_cast<uint8_t>(rawKind);
+                }
+            }
+            if (dj.contains("PositionXZ") && dj["PositionXZ"].is_array() && dj["PositionXZ"].size() >= 2 &&
+                dj["PositionXZ"][0].is_number() && dj["PositionXZ"][1].is_number()) {
+                const float x = dj["PositionXZ"][0].get<float>();
+                const float z = dj["PositionXZ"][1].get<float>();
+                if (std::isfinite(x) && std::isfinite(z)) {
+                    snap.PositionXZ = { x, z };
+                }
+            }
+            snap.Health = std::max(1.0f, JsonHelper::Get(dj, "Health", 100.0f));
+            if (snap.Kind != 255u) {
+                out.PlacedDeployables.push_back(snap);
+            }
+        }
+    }
+}
+
 static nlohmann::json ProfileToJson(const PlayerProfileData& p) {
     nlohmann::json j;
     j["SchemaVersion"] = p.SchemaVersion;
@@ -42,6 +143,7 @@ static nlohmann::json ProfileToJson(const PlayerProfileData& p) {
     j["UnlockedRootRanks"] = p.UnlockedRootRanks;
     j["DiscoveredRunes"] = p.DiscoveredRunes;
     j["RescuedCompanions"] = p.RescuedCompanions;
+    j["ActiveRun"] = ActiveRunToJson(p.ActiveRun);
     j["BusVolumes"] = p.BusVolumes;
     j["Fullscreen"] = p.Fullscreen;
     j["VSync"] = p.VSync;
@@ -121,6 +223,12 @@ static bool ProfileFromJson(const nlohmann::json& j, PlayerProfileData& out) {
         out.CustomActionBindings = j["CustomActionBindings"];
     } else {
         out.CustomActionBindings = nlohmann::json::object();
+    }
+
+    if (j.contains("ActiveRun")) {
+        ActiveRunFromJson(j["ActiveRun"], out.ActiveRun);
+    } else {
+        out.ActiveRun = ActiveRunSnapshot{};
     }
 
     return true;

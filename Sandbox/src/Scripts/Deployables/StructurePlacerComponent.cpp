@@ -3,6 +3,7 @@
 #include "Scripts/Combat/CombatMath.h"
 #include "Scripts/Deployables/DeployableRegistry.h"
 #include "Scripts/Deployables/DeployableStructureComponent.h"
+#include "Scripts/Combat/HealthComponent.h"
 #include "Scripts/Player/PlayerController.h"
 #include "Scripts/Player/PlayerStatsComponent.h"
 #include "Scripts/Utils/SceneContext.h"
@@ -108,6 +109,32 @@ Engine::GameObject* StructurePlacerComponent::TryPlaceStructure(Engine::RadialWh
         deployable = spawned->AddComponent<DeployableStructureComponent>();
     }
     deployable->SetKind(item);
+    return spawned;
+}
+
+Engine::GameObject* StructurePlacerComponent::RestoreStructureAt(Engine::RadialWheelItem item,
+                                                                 const glm::vec3& worldPos,
+                                                                 float currentHealth) {
+    if (item == Engine::RadialWheelItem::None) {
+        return nullptr;
+    }
+    auto* go = GetGameObject();
+    auto* scene = go ? go->GetScene() : nullptr;
+    if (!scene) {
+        return nullptr;
+    }
+    Engine::GameObject* spawned = InstantiateStructure(*scene, item, worldPos);
+    if (!spawned) {
+        return nullptr;
+    }
+    auto* deployable = spawned->GetComponent<DeployableStructureComponent>();
+    if (!deployable) {
+        deployable = spawned->AddComponent<DeployableStructureComponent>();
+    }
+    deployable->SetKind(item);
+    if (auto* health = spawned->GetComponent<HealthComponent>()) {
+        health->CurrentHP = std::clamp(currentHealth, 1.0f, std::max(1.0f, health->MaxHP));
+    }
     return spawned;
 }
 

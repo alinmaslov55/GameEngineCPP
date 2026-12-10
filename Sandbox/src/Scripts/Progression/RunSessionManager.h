@@ -8,6 +8,7 @@
 
 namespace Engine {
 class GameObject;
+class Scene;
 struct RootDefinition;
 } // namespace Engine
 
@@ -39,6 +40,8 @@ public:
     [[nodiscard]] static uint64_t ComputeRootNextRankCost(const Engine::RootDefinition& def, uint32_t currentRank) noexcept;
     bool PurchaseRootRank(const std::string& rootId);
     void ApplyRootUpgradesToPlayer(Engine::GameObject& player) const;
+    bool CaptureActiveRunSnapshot(Engine::Scene& runScene);
+    bool RestoreActiveRunSnapshot(Engine::Scene& runScene);
     void BankRunSummary(float survivalSeconds, uint32_t enemiesSlain, uint32_t dominoKills, uint64_t ashesEarned, bool victory);
 
 private:
