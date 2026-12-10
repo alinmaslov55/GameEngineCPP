@@ -17,6 +17,7 @@
 | **[04_renderer_lighting_and_terrain.md](architecture/04_renderer_lighting_and_terrain.md)** (`DOC-05`) | 2.5D Cutout Renderer, Torch Shadows, Shaders & Infinite Terrain/Fire Manual | `DONE` |
 | **[05_audio_animation_and_ai.md](architecture/05_audio_animation_and_ai.md)** (`DOC-06`) | Polyphonic Audio Mixer, Adaptive Stems, AI Context Steering, FSM & Ballistics | `DONE` |
 | **[06_scalable_ui_and_minimap.md](architecture/06_scalable_ui_and_minimap.md)** (`DOC-07`) | Scalable UI Canvas, 9-Slice/Radial Widgets, BMFont, Minimap & Drop Wheel Manual | `DONE` |
+| **[editor_data_and_gameplay_cookbook.md](guides/editor_data_and_gameplay_cookbook.md)** (`DOC-08`) | Editor Tooling Workflow, JSON Data Schema Reference & Gameplay Cookbook | `DONE` |
 | **[features.md](features.md)** | Pre-production 43-feature engine specification & dependency DAG | `DONE` |
 | **[alpha_game_features.md](alpha_game_features.md)** | Alpha v0.1 game pillars & gameplay feature matrix (`GAM-01`–`GAM-16`) | `DONE` |
 | **[movement_and_controls_features.md](movement_and_controls_features.md)** | Multi-scheme locomotion, aim & control specs (`MOV-01`–`MOV-15`) | `DONE` |

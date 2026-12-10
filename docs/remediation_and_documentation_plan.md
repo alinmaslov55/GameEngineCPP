@@ -800,7 +800,7 @@ c:\DEV\GameEngineCPP\docs\
 ---
 
 #### `DOC-08` — Editor Tooling Workflow, JSON Data Schema Reference & Gameplay Cookbook (`docs/guides/editor_data_and_gameplay_cookbook.md`)
-- **Status:** `TODO` | **Priority:** `P1` | **Wave:** `W3`
+- **Status:** `DONE` | **Priority:** `P1` | **Wave:** `W3`
 - **Dependencies:** Hard: `FIX-EDT-03`, `FIX-SBX-01`, `FIX-SBX-02`, `FIX-CORE-04`
 - **Deliverable Specification:**
   - **Editor Workflow Guide:** Aspect-Ratio & Safe-Area Simulator (`EDT-01`), 2.5D Physics/Light/Hitbox Debug Gizmos (`EDT-02`), Hierarchy-to-Browser `.prefab` authoring & Animator timeline event scrubber (`EDT-03`), Terrain Splat & Tile Palette painting, and `F5` hot-reload.
