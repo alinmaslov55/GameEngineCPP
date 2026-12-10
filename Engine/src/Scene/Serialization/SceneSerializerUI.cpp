@@ -131,6 +131,7 @@ void DeserializeSingleUILabel(GameObject* go, const json& labelJson) {
         label->color = AsVec4(labelJson["Color"], label->color);
     }
     label->alignment = static_cast<TextAlignH>(labelJson.value("Alignment", 0));
+    label->alignmentV = static_cast<TextAlignV>(labelJson.value("AlignmentV", 0));
     label->maxWrapWidth = labelJson.value("MaxWrapWidth", 0.0f);
     label->dropShadow = labelJson.value("DropShadow", true);
     if (labelJson.contains("ShadowOffset")) {
@@ -303,6 +304,7 @@ void SerializeUILabels(const GameObject* go, json& compsJson) {
             {"Color",    ToJson(label->color)},
             {"UseRectTransform", label->useRectTransform},
             {"Alignment", static_cast<int>(label->alignment)},
+            {"AlignmentV", static_cast<int>(label->alignmentV)},
             {"MaxWrapWidth", label->maxWrapWidth},
             {"DropShadow", label->dropShadow},
             {"ShadowOffset", ToJson(label->shadowOffset)},

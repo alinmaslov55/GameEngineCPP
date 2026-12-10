@@ -1012,15 +1012,22 @@ void SceneRenderer::RenderPassScreenUI() {
                 glm::vec2 resolvedPos, resolvedSize;
                 UICanvas::ResolveScreenRect(uiLabel->rectTransform, m_ViewportWidth, m_ViewportHeight, resolvedPos, resolvedSize);
                 effectiveScale = uiLabel->scale * dpiScale;
-                startPos = {
-                    resolvedPos.x,
-                    resolvedPos.y + resolvedSize.y - (uiLabel->font->GetBase() * effectiveScale)
-                };
                 if (maxWrap > 0.0f) {
                     maxWrap *= dpiScale;
                 } else if (resolvedSize.x > 0.0f && uiLabel->alignment != TextAlignH::Left) {
                     maxWrap = resolvedSize.x;
                 }
+                const float scaledBase = uiLabel->font->GetBase() * effectiveScale;
+                float startY = resolvedPos.y + resolvedSize.y - scaledBase;
+                if (uiLabel->alignmentV != TextAlignV::Top) {
+                    const float measuredH = uiLabel->font->MeasureText(uiLabel->text, effectiveScale, maxWrap).y;
+                    if (uiLabel->alignmentV == TextAlignV::Middle) {
+                        startY = resolvedPos.y + 0.5f * (resolvedSize.y + measuredH) - scaledBase;
+                    } else {
+                        startY = resolvedPos.y + measuredH - scaledBase;
+                    }
+                }
+                startPos = { resolvedPos.x, startY };
             }
 
             const TextLayoutResult& layout = uiLabel->GetOrComputeLayout(startPos, effectiveScale, maxWrap);

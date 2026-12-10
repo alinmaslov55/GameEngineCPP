@@ -292,4 +292,49 @@ TEST(FontBMFontTest, WrappedLinesTrimTrailingSpaceForCenterAndRightAlignment) {
     EXPECT_FLOAT_EQ(centerLayout.glyphs[2].position.x, 10.0f);
 }
 
+TEST(FontBMFontTest, DefaultFontProvidesAtlasAndPrintableAsciiGlyphs) {
+    Engine::Font::ClearDefaultCache();
+    auto defaultFont = Engine::Font::GetDefault();
+    ASSERT_NE(defaultFont, nullptr);
+    EXPECT_NE(defaultFont->atlasTexture, nullptr);
+    EXPECT_GT(defaultFont->GetLineHeight(), 0.0f);
+    EXPECT_GT(defaultFont->GetBase(), 0.0f);
+    EXPECT_GT(defaultFont->GetCharacter('A').advance, 0.0f);
+    EXPECT_GT(defaultFont->GetCharacter(' ').advance, 0.0f);
+
+    const glm::vec2 size = defaultFont->MeasureText("Resume Game", 1.0f);
+    EXPECT_GT(size.x, 0.0f);
+    EXPECT_GT(size.y, 0.0f);
+
+    const auto layout = defaultFont->ComputeLayout("Start", glm::vec2(0.0f), 1.0f, 200.0f, Engine::TextAlignH::Center);
+    EXPECT_EQ(layout.glyphs.size(), 5u);
+
+    // Subsequent calls return cached instance
+    EXPECT_EQ(Engine::Font::GetDefault().get(), defaultFont.get());
+}
+
+TEST(UISerializationTest, UILabelVerticalAlignmentRoundTrip) {
+    auto sourceScene = std::make_shared<Engine::Scene>("AlignmentVScene");
+    auto* go = sourceScene->CreateGameObject("CenteredLabel");
+    const uint64_t goUUID = go->GetUUID();
+
+    auto* label = go->AddComponent<Engine::UILabel>();
+    label->text = "Play";
+    label->useRectTransform = true;
+    label->alignment = Engine::TextAlignH::Center;
+    label->alignmentV = Engine::TextAlignV::Middle;
+
+    const std::string json = Engine::SceneSerializer(sourceScene).SerializeToString();
+
+    auto destScene = std::make_shared<Engine::Scene>();
+    ASSERT_TRUE(Engine::SceneSerializer(destScene).DeserializeFromString(json));
+
+    auto* dstObj = destScene->FindGameObjectByUUID(goUUID);
+    ASSERT_NE(dstObj, nullptr);
+    auto* dstLabel = dstObj->GetComponent<Engine::UILabel>();
+    ASSERT_NE(dstLabel, nullptr);
+    EXPECT_EQ(dstLabel->alignment, Engine::TextAlignH::Center);
+    EXPECT_EQ(dstLabel->alignmentV, Engine::TextAlignV::Middle);
+}
+
 } // namespace

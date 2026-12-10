@@ -38,6 +38,7 @@
 #include "Scene/Bootstrappers/SceneBootstrapRegistry.h"
 #include "Scene/ScenePrefabs.h"
 #include "Scripts/UI/AlphaHUDController.h"
+#include "Scripts/UI/UIWidgetBuilder.h"
 #include "Scripts/World/ArenaStreamingDriver.h"
 #include "Scripts/Utils/AudioCueHelper.h"
 #include "Scripts/Deployables/BarricadeBehavior.h"
@@ -462,6 +463,96 @@ TEST(SandboxUnitTest, AlphaHUDPromptDetectsStationOffsetAlongZ) {
     EXPECT_TRUE(hud->GetPromptLabel()->text.empty());
 
     Sandbox::SceneContext::Invalidate(scene);
+}
+
+TEST(SandboxUnitTest, WidgetBuilderPopulatesFontRectTransformAndToolkitWidgets) {
+    Engine::Font::ClearDefaultCache();
+    Engine::Scene scene("WidgetBuilderTestScene");
+
+    // 1. Button inherits centered font, rectTransform, and ZOrder + 1
+    int clickCount = 0;
+    auto* btn0 = Sandbox::UI::WidgetBuilder::MakeButton(
+        scene, "BtnResume", nullptr,
+        { 0.0f, 40.0f }, { 240.0f, 48.0f }, 50,
+        { 0.2f, 0.2f, 0.25f, 1.0f }, "Resume", 0.9f,
+        [&]() { ++clickCount; });
+    ASSERT_NE(btn0, nullptr);
+    auto* btn0Label = btn0->GetComponent<Engine::UILabel>();
+    ASSERT_NE(btn0Label, nullptr);
+    EXPECT_NE(btn0Label->font, nullptr);
+    EXPECT_TRUE(btn0Label->useRectTransform);
+    EXPECT_EQ(btn0Label->alignment, Engine::TextAlignH::Center);
+    EXPECT_EQ(btn0Label->alignmentV, Engine::TextAlignV::Middle);
+    EXPECT_EQ(btn0Label->rectTransform.ZOrder, 51);
+    EXPECT_FLOAT_EQ(btn0Label->rectTransform.Size.x, 240.0f);
+    EXPECT_FLOAT_EQ(btn0Label->rectTransform.Size.y, 48.0f);
+
+    // 2. Toggle button updates [ON]/[OFF] text and invokes callback
+    bool toggledState = false;
+    auto* toggleGo = Sandbox::UI::WidgetBuilder::MakeToggleButton(
+        scene, "BtnFullscreen", nullptr,
+        { 0.0f, 100.0f }, { 260.0f, 44.0f }, 50,
+        { 0.2f, 0.2f, 0.25f, 1.0f }, "Fullscreen", false, 0.85f,
+        [&](bool newState) { toggledState = newState; });
+    ASSERT_NE(toggleGo, nullptr);
+    auto* toggleLabel = toggleGo->GetComponent<Engine::UILabel>();
+    auto* toggleBtn = toggleGo->GetComponent<Engine::UIButtonComponent>();
+    ASSERT_NE(toggleLabel, nullptr);
+    ASSERT_NE(toggleBtn, nullptr);
+    EXPECT_EQ(toggleLabel->text, "Fullscreen: [OFF]");
+    toggleBtn->OnClick();
+    EXPECT_TRUE(toggledState);
+    EXPECT_EQ(toggleLabel->text, "Fullscreen: [ON]");
+    toggleBtn->OnClick();
+    EXPECT_FALSE(toggledState);
+    EXPECT_EQ(toggleLabel->text, "Fullscreen: [OFF]");
+
+    // 3. Stepper row builds < Value > controls
+    int volume = 80;
+    const auto stepper = Sandbox::UI::WidgetBuilder::MakeStepperRow(
+        scene, "MasterVolumeRow", nullptr,
+        { 0.0f, 160.0f }, { 360.0f, 44.0f }, 50,
+        { 0.15f, 0.15f, 0.2f, 1.0f }, "Master Volume", "80%", 0.8f,
+        [&](Engine::UILabel* val) { volume -= 10; val->text = std::to_string(volume) + "%"; },
+        [&](Engine::UILabel* val) { volume += 10; val->text = std::to_string(volume) + "%"; });
+    ASSERT_NE(stepper.Root, nullptr);
+    ASSERT_NE(stepper.DecrementButton, nullptr);
+    ASSERT_NE(stepper.IncrementButton, nullptr);
+    ASSERT_NE(stepper.ValueLabel, nullptr);
+    EXPECT_NE(stepper.ValueLabel->font, nullptr);
+    EXPECT_EQ(stepper.ValueLabel->text, "80%");
+    stepper.DecrementButton->GetComponent<Engine::UIButtonComponent>()->OnClick();
+    EXPECT_EQ(volume, 70);
+    EXPECT_EQ(stepper.ValueLabel->text, "70%");
+    stepper.IncrementButton->GetComponent<Engine::UIButtonComponent>()->OnClick();
+    EXPECT_EQ(volume, 80);
+    EXPECT_EQ(stepper.ValueLabel->text, "80%");
+
+    // 4. Vertical focus wiring (wrap-around)
+    Sandbox::UI::WidgetBuilder::WireVerticalFocus({ btn0, toggleGo, stepper.DecrementButton }, true);
+    auto* nav0 = btn0->GetComponent<Engine::UIButtonComponent>();
+    auto* nav1 = toggleGo->GetComponent<Engine::UIButtonComponent>();
+    auto* nav2 = stepper.DecrementButton->GetComponent<Engine::UIButtonComponent>();
+    EXPECT_EQ(nav0->DownNeighborUUID, toggleGo->GetUUID());
+    EXPECT_EQ(nav0->UpNeighborUUID, stepper.DecrementButton->GetUUID());
+    EXPECT_EQ(nav1->UpNeighborUUID, btn0->GetUUID());
+    EXPECT_EQ(nav1->DownNeighborUUID, stepper.DecrementButton->GetUUID());
+    EXPECT_EQ(nav2->DownNeighborUUID, btn0->GetUUID());
+
+    // 5. Grid focus wiring (with ragged/different column counts per row)
+    auto* row2Extra = Sandbox::UI::WidgetBuilder::MakeButton(
+        scene, "ExtraBtn", nullptr, { 0.0f, 220.0f }, { 120.0f, 40.0f }, 50,
+        { 0.2f, 0.2f, 0.25f, 1.0f }, "Back", 0.8f, nullptr);
+    Sandbox::UI::WidgetBuilder::WireGridFocus({
+        { btn0 },
+        { stepper.DecrementButton, stepper.IncrementButton },
+        { row2Extra }
+    }, true, true);
+    EXPECT_EQ(btn0->GetComponent<Engine::UIButtonComponent>()->DownNeighborUUID, stepper.DecrementButton->GetUUID());
+    EXPECT_EQ(stepper.IncrementButton->GetComponent<Engine::UIButtonComponent>()->LeftNeighborUUID, stepper.DecrementButton->GetUUID());
+    EXPECT_EQ(stepper.IncrementButton->GetComponent<Engine::UIButtonComponent>()->RightNeighborUUID, stepper.DecrementButton->GetUUID());
+    EXPECT_EQ(stepper.IncrementButton->GetComponent<Engine::UIButtonComponent>()->UpNeighborUUID, btn0->GetUUID());
+    EXPECT_EQ(stepper.IncrementButton->GetComponent<Engine::UIButtonComponent>()->DownNeighborUUID, row2Extra->GetUUID());
 }
 
 } // namespace

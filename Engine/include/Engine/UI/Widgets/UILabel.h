@@ -24,6 +24,7 @@ public:
     glm::vec4 color = { 1.0f, 1.0f, 1.0f, 1.0f };
 
     TextAlignH alignment = TextAlignH::Left;
+    TextAlignV alignmentV = TextAlignV::Top;
     float maxWrapWidth = 0.0f; // > 0 enables greedy word-wrapping in Reference Units
     bool dropShadow = true;
     glm::vec2 shadowOffset{ 2.0f, -2.0f };

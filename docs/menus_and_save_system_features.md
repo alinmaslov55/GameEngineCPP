@@ -81,7 +81,7 @@ A direct inspection of `Engine/` and `Sandbox/` shows a strong low-level foundat
 
 | ID | Feature Name | Track | Priority | Current Status | Primary Files |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| **`UIX-05`** | **Default BMFont, Centered Label Layout & Menu Widget Toolkit** | Shared UI | **P0** | `PARTIAL` | `Font.h/.cpp`, `SceneRenderer.cpp`, `UIWidgetBuilder.h/.cpp`, `Sandbox/assets/fonts/` |
+| **`UIX-05`** | **Default BMFont, Centered Label Layout & Menu Widget Toolkit** | Shared UI | **P0** | `DONE` | `Font.h/.cpp`, `SceneRenderer.cpp`, `UIWidgetBuilder.h/.cpp`, `Sandbox/assets/fonts/` |
 | **`UIX-06`** | **Pause/Cancel Actions, Stick Focus Navigation & `MenuOverlayStack`** | Shared UI | **P0** | `PARTIAL` | `InputActionMap.cpp`, `UIButtonComponent.cpp`, `MenuOverlayStack.h/.cpp` *(new)*, `SimulationPauseStack.cpp` |
 | **`UIX-07`** | **Confirmation Modal, Save Toast & Shared `SettingsMenuOverlay`** | Shared UI | **P1** | `PARTIAL` | `ConfirmModalOverlay.h/.cpp` *(new)*, `ToastNotificationOverlay.h/.cpp` *(new)*, `SettingsMenuOverlay.h/.cpp` *(new)* |
 | **`SAV-03`** | **Global `user_settings.json` Split & `SaveSlotMetadata` API** | Save System | **P0** | `PARTIAL` | `SaveManager.h/.cpp`, `Input.h/.cpp` |
@@ -168,7 +168,7 @@ flowchart TD
 ### Track 1: Shared UI, Font, Input & Modal Infrastructure (`UIX-05` – `UIX-07`)
 
 #### `UIX-05` — Default BMFont, Centered Label Layout & Menu Widget Toolkit
-- **Status:** `PARTIAL` | **Priority:** `P0` | **Dependencies:** None
+- **Status:** `DONE` | **Priority:** `P0` | **Dependencies:** None
 - **Current State:** `Font::LoadBMFont()` and `UILabel` rendering exist ([Font.h](../Engine/include/Engine/UI/Font.h), [SceneRenderer.cpp#L957-L1060](../Engine/src/Renderer/SceneRenderer.cpp#L957-L1060)), and [UIWidgetBuilder.cpp](../Sandbox/src/Scripts/UI/UIWidgetBuilder.cpp) builds `UIPanel` + `UILabel` + `UIButtonComponent`, **but** no font asset exists and `MakeLabel()` leaves `font = nullptr`, `useRectTransform = false`, and `ZOrder = 0`—making all button text invisible.
 - **Specification:**
   1. Ship a default readable AngelCode BMFont (`Sandbox/assets/fonts/ui_default.fnt` + `ui_default_0.png`) and add `Font::GetDefault()` (with an embedded minimal 8×8/16×16 ASCII fallback bitmap atlas so headless tests and fallback builds never render blank text).

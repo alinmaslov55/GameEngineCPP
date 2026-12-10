@@ -21,6 +21,12 @@ enum class TextAlignH : uint8_t {
     Right = 2
 };
 
+enum class TextAlignV : uint8_t {
+    Top = 0,
+    Middle = 1,
+    Bottom = 2
+};
+
 struct Character {
     std::shared_ptr<SubTexture2D> subTexture{nullptr};
     glm::vec2 size{0.0f};       // Width and height of the glyph
@@ -81,6 +87,10 @@ public:
     static std::shared_ptr<Font> LoadBMFont(const std::string& fntFilepath);
     static std::shared_ptr<Font> LoadBMFontFromMemory(std::string_view fntContent,
                                                       const std::shared_ptr<Texture>& atlasTexture = nullptr);
+
+    // Returns cached default UI font (Sandbox/assets/fonts/ui_default.fnt with embedded 8x8 ASCII fallback)
+    [[nodiscard]] static std::shared_ptr<Font> GetDefault();
+    static void ClearDefaultCache() noexcept;
 
 private:
     std::string m_Filepath;
