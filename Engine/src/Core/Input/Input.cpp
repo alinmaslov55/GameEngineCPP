@@ -665,6 +665,11 @@ void Input::ClearActions() {
     s_State.Actions.Clear();
 }
 
+void Input::ResetDefaultBindings() {
+    s_State.Actions.Clear();
+    s_State.Actions.RegisterDefaults();
+}
+
 const ActionBinding* Input::GetActionBinding(std::string_view actionName) {
     return s_State.Actions.GetBinding(actionName);
 }

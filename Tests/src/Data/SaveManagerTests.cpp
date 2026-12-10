@@ -370,3 +370,63 @@ TEST(SaveManagerTests, ApplyAndCaptureSettingsBindsWindowAndInput) {
 
     Input::Shutdown();
 }
+
+TEST(SaveManagerTests, SaveAndLoadUserSettingsRoundTripAndIndependentOfSlots) {
+    namespace fs = std::filesystem;
+    const fs::path tempDir = fs::temp_directory_path() / "SaveManagerTest_UserSettings";
+    std::error_code ec;
+    fs::remove_all(tempDir, ec);
+    fs::create_directories(tempDir, ec);
+    SaveManager::SetSaveDirectoryOverride(tempDir);
+
+    UserSettingsData original;
+    original.BusVolumes = { 0.4f, 0.5f, 0.6f, 0.7f, 0.9f };
+    original.Fullscreen = true;
+    original.VSync = false;
+    original.ControlScheme = ControlSchemePreference::Gamepad;
+    original.KeyboardPreset = KeyboardLayoutPreset::ClassicSingle;
+    original.LastPlayedSlotIndex = 2;
+
+    // Also create and then delete save slot 0..2: user_settings.json must survive independently
+    PlayerProfileData slot0;
+    slot0.BankedAshes = 777;
+    ASSERT_TRUE(SaveManager::SaveProfileAtomic(0, slot0));
+    ASSERT_TRUE(SaveManager::SaveUserSettingsAtomic(original));
+    EXPECT_TRUE(SaveManager::HasUserSettings());
+
+    // Write second version to create .bak, then corrupt primary to test recovery
+    UserSettingsData updated = original;
+    updated.BusVolumes[0] = 0.8f;
+    ASSERT_TRUE(SaveManager::SaveUserSettingsAtomic(updated));
+    ASSERT_TRUE(fs::exists(tempDir / "user_settings.json"));
+    ASSERT_TRUE(fs::exists(tempDir / "user_settings.json.bak"));
+
+    EXPECT_TRUE(SaveManager::DeleteProfile(0));
+    EXPECT_FALSE(SaveManager::HasProfile(0));
+    EXPECT_TRUE(SaveManager::HasUserSettings());
+
+    UserSettingsData loaded;
+    ASSERT_TRUE(SaveManager::LoadUserSettings(loaded));
+    EXPECT_FLOAT_EQ(loaded.BusVolumes[0], 0.8f);
+    EXPECT_FLOAT_EQ(loaded.BusVolumes[1], 0.5f);
+    EXPECT_FLOAT_EQ(loaded.BusVolumes[4], 0.9f);
+    EXPECT_TRUE(loaded.Fullscreen);
+    EXPECT_FALSE(loaded.VSync);
+    EXPECT_EQ(loaded.ControlScheme, ControlSchemePreference::Gamepad);
+    EXPECT_EQ(loaded.KeyboardPreset, KeyboardLayoutPreset::ClassicSingle);
+    EXPECT_EQ(loaded.LastPlayedSlotIndex, 2);
+
+    // Corrupt primary and ensure recovery from .bak (which has 0.4f)
+    {
+        std::ofstream corrupt(tempDir / "user_settings.json", std::ios::trunc | std::ios::binary);
+        corrupt << "{ corrupt json";
+    }
+    UserSettingsData recovered;
+    ASSERT_TRUE(SaveManager::LoadUserSettings(recovered));
+    EXPECT_FLOAT_EQ(recovered.BusVolumes[0], 0.4f);
+
+    EXPECT_TRUE(SaveManager::DeleteUserSettings());
+    EXPECT_FALSE(SaveManager::HasUserSettings());
+    SaveManager::ClearSaveDirectoryOverride();
+    fs::remove_all(tempDir, ec);
+}

@@ -44,8 +44,11 @@
 #include "Scripts/Utils/AudioCueHelper.h"
 #include "Scripts/Deployables/BarricadeBehavior.h"
 #include "Scripts/UI/Overlays/BranchDraftOverlay.h"
+#include "Scripts/UI/Overlays/ConfirmModalOverlay.h"
 #include "Scripts/UI/Overlays/MenuOverlayStack.h"
+#include "Scripts/UI/Overlays/SettingsMenuOverlay.h"
 #include "Scripts/UI/Overlays/TitleMenuOverlay.h"
+#include "Scripts/UI/Overlays/ToastNotificationOverlay.h"
 #include "Scripts/Runes/ChronosRuneStrategy.h"
 #include "Scripts/Combat/CombatDamageHelper.h"
 #include "Scripts/Enemies/CombatFrameCache.h"
@@ -673,6 +676,199 @@ TEST(SandboxUnitTest, MenuOverlayStackRestoresFocusAcrossNestedOverlaysAndBlocks
 
     Engine::Input::SetGamepadConnectedForTesting(false);
     Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Engine::Time::Reset();
+}
+
+TEST(SandboxUnitTest, ConfirmModalOverlayFocusesCancelAndSupportsEscRevert) {
+    Engine::Time::Reset();
+    Engine::Input::Init();
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+
+    Engine::Scene scene("ConfirmModalTestScene");
+    Sandbox::UI::MenuOverlayStack stack;
+    Sandbox::UI::ConfirmModalOverlay modal;
+    modal.Title = "Delete Slot 1?";
+    modal.Body = "This cannot be undone.";
+    modal.PrimaryLabel = "Delete";
+    modal.SecondaryLabel = "Cancel";
+    modal.FocusCancelByDefault = true;
+    modal.OwnerStack = &stack;
+
+    int confirms = 0;
+    int cancels = 0;
+    modal.OnConfirm = [&]() { ++confirms; };
+    modal.OnCancel = [&]() { ++cancels; };
+
+    ASSERT_TRUE(stack.Push(&modal, scene));
+    EXPECT_TRUE(modal.IsOpen());
+
+    auto* primaryGo = modal.GetPrimaryButton(scene);
+    auto* secondaryGo = modal.GetSecondaryButton(scene);
+    ASSERT_NE(primaryGo, nullptr);
+    ASSERT_NE(secondaryGo, nullptr);
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), secondaryGo->GetComponent<Engine::UIButtonComponent>());
+
+    // Esc aborts via UICancel without calling OnConfirm
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, true);
+    EXPECT_TRUE(stack.Update(scene));
+    EXPECT_FALSE(modal.IsOpen());
+    EXPECT_EQ(confirms, 0);
+
+    // Re-open, navigate Left from Cancel to Delete, and confirm
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, false);
+    ASSERT_TRUE(stack.Push(&modal, scene));
+    primaryGo = modal.GetPrimaryButton(scene);
+    ASSERT_NE(primaryGo, nullptr);
+    ASSERT_TRUE(Engine::UIButtonComponent::NavigateFocus(Engine::UIFocusDirection::Left, scene));
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), primaryGo->GetComponent<Engine::UIButtonComponent>());
+    primaryGo->GetComponent<Engine::UIButtonComponent>()->Click();
+    EXPECT_FALSE(modal.IsOpen());
+    EXPECT_EQ(confirms, 1);
+    EXPECT_EQ(cancels, 0);
+
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::Time::Reset();
+}
+
+TEST(SandboxUnitTest, ToastNotificationOverlayFadesAndDismissesOnUnscaledTime) {
+    Engine::Time::Reset();
+    Engine::Time::SetTimeScale(0.0f); // Must still fade cleanly when simulation is paused
+    Engine::Time::SetMockDeltaTime(0.10f); // Respects Time's 0.10s spiral-of-death clamp
+
+    Engine::Scene scene("ToastFadeTestScene");
+    Sandbox::UI::ToastNotificationOverlay toast;
+    toast.FadeOutSeconds = 1.0f;
+    toast.Show(scene, "Game Saved — Slot 1", false, 2.5f);
+    ASSERT_TRUE(toast.IsOpen());
+    EXPECT_FLOAT_EQ(toast.GetAlpha(), 1.0f);
+
+    // Advance 1.5s -> 1.0s left (at start of fade window, alpha == 1.0f)
+    for (int i = 0; i < 15; ++i) {
+        Engine::Time::Update();
+        scene.Update(0.0f);
+    }
+    EXPECT_TRUE(toast.IsOpen());
+    EXPECT_NEAR(toast.GetRemainingSeconds(), 1.0f, 1e-4f);
+    EXPECT_NEAR(toast.GetAlpha(), 1.0f, 1e-4f);
+
+    // Advance 0.5s more -> 0.5s left -> alpha == 0.5f
+    for (int i = 0; i < 5; ++i) {
+        Engine::Time::Update();
+        scene.Update(0.0f);
+    }
+    EXPECT_TRUE(toast.IsOpen());
+    EXPECT_NEAR(toast.GetAlpha(), 0.5f, 1e-4f);
+
+    // Advance final 0.5s -> dismissed cleanly
+    for (int i = 0; i < 5; ++i) {
+        Engine::Time::Update();
+        scene.Update(0.0f);
+    }
+    EXPECT_FALSE(toast.IsOpen());
+
+    Engine::Time::Reset();
+}
+
+TEST(SandboxUnitTest, SettingsMenuOverlayLivePreviewApplyPersistsAndCancelReverts) {
+    Engine::Time::Reset();
+    Engine::Input::Init();
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+
+    const auto tempDir = std::filesystem::temp_directory_path() / "umbral_uix07_settings_test";
+    std::error_code ec;
+    std::filesystem::remove_all(tempDir, ec);
+    Engine::SaveManager::SetSaveDirectoryOverride(tempDir);
+
+    Engine::AudioManager::SetBusVolume(Engine::AudioBus::Master, 0.8f);
+    Engine::Input::SetControlSchemePreference(Engine::ControlSchemePreference::Auto);
+
+    Engine::Scene scene("SettingsMenuOverlayTestScene");
+    Sandbox::UI::MenuOverlayStack stack;
+    Sandbox::UI::TitleMenuOverlay titleOverlay;
+    titleOverlay.OwnerStack = &stack;
+
+    ASSERT_TRUE(stack.Push(&titleOverlay, scene));
+    ASSERT_TRUE(Engine::UIButtonComponent::NavigateFocus(Engine::UIFocusDirection::Down, scene));
+    auto* settingsBtnGo = titleOverlay.GetSettingsButton(scene);
+    ASSERT_NE(settingsBtnGo, nullptr);
+    ASSERT_EQ(Engine::UIButtonComponent::GetFocusedButton(),
+              settingsBtnGo->GetComponent<Engine::UIButtonComponent>());
+    settingsBtnGo->GetComponent<Engine::UIButtonComponent>()->Click();
+    ASSERT_TRUE(titleOverlay.IsSettingsOpen());
+    auto& settings = titleOverlay.GetSettingsOverlay();
+
+    // Decrement Master Volume live (0.8 -> 0.7) and cycle Control Scheme (Auto -> Mouse + KB)
+    auto masterRow = settings.GetBusVolumeRow(static_cast<size_t>(Engine::AudioBus::Master));
+    ASSERT_NE(masterRow.DecrementButton, nullptr);
+    ASSERT_NE(masterRow.ValueLabel, nullptr);
+    masterRow.DecrementButton->GetComponent<Engine::UIButtonComponent>()->Click();
+    EXPECT_NEAR(Engine::AudioManager::GetBusVolume(Engine::AudioBus::Master), 0.7f, 1e-4f);
+    EXPECT_EQ(masterRow.ValueLabel->text, "70%");
+
+    auto schemeRow = settings.GetControlSchemeRow();
+    ASSERT_NE(schemeRow.IncrementButton, nullptr);
+    schemeRow.IncrementButton->GetComponent<Engine::UIButtonComponent>()->Click();
+    EXPECT_EQ(Engine::Input::GetControlSchemePreference(), Engine::ControlSchemePreference::KeyboardMouse);
+
+    // Cancel / Back reverts live audio & control scheme changes and restores focus to Btn_Settings
+    auto* cancelBtnGo = settings.GetCancelButton(scene);
+    ASSERT_NE(cancelBtnGo, nullptr);
+    cancelBtnGo->GetComponent<Engine::UIButtonComponent>()->Click();
+    EXPECT_FALSE(titleOverlay.IsSettingsOpen());
+    EXPECT_NEAR(Engine::AudioManager::GetBusVolume(Engine::AudioBus::Master), 0.8f, 1e-4f);
+    EXPECT_EQ(Engine::Input::GetControlSchemePreference(), Engine::ControlSchemePreference::Auto);
+    EXPECT_FALSE(Engine::SaveManager::HasUserSettings());
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(),
+              titleOverlay.GetSettingsButton(scene)->GetComponent<Engine::UIButtonComponent>());
+
+    // Re-open, set Master Volume to 0.50f and Fullscreen ON, click Apply & Back -> persists to user_settings.json
+    titleOverlay.ToggleSettings();
+    ASSERT_TRUE(titleOverlay.IsSettingsOpen());
+    masterRow = settings.GetBusVolumeRow(static_cast<size_t>(Engine::AudioBus::Master));
+    for (int i = 0; i < 3; ++i) {
+        masterRow.DecrementButton->GetComponent<Engine::UIButtonComponent>()->Click();
+    }
+    EXPECT_NEAR(Engine::AudioManager::GetBusVolume(Engine::AudioBus::Master), 0.5f, 1e-4f);
+
+    auto* fsGo = settings.GetFullscreenButton(scene);
+    ASSERT_NE(fsGo, nullptr);
+    fsGo->GetComponent<Engine::UIButtonComponent>()->Click();
+    EXPECT_TRUE(settings.GetWorkingSettings().Fullscreen);
+
+    auto* applyGo = settings.GetApplyButton(scene);
+    ASSERT_NE(applyGo, nullptr);
+    applyGo->GetComponent<Engine::UIButtonComponent>()->Click();
+    EXPECT_FALSE(titleOverlay.IsSettingsOpen());
+    EXPECT_TRUE(Engine::SaveManager::HasUserSettings());
+
+    // Delete any save slots and verify user_settings.json persists independently
+    Engine::UserSettingsData reloaded;
+    ASSERT_TRUE(Engine::SaveManager::LoadUserSettings(reloaded));
+    EXPECT_NEAR(reloaded.BusVolumes[0], 0.5f, 1e-4f);
+    EXPECT_TRUE(reloaded.Fullscreen);
+
+    // Esc revert check: open Settings, increment Master Volume (0.5 -> 0.6), press Esc ("UICancel") -> reverts to 0.5
+    titleOverlay.ToggleSettings();
+    ASSERT_TRUE(titleOverlay.IsSettingsOpen());
+    settings.GetBusVolumeRow(0).IncrementButton->GetComponent<Engine::UIButtonComponent>()->Click();
+    EXPECT_NEAR(Engine::AudioManager::GetBusVolume(Engine::AudioBus::Master), 0.6f, 1e-4f);
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, true);
+    EXPECT_TRUE(stack.Update(scene));
+    EXPECT_FALSE(titleOverlay.IsSettingsOpen());
+    EXPECT_NEAR(Engine::AudioManager::GetBusVolume(Engine::AudioBus::Master), 0.5f, 1e-4f);
+
+    stack.Clear(&scene);
+    Engine::AudioManager::SetBusVolume(Engine::AudioBus::Master, 1.0f);
+    Engine::Input::SetControlSchemePreference(Engine::ControlSchemePreference::Auto);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Engine::SaveManager::ClearSaveDirectoryOverride();
+    std::filesystem::remove_all(tempDir, ec);
     Engine::Time::Reset();
 }
 

@@ -74,6 +74,7 @@ public:
     static void BindActionIfUnbound(std::string_view actionName, const ActionBinding& binding);
     static void UnbindAction(std::string_view actionName);
     static void ClearActions();
+    static void ResetDefaultBindings();
     static const ActionBinding* GetActionBinding(std::string_view actionName);
     static void SetGameplayInputBlocked(bool blocked) noexcept;
     [[nodiscard]] static bool IsGameplayInputBlocked() noexcept;

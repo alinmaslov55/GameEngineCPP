@@ -8,6 +8,7 @@
 #include "Engine/Utils/Logger.h"
 
 #include <SDL3/SDL.h>
+#include <algorithm>
 #include <fstream>
 
 #ifdef _WIN32
@@ -101,7 +102,62 @@ static bool ProfileFromJson(const nlohmann::json& j, PlayerProfileData& out) {
     return true;
 }
 
-static bool TryLoadFile(const std::filesystem::path& path, PlayerProfileData& outData) {
+static nlohmann::json UserSettingsToJson(const UserSettingsData& s) {
+    nlohmann::json j;
+    j["SchemaVersion"] = s.SchemaVersion;
+    j["BusVolumes"] = s.BusVolumes;
+    j["Fullscreen"] = s.Fullscreen;
+    j["VSync"] = s.VSync;
+    j["ControlScheme"] = static_cast<uint8_t>(s.ControlScheme);
+    j["KeyboardPreset"] = static_cast<uint8_t>(s.KeyboardPreset);
+    j["CustomActionBindings"] = s.CustomActionBindings.is_null() ? nlohmann::json::object() : s.CustomActionBindings;
+    j["LastPlayedSlotIndex"] = s.LastPlayedSlotIndex;
+    return j;
+}
+
+static bool UserSettingsFromJson(const nlohmann::json& j, UserSettingsData& out) {
+    if (!j.is_object()) {
+        return false;
+    }
+    out.SchemaVersion = JsonHelper::Get(j, "SchemaVersion", 1u);
+    if (j.contains("BusVolumes") && j["BusVolumes"].is_array()) {
+        for (size_t i = 0; i < out.BusVolumes.size() && i < j["BusVolumes"].size(); ++i) {
+            if (j["BusVolumes"][i].is_number()) {
+                out.BusVolumes[i] = std::clamp(j["BusVolumes"][i].get<float>(), 0.0f, 1.0f);
+            }
+        }
+    }
+    out.Fullscreen = JsonHelper::Get(j, "Fullscreen", false);
+    out.VSync = JsonHelper::Get(j, "VSync", true);
+
+    if (j.contains("ControlScheme") && j["ControlScheme"].is_number_integer()) {
+        const int scheme = j["ControlScheme"].get<int>();
+        if (scheme >= static_cast<int>(ControlSchemePreference::Auto) &&
+            scheme <= static_cast<int>(ControlSchemePreference::Gamepad)) {
+            out.ControlScheme = static_cast<ControlSchemePreference>(scheme);
+        }
+    }
+    if (j.contains("KeyboardPreset") && j["KeyboardPreset"].is_number_integer()) {
+        const int preset = j["KeyboardPreset"].get<int>();
+        if (preset >= static_cast<int>(KeyboardLayoutPreset::TwinStick) &&
+            preset <= static_cast<int>(KeyboardLayoutPreset::ClassicSingle)) {
+            out.KeyboardPreset = static_cast<KeyboardLayoutPreset>(preset);
+        }
+    }
+    if (j.contains("CustomActionBindings") && !j["CustomActionBindings"].is_null()) {
+        out.CustomActionBindings = j["CustomActionBindings"];
+    } else {
+        out.CustomActionBindings = nlohmann::json::object();
+    }
+    if (j.contains("LastPlayedSlotIndex") && j["LastPlayedSlotIndex"].is_number_integer()) {
+        out.LastPlayedSlotIndex = j["LastPlayedSlotIndex"].get<int32_t>();
+    } else {
+        out.LastPlayedSlotIndex = -1;
+    }
+    return true;
+}
+
+static bool TryLoadPayload(const std::filesystem::path& path, nlohmann::json& outPayload) {
     namespace fs = std::filesystem;
     std::error_code ec;
     if (!fs::exists(path, ec) || !fs::is_regular_file(path, ec)) {
@@ -140,10 +196,13 @@ static bool TryLoadFile(const std::filesystem::path& path, PlayerProfileData& ou
         return false;
     }
 
-    return ProfileFromJson(envelope["Payload"], outData);
+    outPayload = std::move(envelope["Payload"]);
+    return true;
 }
 
-static bool WriteAndReplacePrimaryAtomic(uint32_t slotIndex, const PlayerProfileData& data, bool backupCurrentPrimary) {
+static bool WritePayloadAtomicWithBackup(const std::string& baseName,
+                                         const nlohmann::json& payloadJson,
+                                         bool backupCurrentPrimary) {
     namespace fs = std::filesystem;
     std::error_code ec;
     const fs::path saveDir = SaveManager::GetSaveDirectory();
@@ -151,12 +210,10 @@ static bool WriteAndReplacePrimaryAtomic(uint32_t slotIndex, const PlayerProfile
         fs::create_directories(saveDir, ec);
     }
 
-    const std::string baseName = "profile_" + std::to_string(slotIndex);
     const fs::path primaryPath = saveDir / (baseName + ".json");
     const fs::path tempPath = saveDir / (baseName + ".json.tmp");
     const fs::path backupPath = saveDir / (baseName + ".json.bak");
 
-    nlohmann::json payloadJson = ProfileToJson(data);
     const std::string compactPayload = payloadJson.dump();
     const uint32_t crc = Checksum::CRC32(compactPayload);
 
@@ -166,7 +223,6 @@ static bool WriteAndReplacePrimaryAtomic(uint32_t slotIndex, const PlayerProfile
 
     const std::string envelopeStr = envelope.dump(2);
 
-    // 1. Write to temp file
     {
         std::ofstream outFile(tempPath, std::ios::out | std::ios::trunc | std::ios::binary);
         if (!outFile.is_open()) {
@@ -181,7 +237,6 @@ static bool WriteAndReplacePrimaryAtomic(uint32_t slotIndex, const PlayerProfile
         }
     }
 
-    // 2. If requested and primary exists, atomically write/replace backup before replacing primary
     if (backupCurrentPrimary && fs::exists(primaryPath, ec)) {
         const fs::path bakTempPath = saveDir / (baseName + ".json.bak.tmp");
         std::ifstream src(primaryPath, std::ios::in | std::ios::binary);
@@ -214,7 +269,6 @@ static bool WriteAndReplacePrimaryAtomic(uint32_t slotIndex, const PlayerProfile
         }
     }
 
-    // 3. Atomically replace primary with temp (WITHOUT deleting primary beforehand)
 #ifdef _WIN32
     if (!MoveFileExW(tempPath.wstring().c_str(), primaryPath.wstring().c_str(),
                      MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
@@ -232,9 +286,32 @@ static bool WriteAndReplacePrimaryAtomic(uint32_t slotIndex, const PlayerProfile
     }
 #endif
 
-    ENGINE_CORE_INFO("SaveManager: Successfully saved profile slot {} to '{}' (CRC32: 0x{:08X})",
-                     slotIndex, primaryPath.string(), crc);
+    ENGINE_CORE_INFO("SaveManager: Atomically wrote '{}' (CRC32: 0x{:08X})", primaryPath.string(), crc);
     return true;
+}
+
+template <typename DataT, typename FromJsonFn>
+static bool LoadWithBackupRecovery(const std::string& baseName,
+                                   DataT& outData,
+                                   FromJsonFn&& fromJson) {
+    namespace fs = std::filesystem;
+    const fs::path saveDir = SaveManager::GetSaveDirectory();
+    const fs::path primaryPath = saveDir / (baseName + ".json");
+    const fs::path backupPath = saveDir / (baseName + ".json.bak");
+
+    nlohmann::json payload;
+    if (TryLoadPayload(primaryPath, payload) && fromJson(payload, outData)) {
+        return true;
+    }
+
+    ENGINE_CORE_WARN("SaveManager: Primary '{}' missing or failed integrity check, trying backup '{}'...",
+                     primaryPath.string(), backupPath.string());
+    if (TryLoadPayload(backupPath, payload) && fromJson(payload, outData)) {
+        ENGINE_CORE_INFO("SaveManager: Recovered '{}' from backup!", baseName);
+        WritePayloadAtomicWithBackup(baseName, payload, /*backupCurrentPrimary=*/false);
+        return true;
+    }
+    return false;
 }
 
 } // namespace
@@ -263,34 +340,11 @@ void SaveManager::ClearSaveDirectoryOverride() {
 }
 
 bool SaveManager::SaveProfileAtomic(uint32_t slotIndex, const PlayerProfileData& data) {
-    return WriteAndReplacePrimaryAtomic(slotIndex, data, /*backupCurrentPrimary=*/true);
+    return WritePayloadAtomicWithBackup("profile_" + std::to_string(slotIndex), ProfileToJson(data), /*backupCurrentPrimary=*/true);
 }
 
 bool SaveManager::LoadProfile(uint32_t slotIndex, PlayerProfileData& outData) {
-    namespace fs = std::filesystem;
-    const fs::path saveDir = GetSaveDirectory();
-    const std::string baseName = "profile_" + std::to_string(slotIndex);
-    const fs::path primaryPath = saveDir / (baseName + ".json");
-    const fs::path backupPath = saveDir / (baseName + ".json.bak");
-
-    // 1. Attempt primary load
-    if (TryLoadFile(primaryPath, outData)) {
-        ENGINE_CORE_INFO("SaveManager: Successfully loaded profile slot {} from '{}'", slotIndex, primaryPath.string());
-        return true;
-    }
-
-    // 2. Attempt backup recovery
-    ENGINE_CORE_WARN("SaveManager: Primary profile {} failed integrity check or missing, attempting backup recovery from '{}'...",
-                     slotIndex, backupPath.string());
-    if (TryLoadFile(backupPath, outData)) {
-        ENGINE_CORE_INFO("SaveManager: Successfully recovered profile slot {} from backup '{}'!", slotIndex, backupPath.string());
-        // Restore healthy primary from recovered data WITHOUT touching the backup file
-        WriteAndReplacePrimaryAtomic(slotIndex, outData, /*backupCurrentPrimary=*/false);
-        return true;
-    }
-
-    ENGINE_CORE_ERROR("SaveManager: Failed to load profile slot {} from both primary and backup files.", slotIndex);
-    return false;
+    return LoadWithBackupRecovery("profile_" + std::to_string(slotIndex), outData, ProfileFromJson);
 }
 
 bool SaveManager::HasProfile(uint32_t slotIndex) {
@@ -310,6 +364,32 @@ bool SaveManager::DeleteProfile(uint32_t slotIndex) {
     removedAny |= fs::remove(saveDir / (baseName + ".json"), ec);
     removedAny |= fs::remove(saveDir / (baseName + ".json.bak"), ec);
     removedAny |= fs::remove(saveDir / (baseName + ".json.tmp"), ec);
+    return removedAny;
+}
+
+bool SaveManager::SaveUserSettingsAtomic(const UserSettingsData& data) {
+    return WritePayloadAtomicWithBackup("user_settings", UserSettingsToJson(data), /*backupCurrentPrimary=*/true);
+}
+
+bool SaveManager::LoadUserSettings(UserSettingsData& outData) {
+    return LoadWithBackupRecovery("user_settings", outData, UserSettingsFromJson);
+}
+
+bool SaveManager::HasUserSettings() {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path saveDir = GetSaveDirectory();
+    return fs::exists(saveDir / "user_settings.json", ec) || fs::exists(saveDir / "user_settings.json.bak", ec);
+}
+
+bool SaveManager::DeleteUserSettings() {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path saveDir = GetSaveDirectory();
+    bool removedAny = false;
+    removedAny |= fs::remove(saveDir / "user_settings.json", ec);
+    removedAny |= fs::remove(saveDir / "user_settings.json.bak", ec);
+    removedAny |= fs::remove(saveDir / "user_settings.json.tmp", ec);
     return removedAny;
 }
 
@@ -337,6 +417,54 @@ void SaveManager::CaptureAudioAndVideoSettings(PlayerProfileData& outData) {
         outData.Fullscreen = app->GetWindow().IsFullscreen();
         outData.VSync = app->GetWindow().IsVSync();
     }
+
+    const std::string bindingsStr = Input::SerializeBindingsToString();
+    if (!bindingsStr.empty()) {
+        try {
+            outData.CustomActionBindings = nlohmann::json::parse(bindingsStr);
+        } catch (const nlohmann::json::exception& e) {
+            ENGINE_CORE_WARN("SaveManager: Failed to parse serialized action bindings: {}", e.what());
+        }
+    }
+}
+
+void SaveManager::ApplyUserSettings(const UserSettingsData& data) {
+    for (size_t i = 0; i < data.BusVolumes.size() && i < static_cast<size_t>(AudioBus::Count); ++i) {
+        AudioManager::SetBusVolume(static_cast<AudioBus>(i), std::clamp(data.BusVolumes[i], 0.0f, 1.0f));
+    }
+
+    if (Application* app = Application::TryGet(); app && app->IsInitialized()) {
+        app->GetWindow().SetFullscreen(data.Fullscreen);
+        app->GetWindow().SetVSync(data.VSync);
+    }
+
+    Input::SetControlSchemePreference(data.ControlScheme);
+    Input::ApplyKeyboardLayoutPreset(data.KeyboardPreset);
+
+    if (!data.CustomActionBindings.is_null() && !data.CustomActionBindings.empty()) {
+        Input::DeserializeBindingsFromString(data.CustomActionBindings.dump());
+        Input::BindActionIfUnbound("Pause", {
+            .PrimaryKey = SDL_SCANCODE_ESCAPE,
+            .PadButton = SDL_GAMEPAD_BUTTON_START
+        });
+        Input::BindActionIfUnbound("UICancel", {
+            .PrimaryKey = SDL_SCANCODE_ESCAPE,
+            .PadButton = SDL_GAMEPAD_BUTTON_EAST
+        });
+    }
+}
+
+void SaveManager::CaptureUserSettings(UserSettingsData& outData) {
+    for (size_t i = 0; i < outData.BusVolumes.size() && i < static_cast<size_t>(AudioBus::Count); ++i) {
+        outData.BusVolumes[i] = AudioManager::GetBusVolume(static_cast<AudioBus>(i));
+    }
+
+    if (Application* app = Application::TryGet(); app && app->IsInitialized()) {
+        outData.Fullscreen = app->GetWindow().IsFullscreen();
+        outData.VSync = app->GetWindow().IsVSync();
+    }
+
+    outData.ControlScheme = Input::GetControlSchemePreference();
 
     const std::string bindingsStr = Input::SerializeBindingsToString();
     if (!bindingsStr.empty()) {

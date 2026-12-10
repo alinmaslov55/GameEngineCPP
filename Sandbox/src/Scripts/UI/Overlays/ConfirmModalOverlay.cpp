@@ -1,0 +1,136 @@
+#include "Scripts/UI/Overlays/ConfirmModalOverlay.h"
+
+#include "Scripts/UI/Overlays/MenuOverlayStack.h"
+#include "Scripts/UI/Overlays/SimulationPauseStack.h"
+#include "Scripts/UI/UIWidgetBuilder.h"
+
+#include <Engine/Scene/ECS/GameObject.h>
+#include <Engine/Scene/ECS/Transform.h>
+#include <Engine/Scene/Scene.h>
+#include <Engine/UI/Widgets/UILabel.h>
+#include <Engine/UI/Widgets/UIPanel.h>
+
+namespace Sandbox::UI {
+
+void ConfirmModalOverlay::Open(Engine::Scene& scene) {
+    Close(&scene);
+    m_Open = true;
+    if (PauseSimulation) {
+        SimulationPauseStack::Acquire();
+    }
+    m_Scene = &scene;
+
+    auto* backdrop = scene.CreateGameObject("ConfirmModalBackdrop");
+    m_RootUUID = backdrop ? backdrop->GetUUID() : 0;
+    WidgetBuilder::MakePanel(*backdrop, Engine::UIAnchor::Center, { 0.0f, 0.0f }, { 1920.0f, 1080.0f }, 260,
+                             { 0.02f, 0.02f, 0.04f, 0.72f }, /*ignoreSafeArea=*/true);
+
+    auto* card = scene.CreateGameObject("ConfirmModalCard");
+    card->GetTransform()->SetParent(backdrop->GetTransform(), false);
+    WidgetBuilder::MakePanel(*card, Engine::UIAnchor::Center, { 0.0f, 0.0f }, { 500.0f, 250.0f }, 261,
+                             { 0.08f, 0.07f, 0.12f, 0.96f });
+
+    auto* titleGo = scene.CreateGameObject("ConfirmModalTitle");
+    titleGo->GetTransform()->SetParent(card->GetTransform(), false);
+    if (auto* titleLbl = WidgetBuilder::MakeLabel(*titleGo, Title, 1.05f, Engine::TextAlignH::Center, Engine::TextAlignV::Middle)) {
+        titleLbl->rectTransform.Anchor = Engine::UIAnchor::Center;
+        titleLbl->rectTransform.Pivot = { 0.5f, 0.5f };
+        titleLbl->rectTransform.AnchoredOffset = { 0.0f, 82.0f };
+        titleLbl->rectTransform.Size = { 440.0f, 38.0f };
+        titleLbl->rectTransform.ZOrder = 262;
+    }
+
+    auto* bodyGo = scene.CreateGameObject("ConfirmModalBody");
+    bodyGo->GetTransform()->SetParent(card->GetTransform(), false);
+    if (auto* bodyLbl = WidgetBuilder::MakeLabel(*bodyGo, Body, 0.78f, Engine::TextAlignH::Center, Engine::TextAlignV::Middle)) {
+        bodyLbl->rectTransform.Anchor = Engine::UIAnchor::Center;
+        bodyLbl->rectTransform.Pivot = { 0.5f, 0.5f };
+        bodyLbl->rectTransform.AnchoredOffset = { 0.0f, 18.0f };
+        bodyLbl->rectTransform.Size = { 440.0f, 76.0f };
+        bodyLbl->rectTransform.ZOrder = 262;
+        bodyLbl->maxWrapWidth = 420.0f;
+    }
+
+    auto* primaryGo = WidgetBuilder::MakeButton(
+        scene, "Btn_ModalConfirm", card, { -108.0f, -72.0f }, { 190.0f, 44.0f }, 262,
+        { 0.42f, 0.18f, 0.22f, 0.96f }, PrimaryLabel, 0.85f,
+        [this]() {
+            auto cb = OnConfirm;
+            auto* owner = OwnerStack;
+            auto* sc = m_Scene;
+            if (owner && sc && owner->Top() == this) {
+                owner->Pop(*sc);
+            } else {
+                Close(sc);
+            }
+            if (cb) {
+                cb();
+            }
+        });
+
+    auto* secondaryGo = WidgetBuilder::MakeButton(
+        scene, "Btn_ModalCancel", card, { 108.0f, -72.0f }, { 190.0f, 44.0f }, 262,
+        { 0.22f, 0.21f, 0.30f, 0.96f }, SecondaryLabel, 0.85f,
+        [this]() {
+            auto cb = OnCancel;
+            auto* owner = OwnerStack;
+            auto* sc = m_Scene;
+            if (owner && sc && owner->Top() == this) {
+                owner->Pop(*sc);
+            } else {
+                Close(sc);
+            }
+            if (cb) {
+                cb();
+            }
+        });
+
+    m_PrimaryButtonUUID = primaryGo ? primaryGo->GetUUID() : 0;
+    m_SecondaryButtonUUID = secondaryGo ? secondaryGo->GetUUID() : 0;
+    WidgetBuilder::WireHorizontalFocus({ primaryGo, secondaryGo });
+}
+
+void ConfirmModalOverlay::Close(Engine::Scene* scene) {
+    if (m_Open) {
+        m_Open = false;
+        if (PauseSimulation) {
+            SimulationPauseStack::Release();
+        }
+    }
+    Engine::Scene* targetScene = scene ? scene : m_Scene;
+    if (targetScene && m_RootUUID != 0) {
+        if (auto* root = targetScene->FindGameObjectByUUID(m_RootUUID)) {
+            targetScene->DestroyGameObject(root);
+        }
+    }
+    m_RootUUID = 0;
+    m_PrimaryButtonUUID = 0;
+    m_SecondaryButtonUUID = 0;
+    m_Scene = nullptr;
+}
+
+bool ConfirmModalOverlay::IsOpen() const noexcept {
+    return m_Open;
+}
+
+bool ConfirmModalOverlay::PausesSimulation() const noexcept {
+    return PauseSimulation;
+}
+
+bool ConfirmModalOverlay::IsCancellable() const noexcept {
+    return true;
+}
+
+Engine::GameObject* ConfirmModalOverlay::GetInitialFocusButton(Engine::Scene& scene) const noexcept {
+    return FocusCancelByDefault ? GetSecondaryButton(scene) : GetPrimaryButton(scene);
+}
+
+Engine::GameObject* ConfirmModalOverlay::GetPrimaryButton(Engine::Scene& scene) const noexcept {
+    return (m_PrimaryButtonUUID != 0) ? scene.FindGameObjectByUUID(m_PrimaryButtonUUID) : nullptr;
+}
+
+Engine::GameObject* ConfirmModalOverlay::GetSecondaryButton(Engine::Scene& scene) const noexcept {
+    return (m_SecondaryButtonUUID != 0) ? scene.FindGameObjectByUUID(m_SecondaryButtonUUID) : nullptr;
+}
+
+} // namespace Sandbox::UI

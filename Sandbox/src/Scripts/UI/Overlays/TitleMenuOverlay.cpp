@@ -1,6 +1,7 @@
 #include "Scripts/UI/Overlays/TitleMenuOverlay.h"
 
 #include "Scripts/Progression/RunSessionManager.h"
+#include "Scripts/UI/Overlays/MenuOverlayStack.h"
 #include "Scripts/UI/UIWidgetBuilder.h"
 
 #include <Engine/Core/Application.h>
@@ -51,26 +52,21 @@ void TitleMenuOverlay::Open(Engine::Scene& scene) {
         Engine::UIButtonComponent::EnsureDefaultFocusInNonPointerMode(
             scene, playGo->GetComponent<Engine::UIButtonComponent>());
     }
-
-    auto* settingsPanel = scene.CreateGameObject("TitleSettingsPanel");
-    m_SettingsPanelUUID = settingsPanel ? settingsPanel->GetUUID() : 0;
-    settingsPanel->GetTransform()->SetParent(root->GetTransform(), false);
-    WidgetBuilder::MakePanel(*settingsPanel, Engine::UIAnchor::Center, { 0.0f, -145.0f }, { 340.0f, 70.0f }, 222, { 0.12f, 0.10f, 0.18f, 0.95f });
-    settingsPanel->SetActive(false);
 }
 
 void TitleMenuOverlay::Close(Engine::Scene* scene) {
+    Engine::Scene* targetScene = scene ? scene : m_Scene;
+    if (m_SettingsOverlay.IsOpen()) {
+        m_SettingsOverlay.Close(targetScene);
+    }
     m_Built = false;
     m_Open = false;
-    m_SettingsOpen = false;
-    Engine::Scene* targetScene = scene ? scene : m_Scene;
     if (targetScene && m_RootUUID != 0) {
         if (auto* root = targetScene->FindGameObjectByUUID(m_RootUUID)) {
             targetScene->DestroyGameObject(root);
         }
     }
     m_RootUUID = 0;
-    m_SettingsPanelUUID = 0;
     m_PlayButtonUUID = 0;
     m_SettingsButtonUUID = 0;
     m_QuitButtonUUID = 0;
@@ -102,10 +98,17 @@ Engine::GameObject* TitleMenuOverlay::GetQuitButton(Engine::Scene& scene) const 
 }
 
 bool TitleMenuOverlay::IsSettingsOpen() const noexcept {
-    return m_SettingsOpen;
+    return m_SettingsOverlay.IsOpen();
 }
 
 void TitleMenuOverlay::Dismiss() {
+    if (m_SettingsOverlay.IsOpen()) {
+        if (OwnerStack && m_Scene && OwnerStack->Top() == &m_SettingsOverlay) {
+            OwnerStack->Pop(*m_Scene);
+        } else {
+            m_SettingsOverlay.Close(m_Scene);
+        }
+    }
     m_Open = false;
     if (m_Scene && m_RootUUID != 0) {
         if (auto* root = m_Scene->FindGameObjectByUUID(m_RootUUID)) {
@@ -115,11 +118,23 @@ void TitleMenuOverlay::Dismiss() {
 }
 
 void TitleMenuOverlay::ToggleSettings() {
-    m_SettingsOpen = !m_SettingsOpen;
-    if (m_Scene && m_SettingsPanelUUID != 0) {
-        if (auto* panel = m_Scene->FindGameObjectByUUID(m_SettingsPanelUUID)) {
-            panel->SetActive(m_SettingsOpen);
+    if (!m_Scene) {
+        return;
+    }
+    if (m_SettingsOverlay.IsOpen()) {
+        if (OwnerStack && OwnerStack->Top() == &m_SettingsOverlay) {
+            OwnerStack->Pop(*m_Scene);
+        } else {
+            m_SettingsOverlay.Close(m_Scene);
         }
+        return;
+    }
+
+    m_SettingsOverlay.OwnerStack = OwnerStack;
+    if (OwnerStack && OwnerStack->Contains(this)) {
+        OwnerStack->Push(&m_SettingsOverlay, *m_Scene);
+    } else {
+        m_SettingsOverlay.Open(*m_Scene);
     }
 }
 
@@ -132,6 +147,24 @@ void TitleMenuOverlay::ApplySettings(float masterVol, float sfxVol, float musicV
     session.Profile.VSync = vsync;
     Engine::SaveManager::ApplyAudioAndVideoSettings(session.Profile);
     session.SaveProfile();
+
+    Engine::UserSettingsData userSettings;
+    Engine::SaveManager::LoadUserSettings(userSettings);
+    userSettings.BusVolumes[0] = std::clamp(masterVol, 0.0f, 1.0f);
+    userSettings.BusVolumes[1] = std::clamp(musicVol, 0.0f, 1.0f);
+    userSettings.BusVolumes[2] = std::clamp(sfxVol, 0.0f, 1.0f);
+    userSettings.Fullscreen = fullscreen;
+    userSettings.VSync = vsync;
+    Engine::SaveManager::ApplyUserSettings(userSettings);
+    Engine::SaveManager::SaveUserSettingsAtomic(userSettings);
+}
+
+SettingsMenuOverlay& TitleMenuOverlay::GetSettingsOverlay() noexcept {
+    return m_SettingsOverlay;
+}
+
+const SettingsMenuOverlay& TitleMenuOverlay::GetSettingsOverlay() const noexcept {
+    return m_SettingsOverlay;
 }
 
 } // namespace Sandbox::UI

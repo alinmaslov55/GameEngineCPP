@@ -83,7 +83,7 @@ A direct inspection of `Engine/` and `Sandbox/` shows a strong low-level foundat
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | **`UIX-05`** | **Default BMFont, Centered Label Layout & Menu Widget Toolkit** | Shared UI | **P0** | `DONE` | `Font.h/.cpp`, `SceneRenderer.cpp`, `UIWidgetBuilder.h/.cpp`, `Sandbox/assets/fonts/` |
 | **`UIX-06`** | **Pause/Cancel Actions, Stick Focus Navigation & `MenuOverlayStack`** | Shared UI | **P0** | `DONE` | `InputActionMap.cpp`, `UIButtonComponent.cpp`, `MenuOverlayStack.h/.cpp`, `SimulationPauseStack.cpp` |
-| **`UIX-07`** | **Confirmation Modal, Save Toast & Shared `SettingsMenuOverlay`** | Shared UI | **P1** | `PARTIAL` | `ConfirmModalOverlay.h/.cpp` *(new)*, `ToastNotificationOverlay.h/.cpp` *(new)*, `SettingsMenuOverlay.h/.cpp` *(new)* |
+| **`UIX-07`** | **Confirmation Modal, Save Toast & Shared `SettingsMenuOverlay`** | Shared UI | **P1** | `DONE` | `ConfirmModalOverlay.h/.cpp`, `ToastNotificationOverlay.h/.cpp`, `SettingsMenuOverlay.h/.cpp`, `SaveManager.h/.cpp` |
 | **`SAV-03`** | **Global `user_settings.json` Split & `SaveSlotMetadata` API** | Save System | **P0** | `PARTIAL` | `SaveManager.h/.cpp`, `Input.h/.cpp` |
 | **`SAV-04`** | **Mid-Run `ActiveRunSnapshot` Serialization (Schema v2)** | Save System | **P0** | `TODO` | `SaveManager.h/.cpp`, `RunSessionManager.h/.cpp`, `AlphaRunScene.cpp` |
 | **`SAV-05`** | **Slot Lifecycle API (`NewGame`, `Continue`, `Load`, `Save`, `Delete`)** | Save System | **P0** | `PARTIAL` | `RunSessionManager.h/.cpp`, `RunTransitionService.h/.cpp` |
@@ -197,7 +197,7 @@ flowchart TD
   - Gamepad Left Stick and D-Pad step smoothly through vertical and grid menus at 1 step per press / debounced repeat.
 
 #### `UIX-07` — Confirmation Modal, Save Toast & Shared `SettingsMenuOverlay`
-- **Status:** `PARTIAL` | **Priority:** `P1` | **Dependencies:** `UIX-05`, `UIX-06`, `SAV-03`
+- **Status:** `DONE` | **Priority:** `P1` | **Dependencies:** `UIX-05`, `UIX-06`, `SAV-03` (`UserSettingsData`)
 - **Current State:** `TitleMenuOverlay::ApplySettings()` applies 3 volumes + Fullscreen + VSync programmatically ([TitleMenuOverlay.cpp#L94-L103](../Sandbox/src/Scripts/UI/Overlays/TitleMenuOverlay.cpp#L94-L103)), but its `TitleSettingsPanel` is an empty box with no controls. No confirmation dialog or toast banner exists.
 - **Specification:**
   1. **`ConfirmModalOverlay`:** Reusable modal (`ZOrder = 260`) displaying title, body message, primary button (`Confirm` / `Overwrite` / `Delete` / `Exit`), and secondary button (`Cancel`, default-focused for destructive actions).
