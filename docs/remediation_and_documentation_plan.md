@@ -789,7 +789,7 @@ c:\DEV\GameEngineCPP\docs\
 ---
 
 #### `DOC-07` — Scalable UI Canvas, 9-Slice/Radial Widgets, BMFont, Minimap & Drop Wheel Manual (`docs/architecture/06_scalable_ui_and_minimap.md`)
-- **Status:** `TODO` | **Priority:** `P1` | **Wave:** `W3`
+- **Status:** `DONE` | **Priority:** `P1` | **Wave:** `W3`
 - **Dependencies:** Hard: `FIX-UIX-01`, `FIX-UIX-02`, `FIX-UIX-03`, `FIX-UIX-04`
 - **Deliverable Specification:**
   - `UICanvas` DPI scale factor, 9-point anchor presets, portrait (`9:16` / `10:16`) adaptive layout overrides, and `5%` mobile safe-area inset (`UIX-01`) paired with `PerspectiveCamera` Hor+/Vert+ FOV (`CAM-01`).
