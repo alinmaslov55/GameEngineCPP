@@ -98,6 +98,10 @@ bool MenuOverlayStack::Pop(Engine::Scene& scene) {
         }
     }
 
+    if (!m_Stack.empty() && m_Stack.back().Overlay) {
+        m_Stack.back().Overlay->OnResume(scene);
+    }
+
     Engine::UIButtonComponent* restoredFocus = nullptr;
     if (top.PreviousFocusedUUID != 0) {
         if (auto* prevGo = scene.FindGameObjectByUUID(top.PreviousFocusedUUID);

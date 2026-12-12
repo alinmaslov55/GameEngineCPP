@@ -90,7 +90,7 @@ A direct inspection of `Engine/` and `Sandbox/` shows a strong low-level foundat
 | **`SAV-06`** | **Multi-Slot Save/Load Browser UI (`SaveLoadMenuOverlay`)** | Save System | **P0** | `DONE` | `SaveLoadMenuOverlay.h/.cpp`, `ConfirmModalOverlay.h/.cpp`, `ToastNotificationOverlay.h/.cpp` |
 | **`SAV-07`** | **Autosave Milestones & Clean Exit / PIE-Safe Shutdown** | Save System | **P1** | `PARTIAL` | `RunSessionManager.cpp`, `AlphaRunScene.cpp`, `EditorLayer.cpp`, `RuntimeLayer.cpp` |
 | **`MNU-01`** | **Standalone `StartMenuScene` & Distribution Boot Entrypoint** | Start Menu | **P0** | `DONE` | `StartMenuScene.h/.cpp`, `AlphaRunScene.cpp`, `RuntimeLayer.cpp`, `Sandbox/src/main.cpp` |
-| **`MNU-02`** | **Full `StartMenuOverlay` (*Continue*, *New Game*, *Load*, *Settings*, *Exit*)** | Start Menu | **P0** | `PARTIAL` | `TitleMenuOverlay.h/.cpp` *(refactored)*, `SanctuaryStationComponent.cpp` |
+| **`MNU-02`** | **Full `StartMenuOverlay` (*Continue*, *New Game*, *Load*, *Settings*, *Exit*)** | Start Menu | **P0** | `DONE` | `TitleMenuOverlay.h/.cpp`, `IUIOverlay.h`, `MenuOverlayStack.cpp`, `SanctuaryStationComponent.cpp` |
 | **`MNU-03`** | **Start Menu Diorama Drift, Dynamic Device Footer & UI Foley** | Start Menu | **P2** | `TODO` | `StartMenuScene.cpp`, `TitleMenuOverlay.cpp`, `AudioManager.h` |
 | **`PAU-01`** | **Unified `PauseControllerComponent` & Time/Input/Audio Freeze** | Pause Menu | **P0** | `PARTIAL` | `PauseControllerComponent.h/.cpp` *(new)*, `SimulationPauseStack.h/.cpp`, `AlphaRunScene.cpp` |
 | **`PAU-02`** | **In-Game `PauseMenuOverlay` & Submenu Routing** | Pause Menu | **P0** | `TODO` | `PauseMenuOverlay.h/.cpp` *(new)* |
@@ -328,8 +328,8 @@ flowchart TD
   - Launching `EngineSandbox.exe` (dist) opens directly on the atmospheric Start Menu with applied user audio/video settings and zero stray player movement behind the UI.
 
 #### `MNU-02` — Full `StartMenuOverlay` (*Continue*, *New Game*, *Load*, *Settings*, *Exit*)
-- **Status:** `PARTIAL` | **Priority:** `P0` | **Dependencies:** `UIX-05`, `UIX-06`, `UIX-07`, `SAV-06`, `MNU-01`
-- **Current State:** [TitleMenuOverlay.cpp](../Sandbox/src/Scripts/UI/Overlays/TitleMenuOverlay.cpp) has only `Play / Continue`, `Settings` (empty), and `Quit`.
+- **Status:** `DONE` | **Priority:** `P0` | **Dependencies:** `UIX-05`, `UIX-06`, `UIX-07`, `SAV-06`, `MNU-01`
+- **Current State:** [`TitleMenuOverlay.cpp`](../Sandbox/src/Scripts/UI/Overlays/TitleMenuOverlay.cpp) renders the `"Defend The Light"` header + drop shadow & subtitle, full 5-button stack (`Continue` with live active slot subtitle, `New Game`, `Load Game` gated on `>= 1` valid save slot, `Settings`, `Exit` with `user_settings.json` flush), portrait (`9:16` / `10:16`) adaptive anchors inside the 5% safe area, dynamic `OnResume()` refresh via `MenuOverlayStack::Pop`, and full vertical focus wrap-around.
 - **Specification:**
   1. Upgrade `TitleMenuOverlay` (using `MenuOverlayStack` and `WidgetBuilder::WireVerticalFocus`):
      - **Game Title Header:** `"Defend The Light"` (styled `UILabel` with drop shadow) + subtitle.

@@ -207,14 +207,9 @@ void SanctuaryStationComponent::EnsureTitleOpened() {
     m_TitleBuilt = true;
     if (Kind == SanctuaryStationKind::StartMenu) {
         m_TitleOverlay.OwnerStack = &m_MenuOverlayStack;
-        m_TitleOverlay.OnPlayRequested = []() {
-            auto& session = RunSessionManager::Get();
+        m_TitleOverlay.OnContinueRequested = []() {
             Engine::Input::SetGameplayInputBlocked(false);
-            if (session.CanContinue()) {
-                session.ContinueGame();
-            } else {
-                session.StartNewGame(0);
-            }
+            RunSessionManager::Get().ContinueGame();
         };
         m_TitleOverlay.OnQuitRequested = OnQuitRequested ? OnQuitRequested : []() {
             Engine::UserSettingsData userSettings;

@@ -58,7 +58,7 @@
             "Name": "MoonLight",
             "ParentUUID": 0,
             "Tag": "Untagged",
-            "UUID": 16719268940799200741
+            "UUID": 15953803165303397710
         },
         {
             "Active": true,
@@ -122,7 +122,7 @@
             "Name": "Post Process Volume",
             "ParentUUID": 0,
             "Tag": "Untagged",
-            "UUID": 4861356770004147122
+            "UUID": 339546122454142544
         },
         {
             "Active": true,
@@ -161,7 +161,7 @@
             "Name": "Wind Zone",
             "ParentUUID": 0,
             "Tag": "Untagged",
-            "UUID": 7596224359873561040
+            "UUID": 12396871677603091559
         },
         {
             "Active": true,
@@ -246,7 +246,7 @@
             "Name": "Terrain",
             "ParentUUID": 0,
             "Tag": "Untagged",
-            "UUID": 16944333853385358884
+            "UUID": 12409470009526917783
         },
         {
             "Active": true,
@@ -343,7 +343,7 @@
             "Name": "Sanctuary Brazier",
             "ParentUUID": 0,
             "Tag": "SafeZoneBrazier",
-            "UUID": 17873464879709859595
+            "UUID": 15805459509803356050
         },
         {
             "Active": true,
@@ -566,7 +566,7 @@
             "Name": "Player",
             "ParentUUID": 0,
             "Tag": "Player",
-            "UUID": 10207174911865760890
+            "UUID": 888108218679419304
         },
         {
             "Active": true,
@@ -591,9 +591,9 @@
             },
             "LayerMask": 1,
             "Name": "TorchSocket",
-            "ParentUUID": 10207174911865760890,
+            "ParentUUID": 888108218679419304,
             "Tag": "Untagged",
-            "UUID": 2220879925217497497
+            "UUID": 15802329276186857576
         },
         {
             "Active": true,
@@ -618,9 +618,9 @@
             },
             "LayerMask": 1,
             "Name": "WeaponSocket",
-            "ParentUUID": 10207174911865760890,
+            "ParentUUID": 888108218679419304,
             "Tag": "Untagged",
-            "UUID": 16430858628179030761
+            "UUID": 3888175204701760265
         }
     ],
     "OrthographicSize": 5.0,

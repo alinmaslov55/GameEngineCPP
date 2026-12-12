@@ -14,6 +14,7 @@ public:
     virtual ~IUIOverlay() = default;
     virtual void Open(Engine::Scene& scene) = 0;
     virtual void Close(Engine::Scene* scene) = 0;
+    virtual void OnResume(Engine::Scene& scene) {}
     [[nodiscard]] virtual bool IsOpen() const noexcept = 0;
     [[nodiscard]] virtual bool PausesSimulation() const noexcept;
     [[nodiscard]] virtual bool IsCancellable() const noexcept;

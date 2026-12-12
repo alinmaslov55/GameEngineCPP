@@ -570,6 +570,12 @@ TEST(SandboxUnitTest, MenuOverlayStackRestoresFocusAcrossNestedOverlaysAndBlocks
     Engine::UIButtonComponent::ResetNavigationStateForTesting();
     Sandbox::UI::SimulationPauseStack::Reset();
 
+    std::error_code ec;
+    const auto tempDir = std::filesystem::temp_directory_path() / "gameengine_uix06_stack_test";
+    std::filesystem::remove_all(tempDir, ec);
+    std::filesystem::create_directories(tempDir, ec);
+    Engine::SaveManager::SetSaveDirectoryOverride(tempDir);
+
     Engine::Scene scene("MenuOverlayStackTestScene");
 
     class MockSettingsOverlay final : public Sandbox::UI::IUIOverlay {
@@ -678,6 +684,8 @@ TEST(SandboxUnitTest, MenuOverlayStackRestoresFocusAcrossNestedOverlaysAndBlocks
 
     Engine::Input::SetGamepadConnectedForTesting(false);
     Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Engine::SaveManager::ClearSaveDirectoryOverride();
+    std::filesystem::remove_all(tempDir, ec);
     Engine::Time::Reset();
 }
 
@@ -1582,6 +1590,255 @@ TEST(PlayerAndHUDTests, ReturnToStartMenuFactoryTransitionsCleanlyToStartMenuSce
 
     Engine::SceneManager::Shutdown();
     Engine::Input::SetGameplayInputBlocked(false);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    Engine::SaveManager::ClearSaveDirectoryOverride();
+    std::filesystem::remove_all(tempDir, ec);
+    Engine::Time::Reset();
+}
+
+TEST(PlayerAndHUDTests, StartMenuOverlayFreshInstallHidesContinueAndLoadAndFocusesNewGame) {
+    Engine::Time::Reset();
+    Engine::Input::Init();
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+
+    std::error_code ec;
+    const auto tempDir = std::filesystem::temp_directory_path() / "gameengine_mnu02_fresh_test";
+    std::filesystem::remove_all(tempDir, ec);
+    std::filesystem::create_directories(tempDir, ec);
+    Engine::SaveManager::SetSaveDirectoryOverride(tempDir);
+
+    Engine::Scene scene("FreshInstallTitleScene");
+    Sandbox::UI::TitleMenuOverlay title;
+    Sandbox::UI::MenuOverlayStack stack;
+    title.OwnerStack = &stack;
+    ASSERT_TRUE(stack.Push(&title, scene, false));
+
+    auto* headerLbl = title.GetHeaderLabel(scene);
+    ASSERT_NE(headerLbl, nullptr);
+    EXPECT_EQ(headerLbl->text, "Defend The Light");
+    EXPECT_TRUE(headerLbl->dropShadow);
+    ASSERT_NE(title.GetSubtitleLabel(scene), nullptr);
+
+    auto* continueGo = title.GetContinueButton(scene);
+    auto* newGameGo = title.GetNewGameButton(scene);
+    auto* loadGo = title.GetLoadGameButton(scene);
+    auto* settingsGo = title.GetSettingsButton(scene);
+    auto* quitGo = title.GetQuitButton(scene);
+    ASSERT_NE(continueGo, nullptr);
+    ASSERT_NE(newGameGo, nullptr);
+    ASSERT_NE(loadGo, nullptr);
+    ASSERT_NE(settingsGo, nullptr);
+    ASSERT_NE(quitGo, nullptr);
+
+    EXPECT_FALSE(continueGo->IsActive());
+    EXPECT_FALSE(continueGo->GetComponent<Engine::UIButtonComponent>()->Interactable);
+    EXPECT_FALSE(loadGo->IsActive());
+    EXPECT_FALSE(loadGo->GetComponent<Engine::UIButtonComponent>()->Interactable);
+
+    EXPECT_EQ(title.GetInitialFocusButton(scene), newGameGo);
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), newGameGo->GetComponent<Engine::UIButtonComponent>());
+
+    // Vertical focus wraps cleanly across [New Game, Settings, Exit]
+    ASSERT_TRUE(Engine::UIButtonComponent::NavigateFocus(Engine::UIFocusDirection::Down, scene));
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), settingsGo->GetComponent<Engine::UIButtonComponent>());
+    ASSERT_TRUE(Engine::UIButtonComponent::NavigateFocus(Engine::UIFocusDirection::Down, scene));
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), quitGo->GetComponent<Engine::UIButtonComponent>());
+    ASSERT_TRUE(Engine::UIButtonComponent::NavigateFocus(Engine::UIFocusDirection::Down, scene));
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), newGameGo->GetComponent<Engine::UIButtonComponent>());
+
+    // Clicking New Game pushes SaveLoadMenuOverlay(NewGame)
+    newGameGo->GetComponent<Engine::UIButtonComponent>()->Click();
+    EXPECT_TRUE(title.IsSaveLoadOpen());
+    EXPECT_EQ(title.GetSaveLoadOverlay().Mode, Sandbox::UI::SaveLoadMode::NewGame);
+    EXPECT_EQ(stack.Top(), &title.GetSaveLoadOverlay());
+
+    stack.Clear(&scene);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    Engine::SaveManager::ClearSaveDirectoryOverride();
+    std::filesystem::remove_all(tempDir, ec);
+    Engine::Time::Reset();
+}
+
+TEST(PlayerAndHUDTests, StartMenuOverlayWithSavesShowsContinueSubtitleAndResumesSlot) {
+    Engine::Time::Reset();
+    Engine::Input::Init();
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    if (!Engine::GameplayData::IsInitialized()) {
+        Engine::GameplayData::Init("Sandbox/assets/data");
+    }
+
+    std::error_code ec;
+    const auto tempDir = std::filesystem::temp_directory_path() / "gameengine_mnu02_saves_test";
+    std::filesystem::remove_all(tempDir, ec);
+    std::filesystem::create_directories(tempDir, ec);
+    Engine::SaveManager::SetSaveDirectoryOverride(tempDir);
+
+    // Slot 0 = Sanctuary Hub, Slot 1 = Active Run (WaveIndex 2 -> Wave 3), LastPlayedSlotIndex = 1
+    {
+        Engine::PlayerProfileData s0;
+        s0.BankedAshes = 75ULL;
+        s0.LastSavedUnixSec = 1000ULL;
+        ASSERT_TRUE(Engine::SaveManager::SaveProfileAtomic(0, s0));
+
+        Engine::PlayerProfileData s1;
+        s1.BankedAshes = 180ULL;
+        s1.LastSavedUnixSec = 2000ULL;
+        s1.ActiveRun.HasActiveRun = true;
+        s1.ActiveRun.RunSeed = 31337ULL;
+        s1.ActiveRun.WaveIndex = 2u;
+        s1.ActiveRun.ElapsedSeconds = 95.0f;
+        ASSERT_TRUE(Engine::SaveManager::SaveProfileAtomic(1, s1));
+
+        Engine::UserSettingsData us;
+        us.LastPlayedSlotIndex = 1;
+        ASSERT_TRUE(Engine::SaveManager::SaveUserSettingsAtomic(us));
+    }
+
+    auto hostScene = Sandbox::StartMenuScene::Create();
+    ASSERT_NE(hostScene, nullptr);
+    Engine::SceneManager::Shutdown();
+    Engine::SceneManager::LoadScene(hostScene);
+    hostScene->OnRuntimeStart();
+    hostScene->UpdateRuntime(1.0f / 60.0f);
+
+    Sandbox::StartMenuControllerComponent* ctrl = nullptr;
+    for (const auto& go : hostScene->GetGameObjects()) {
+        if (go && go->GetName() == "StartMenuHost") {
+            ctrl = go->GetComponent<Sandbox::StartMenuControllerComponent>();
+            break;
+        }
+    }
+    ASSERT_NE(ctrl, nullptr);
+    auto& title = ctrl->GetTitleOverlay();
+    auto& stack = ctrl->GetOverlayStack();
+
+    auto* continueGo = title.GetContinueButton(*hostScene);
+    auto* loadGo = title.GetLoadGameButton(*hostScene);
+    auto* contSubLbl = title.GetContinueSubtitleLabel(*hostScene);
+    ASSERT_NE(continueGo, nullptr);
+    ASSERT_NE(loadGo, nullptr);
+    ASSERT_NE(contSubLbl, nullptr);
+
+    EXPECT_TRUE(continueGo->IsActive());
+    EXPECT_TRUE(loadGo->IsActive());
+    EXPECT_EQ(contSubLbl->text, "Slot 2 | Active Run (Wave 3)");
+    EXPECT_EQ(title.GetInitialFocusButton(*hostScene), continueGo);
+
+    // Load Game pushes SaveLoadMenuOverlay(Load)
+    loadGo->GetComponent<Engine::UIButtonComponent>()->Click();
+    EXPECT_TRUE(title.IsSaveLoadOpen());
+    EXPECT_EQ(title.GetSaveLoadOverlay().Mode, Sandbox::UI::SaveLoadMode::Load);
+    EXPECT_EQ(stack.Top(), &title.GetSaveLoadOverlay());
+
+    // Delete both saves directly, hit Esc -> OnResume updates Continue/Load visibility & falls back to New Game
+    RunSessionManager::Get().DeleteSlot(0);
+    RunSessionManager::Get().DeleteSlot(1);
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, true);
+    hostScene->UpdateRuntime(1.0f / 60.0f);
+    EXPECT_FALSE(title.IsSaveLoadOpen());
+    EXPECT_FALSE(continueGo->IsActive());
+    EXPECT_FALSE(loadGo->IsActive());
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(),
+              title.GetNewGameButton(*hostScene)->GetComponent<Engine::UIButtonComponent>());
+
+    // Restore a Sanctuary Hub save in Slot 0, refresh, check subtitle, and click Continue
+    {
+        Engine::Input::BeginFrame();
+        Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, false);
+        Engine::PlayerProfileData s0;
+        s0.LastSavedUnixSec = 3000ULL;
+        ASSERT_TRUE(Engine::SaveManager::SaveProfileAtomic(0, s0));
+        Engine::UserSettingsData us;
+        us.LastPlayedSlotIndex = 0;
+        ASSERT_TRUE(Engine::SaveManager::SaveUserSettingsAtomic(us));
+    }
+    title.RefreshSaveState();
+    EXPECT_TRUE(continueGo->IsActive());
+    EXPECT_EQ(contSubLbl->text, "Slot 1 | Sanctuary Hub");
+
+    continueGo->GetComponent<Engine::UIButtonComponent>()->Click();
+    EXPECT_FALSE(Engine::Input::IsGameplayInputBlocked());
+    EXPECT_TRUE(Engine::SceneManager::IsTransitioning());
+    for (int i = 0; i < 24; ++i) {
+        Engine::SceneManager::UpdateTransition(1.0f / 60.0f);
+    }
+    auto resumed = Engine::SceneManager::GetActiveScene();
+    ASSERT_NE(resumed, nullptr);
+    EXPECT_EQ(resumed->GetName(), "SanctuaryHub");
+    EXPECT_EQ(RunSessionManager::Get().SlotIndex, 0u);
+
+    Engine::SceneManager::Shutdown();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Engine::SaveManager::ClearSaveDirectoryOverride();
+    std::filesystem::remove_all(tempDir, ec);
+    Engine::Time::Reset();
+}
+
+TEST(PlayerAndHUDTests, StartMenuOverlayPortraitSafeAreaAnchorsAndExitFlushesSettings) {
+    Engine::Time::Reset();
+    Engine::Input::Init();
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+
+    std::error_code ec;
+    const auto tempDir = std::filesystem::temp_directory_path() / "gameengine_mnu02_portrait_test";
+    std::filesystem::remove_all(tempDir, ec);
+    std::filesystem::create_directories(tempDir, ec);
+    Engine::SaveManager::SetSaveDirectoryOverride(tempDir);
+
+    Engine::Scene scene("PortraitStartMenuTestScene");
+    Sandbox::UI::TitleMenuOverlay title;
+    title.Open(scene);
+
+    auto* rootGo = title.GetRootPanel(scene);
+    ASSERT_NE(rootGo, nullptr);
+    auto* rootPanel = rootGo->GetComponent<Engine::UIPanel>();
+    ASSERT_NE(rootPanel, nullptr);
+    EXPECT_TRUE(rootPanel->rectTransform.UsePortraitOverride);
+    EXPECT_EQ(rootPanel->rectTransform.PortraitAnchorOverride, Engine::UIAnchor::Center);
+
+    // Verify 9:16 portrait (1080x1920) & 10:16 (1000x1600) stay strictly inside the 5% safe area
+    const uint32_t widths[2]  = { 1080u, 1000u };
+    const uint32_t heights[2] = { 1920u, 1600u };
+    for (int i = 0; i < 2; ++i) {
+        glm::vec2 bl{ 0.0f }, sz{ 0.0f };
+        Engine::UICanvas::ResolveScreenRect(rootPanel->rectTransform, widths[i], heights[i], bl, sz);
+        const float safeX = static_cast<float>(widths[i]) * Engine::UICanvas::SafeAreaMarginRatio;
+        const float safeY = static_cast<float>(heights[i]) * Engine::UICanvas::SafeAreaMarginRatio;
+        EXPECT_GE(bl.x, safeX - 0.5f);
+        EXPECT_LE(bl.x + sz.x, static_cast<float>(widths[i]) - safeX + 0.5f);
+        EXPECT_GE(bl.y, safeY - 0.5f);
+        EXPECT_LE(bl.y + sz.y, static_cast<float>(heights[i]) - safeY + 0.5f);
+    }
+
+    // Exit button flushes UserSettingsData and invokes OnQuitRequested
+    bool quitCalled = false;
+    title.OnQuitRequested = [&]() { quitCalled = true; };
+    Engine::Input::SetControlSchemePreference(Engine::ControlSchemePreference::Gamepad);
+    title.GetQuitButton(scene)->GetComponent<Engine::UIButtonComponent>()->Click();
+    EXPECT_TRUE(quitCalled);
+
+    Engine::UserSettingsData persisted;
+    ASSERT_TRUE(Engine::SaveManager::LoadUserSettings(persisted));
+    EXPECT_EQ(persisted.ControlScheme, Engine::ControlSchemePreference::Gamepad);
+
+    title.Close(&scene);
+    Engine::Input::SetControlSchemePreference(Engine::ControlSchemePreference::Auto);
     Engine::UIButtonComponent::ClearFocus();
     Engine::UIButtonComponent::ResetNavigationStateForTesting();
     Sandbox::UI::SimulationPauseStack::Reset();
