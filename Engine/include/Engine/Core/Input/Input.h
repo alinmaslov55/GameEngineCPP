@@ -38,6 +38,7 @@ public:
     static void Shutdown();
     static void BeginFrame(); // Copies current state -> prev state before SDL_PollEvent
     static void Update();     // Refreshes current hardware snapshots idempotently from SDL
+    [[nodiscard]] static uint64_t GetInputFrameCount() noexcept;
 
     // Keyboard & Mouse
     static bool IsKeyPressed(SDL_Scancode keycode);

@@ -40,6 +40,7 @@
 #include "Scene/Bootstrappers/SceneBootstrapRegistry.h"
 #include "Scene/ScenePrefabs.h"
 #include "Scripts/UI/AlphaHUDController.h"
+#include "Scripts/UI/PauseControllerComponent.h"
 #include "Scripts/UI/UIWidgetBuilder.h"
 #include "Scripts/World/ArenaStreamingDriver.h"
 #include "Scripts/Utils/AudioCueHelper.h"
@@ -1839,6 +1840,325 @@ TEST(PlayerAndHUDTests, StartMenuOverlayPortraitSafeAreaAnchorsAndExitFlushesSet
 
     title.Close(&scene);
     Engine::Input::SetControlSchemePreference(Engine::ControlSchemePreference::Auto);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    Engine::SaveManager::ClearSaveDirectoryOverride();
+    std::filesystem::remove_all(tempDir, ec);
+    Engine::Time::Reset();
+}
+
+TEST(PlayerAndHUDTests, SimulationPauseStackAcquireReleaseRestoresTimeInputAndAudio) {
+    Engine::Time::Reset();
+    Engine::Input::Init();
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::AudioManager::ResumeBus(Engine::AudioBus::SFX);
+    Engine::AudioManager::ResumeBus(Engine::AudioBus::Ambience);
+    Engine::MusicDirector::SetMasterMusicVolume(1.0f);
+    Sandbox::UI::SimulationPauseStack::Reset();
+
+    EXPECT_FLOAT_EQ(Engine::Time::GetTimeScale(), 1.0f);
+    EXPECT_FALSE(Engine::Input::IsGameplayInputBlocked());
+    EXPECT_FALSE(Engine::AudioManager::IsBusPaused(Engine::AudioBus::SFX));
+    EXPECT_FALSE(Engine::AudioManager::IsBusPaused(Engine::AudioBus::Ambience));
+    EXPECT_FLOAT_EQ(Engine::MusicDirector::GetMasterMusicVolume(), 1.0f);
+
+    Sandbox::UI::SimulationPauseStack::Acquire();
+    EXPECT_EQ(Sandbox::UI::SimulationPauseStack::GetDepth(), 1);
+    EXPECT_FLOAT_EQ(Engine::Time::GetTimeScale(), 0.0f);
+    EXPECT_TRUE(Engine::Input::IsGameplayInputBlocked());
+    EXPECT_TRUE(Engine::AudioManager::IsBusPaused(Engine::AudioBus::SFX));
+    EXPECT_TRUE(Engine::AudioManager::IsBusPaused(Engine::AudioBus::Ambience));
+    EXPECT_NEAR(Engine::MusicDirector::GetMasterMusicVolume(), 0.45f, 1e-4f);
+
+    // Nested Acquire keeps pause state locked until depth unwinds to 0
+    Sandbox::UI::SimulationPauseStack::Acquire();
+    EXPECT_EQ(Sandbox::UI::SimulationPauseStack::GetDepth(), 2);
+    Sandbox::UI::SimulationPauseStack::Release();
+    EXPECT_EQ(Sandbox::UI::SimulationPauseStack::GetDepth(), 1);
+    EXPECT_FLOAT_EQ(Engine::Time::GetTimeScale(), 0.0f);
+    EXPECT_TRUE(Engine::Input::IsGameplayInputBlocked());
+    EXPECT_TRUE(Engine::AudioManager::IsBusPaused(Engine::AudioBus::SFX));
+
+    Sandbox::UI::SimulationPauseStack::Release();
+    EXPECT_EQ(Sandbox::UI::SimulationPauseStack::GetDepth(), 0);
+    EXPECT_FLOAT_EQ(Engine::Time::GetTimeScale(), 1.0f);
+    EXPECT_FALSE(Engine::Input::IsGameplayInputBlocked());
+    EXPECT_FALSE(Engine::AudioManager::IsBusPaused(Engine::AudioBus::SFX));
+    EXPECT_FALSE(Engine::AudioManager::IsBusPaused(Engine::AudioBus::Ambience));
+    EXPECT_NEAR(Engine::MusicDirector::GetMasterMusicVolume(), 1.0f, 1e-4f);
+
+    // Reset while nested restores all state cleanly
+    Sandbox::UI::SimulationPauseStack::Acquire();
+    Sandbox::UI::SimulationPauseStack::Acquire();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    EXPECT_EQ(Sandbox::UI::SimulationPauseStack::GetDepth(), 0);
+    EXPECT_FLOAT_EQ(Engine::Time::GetTimeScale(), 1.0f);
+    EXPECT_FALSE(Engine::Input::IsGameplayInputBlocked());
+    EXPECT_FALSE(Engine::AudioManager::IsBusPaused(Engine::AudioBus::SFX));
+    EXPECT_FALSE(Engine::AudioManager::IsBusPaused(Engine::AudioBus::Ambience));
+    EXPECT_NEAR(Engine::MusicDirector::GetMasterMusicVolume(), 1.0f, 1e-4f);
+    Engine::Time::Reset();
+}
+
+TEST(PlayerAndHUDTests, PauseControllerFreezesCombatSimulationAndResumesOnEscOrStart) {
+    Engine::Time::Reset();
+    Engine::Input::Init();
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::AudioManager::ResumeBus(Engine::AudioBus::SFX);
+    Engine::AudioManager::ResumeBus(Engine::AudioBus::Ambience);
+    Engine::MusicDirector::SetMasterMusicVolume(1.0f);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    if (!Engine::GameplayData::IsInitialized()) {
+        Engine::GameplayData::Init("Sandbox/assets/data");
+    }
+
+    auto runScene = AlphaRunScene::Create(42ULL);
+    AlphaRunScene::BindRuntimeGameplayScripts(runScene);
+    ASSERT_NE(runScene, nullptr);
+    Engine::SceneManager::Shutdown();
+    Engine::SceneManager::LoadScene(runScene);
+    runScene->OnRuntimeStart();
+
+    Sandbox::PauseControllerComponent* pauseCtrl = nullptr;
+    Engine::GameObject* player = nullptr;
+    for (const auto& go : runScene->GetGameObjects()) {
+        if (!go) continue;
+        if (!pauseCtrl) pauseCtrl = go->GetComponent<Sandbox::PauseControllerComponent>();
+        if (go->GetName() == "Player") player = go.get();
+    }
+    ASSERT_NE(pauseCtrl, nullptr);
+    ASSERT_NE(player, nullptr);
+
+    TorchComponent* torch = nullptr;
+    for (Engine::Transform* child : player->GetTransform()->GetChildren()) {
+        if (child && child->GetGameObject()) {
+            if (auto* t = child->GetGameObject()->GetComponent<TorchComponent>()) {
+                torch = t;
+                break;
+            }
+        }
+    }
+    ASSERT_NE(torch, nullptr);
+
+    // Step unpaused slightly so scripts initialize cleanly
+    runScene->UpdateRuntime(1.0f / 60.0f);
+    const float fuelBeforePause = torch->Fuel;
+    const glm::vec3 posBeforePause = player->GetTransform()->position;
+
+    // 1. Press Esc ("Pause") -> opens PauseMenuOverlay & freezes simulation/input/audio
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, true);
+    runScene->UpdateRuntime(0.0f);
+
+    EXPECT_TRUE(pauseCtrl->IsPaused());
+    EXPECT_FLOAT_EQ(Engine::Time::GetTimeScale(), 0.0f);
+    EXPECT_TRUE(Engine::Input::IsGameplayInputBlocked());
+    EXPECT_TRUE(Engine::AudioManager::IsBusPaused(Engine::AudioBus::SFX));
+    EXPECT_TRUE(Engine::AudioManager::IsBusPaused(Engine::AudioBus::Ambience));
+    EXPECT_NEAR(Engine::MusicDirector::GetMasterMusicVolume(), 0.45f, 1e-4f);
+    auto* resumeBtnGo = pauseCtrl->GetPauseOverlay().GetResumeButton(*runScene);
+    ASSERT_NE(resumeBtnGo, nullptr);
+
+    // Hold movement + attack while paused (TimeScale == 0 -> deltaTime = 0): zero motion, swing, or torch burn
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, false);
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_D, true);
+    Engine::Input::SetMouseButtonStateForTesting(SDL_BUTTON_LEFT, true);
+    for (int i = 0; i < 6; ++i) {
+        runScene->UpdateRuntime(Engine::Time::GetTimeScale() * (1.0f / 60.0f));
+    }
+    EXPECT_FLOAT_EQ(torch->Fuel, fuelBeforePause);
+    EXPECT_EQ(player->GetTransform()->position, posBeforePause);
+    EXPECT_EQ(player->GetComponent<WeaponController>()->GetSwingPhase(), WeaponController::SwingPhase::Idle);
+
+    // 2. Press Gamepad Start -> closes PauseMenuOverlay & restores everything
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_D, false);
+    Engine::Input::SetMouseButtonStateForTesting(SDL_BUTTON_LEFT, false);
+    Engine::Input::SetGamepadConnectedForTesting(true);
+    Engine::Input::SetGamepadButtonStateForTesting(SDL_GAMEPAD_BUTTON_START, true);
+    runScene->UpdateRuntime(0.0f);
+
+    EXPECT_FALSE(pauseCtrl->IsPaused());
+    EXPECT_FLOAT_EQ(Engine::Time::GetTimeScale(), 1.0f);
+    EXPECT_FALSE(Engine::Input::IsGameplayInputBlocked());
+    EXPECT_FALSE(Engine::AudioManager::IsBusPaused(Engine::AudioBus::SFX));
+    EXPECT_FALSE(Engine::AudioManager::IsBusPaused(Engine::AudioBus::Ambience));
+    EXPECT_NEAR(Engine::MusicDirector::GetMasterMusicVolume(), 1.0f, 1e-4f);
+
+    // 3. Re-open with Gamepad Start and close via clicking Resume button
+    Engine::Input::BeginFrame();
+    Engine::Input::SetGamepadButtonStateForTesting(SDL_GAMEPAD_BUTTON_START, false);
+    runScene->UpdateRuntime(1.0f / 60.0f);
+    Engine::Input::BeginFrame();
+    Engine::Input::SetGamepadButtonStateForTesting(SDL_GAMEPAD_BUTTON_START, true);
+    runScene->UpdateRuntime(1.0f / 60.0f);
+    EXPECT_TRUE(pauseCtrl->IsPaused());
+
+    resumeBtnGo = pauseCtrl->GetPauseOverlay().GetResumeButton(*runScene);
+    ASSERT_NE(resumeBtnGo, nullptr);
+    resumeBtnGo->GetComponent<Engine::UIButtonComponent>()->Click();
+    EXPECT_FALSE(pauseCtrl->IsPaused());
+    EXPECT_FALSE(Engine::Input::IsGameplayInputBlocked());
+
+    runScene->OnRuntimeStop();
+    Engine::SceneManager::Shutdown();
+    Engine::Input::SetGamepadConnectedForTesting(false);
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    Engine::Time::Reset();
+}
+
+TEST(PlayerAndHUDTests, PauseControllerPrecedenceGuardsAndSubmenuPop) {
+    Engine::Time::Reset();
+    Engine::Input::Init();
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    if (!Engine::GameplayData::IsInitialized()) {
+        Engine::GameplayData::Init("Sandbox/assets/data");
+    }
+
+    std::error_code ec;
+    const auto tempDir = std::filesystem::temp_directory_path() / "gameengine_pau01_precedence_test";
+    std::filesystem::remove_all(tempDir, ec);
+    std::filesystem::create_directories(tempDir, ec);
+    Engine::SaveManager::SetSaveDirectoryOverride(tempDir);
+
+    // Build SanctuaryHub and dismiss TitleOverlay first
+    auto hub = AlphaRunScene::CreateSanctuaryHubScene();
+    ASSERT_NE(hub, nullptr);
+    Engine::SceneManager::Shutdown();
+    Engine::SceneManager::LoadScene(hub);
+    hub->OnRuntimeStart();
+
+    Sandbox::PauseControllerComponent* hubPause = nullptr;
+    TitleOverlayComponent* titleStation = nullptr;
+    for (const auto& go : hub->GetGameObjects()) {
+        if (!go) continue;
+        if (!hubPause) hubPause = go->GetComponent<Sandbox::PauseControllerComponent>();
+        if (auto* st = go->GetComponent<TitleOverlayComponent>(); st && st->Kind == SanctuaryStationKind::TitleOverlay) {
+            titleStation = st;
+        }
+    }
+    ASSERT_NE(hubPause, nullptr);
+    ASSERT_NE(titleStation, nullptr);
+
+    // While TitleOverlay is open in Hub, Esc does not open PauseMenuOverlay
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, true);
+    hub->UpdateRuntime(1.0f / 60.0f);
+    EXPECT_FALSE(hubPause->IsPaused());
+
+    // Dismiss TitleOverlay -> Pause opens cleanly & pops child Settings submenu before closing Pause
+    titleStation->DismissTitle();
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, false);
+    hub->UpdateRuntime(1.0f / 60.0f);
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, true);
+    hub->UpdateRuntime(1.0f / 60.0f);
+    EXPECT_TRUE(hubPause->IsPaused());
+
+    Sandbox::UI::SettingsMenuOverlay settingsSub;
+    settingsSub.OwnerStack = &hubPause->GetOverlayStack();
+    ASSERT_TRUE(hubPause->GetOverlayStack().Push(&settingsSub, *hub));
+    EXPECT_EQ(hubPause->GetOverlayStack().Top(), &settingsSub);
+
+    // Pressing Esc pops Settings back to PauseMenuOverlay (still paused!)
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, false);
+    hub->UpdateRuntime(0.0f);
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, true);
+    hub->UpdateRuntime(0.0f);
+    EXPECT_FALSE(settingsSub.IsOpen());
+    EXPECT_EQ(hubPause->GetOverlayStack().Top(), &hubPause->GetPauseOverlay());
+    EXPECT_TRUE(hubPause->IsPaused());
+
+    // Next Esc closes PauseMenuOverlay and resumes
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, false);
+    hub->UpdateRuntime(0.0f);
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, true);
+    hub->UpdateRuntime(0.0f);
+    EXPECT_FALSE(hubPause->IsPaused());
+
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, false);
+
+    // Transition guard + BranchDraft + RadialWheel Esc isolation in AlphaRunScene
+    auto runScene = AlphaRunScene::Create(99ULL);
+    AlphaRunScene::BindRuntimeGameplayScripts(runScene);
+    Engine::SceneManager::Shutdown();
+    Engine::SceneManager::LoadScene(runScene);
+    runScene->OnRuntimeStart();
+
+    Sandbox::PauseControllerComponent* runPause = nullptr;
+    Engine::UIRadialWheelComponent* wheel = nullptr;
+    AlphaHUDController* hud = nullptr;
+    RunProgressionComponent* prog = nullptr;
+    for (const auto& go : runScene->GetGameObjects()) {
+        if (!go) continue;
+        if (!runPause) runPause = go->GetComponent<Sandbox::PauseControllerComponent>();
+        if (!wheel) wheel = go->GetComponent<Engine::UIRadialWheelComponent>();
+        if (!hud) hud = go->GetComponent<AlphaHUDController>();
+        if (auto* p = go->GetComponent<RunProgressionComponent>()) prog = p;
+    }
+    ASSERT_NE(runPause, nullptr);
+    ASSERT_NE(hud, nullptr);
+    ASSERT_NE(prog, nullptr);
+    runScene->UpdateRuntime(1.0f / 60.0f);
+    ASSERT_FALSE(runPause->IsPaused());
+    wheel = hud->GetRadialWheel();
+    ASSERT_NE(wheel, nullptr);
+
+    // Open Radial Wheel -> Esc closes ONLY the wheel, never opening Pause on the same frame
+    wheel->Open();
+    ASSERT_TRUE(wheel->IsOpen);
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, true);
+    runScene->UpdateRuntime(1.0f / 60.0f);
+    EXPECT_FALSE(wheel->IsOpen);
+    EXPECT_FALSE(runPause->IsPaused());
+
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, false);
+    runScene->UpdateRuntime(1.0f / 60.0f);
+
+    // While BranchDraftOverlay is open, Esc cannot open PauseMenuOverlay
+    runScene->FindFirstGameObjectWithTag(Engine::EntityTag::Player)->GetComponent<PlayerStatsComponent>()->AddXP(1000);
+    runScene->UpdateRuntime(1.0f / 60.0f);
+    ASSERT_TRUE(prog->IsDraftOpen());
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, false);
+    runScene->UpdateRuntime(0.0f);
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, true);
+    runScene->UpdateRuntime(0.0f);
+    EXPECT_FALSE(runPause->IsPaused());
+
+    // While transitioning, Pause is ignored
+    ASSERT_TRUE(prog->SelectCard(0));
+    Engine::SceneManager::TransitionToScene([]() { return AlphaRunScene::CreateSanctuaryHubScene(); }, 0.2f);
+    ASSERT_TRUE(Engine::SceneManager::IsTransitioning());
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, false);
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, true);
+    runScene->UpdateRuntime(1.0f / 60.0f);
+    EXPECT_FALSE(runPause->IsPaused());
+
+    runScene->OnRuntimeStop();
+    Engine::SceneManager::Shutdown();
+    Engine::Input::SetGameplayInputBlocked(false);
     Engine::UIButtonComponent::ClearFocus();
     Engine::UIButtonComponent::ResetNavigationStateForTesting();
     Sandbox::UI::SimulationPauseStack::Reset();

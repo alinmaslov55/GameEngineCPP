@@ -67,6 +67,10 @@ int UIRadialWheelComponent::ResolveWedgeFromVector(const glm::vec2& dir, float d
     return ResolveWedgeFromAngle(std::atan2(dir.y, dir.x));
 }
 
+bool UIRadialWheelComponent::WasClosedByCancelThisFrame() const noexcept {
+    return m_ClosedByCancelInputFrame == Input::GetInputFrameCount();
+}
+
 void UIRadialWheelComponent::Open() {
     if (IsOpen) return;
     PreviousTimeScale = Time::GetBaseTimeScale();
@@ -122,6 +126,7 @@ void UIRadialWheelComponent::Update(float deltaTime) {
     // Close on Escape or Gamepad B
     if (Input::IsKeyJustPressed(SDL_SCANCODE_ESCAPE) ||
         Input::IsGamepadButtonJustPressed(SDL_GAMEPAD_BUTTON_EAST)) {
+        m_ClosedByCancelInputFrame = Input::GetInputFrameCount();
         Close();
         return;
     }

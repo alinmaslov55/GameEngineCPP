@@ -24,6 +24,7 @@
 #include "Engine/Scene/ECS/Transform.h"
 #include "Engine/Terrain/Streaming/TerrainChunkManager.h"
 #include "Scripts/UI/AlphaHUDController.h"
+#include "Scripts/UI/PauseControllerComponent.h"
 #include "Scripts/World/ArenaStreamingDriver.h"
 #include "Scripts/Combat/HealthComponent.h"
 #include "Scripts/Player/PlayerController.h"
@@ -177,6 +178,9 @@ std::shared_ptr<Engine::Scene> AlphaRunScene::Create(uint64_t seed) {
     playerCfg.UseTerrainFriction = true;
     ScenePrefabs::CreateDefaultPlayer(*scene, playerCfg);
 
+    auto* pauseGo = scene->CreateGameObject("PauseController");
+    pauseGo->AddComponent<PauseControllerComponent>();
+
     return scene;
 }
 
@@ -192,6 +196,7 @@ void AlphaRunScene::BindRuntimeGameplayScripts(const std::shared_ptr<Engine::Sce
 
     bool hasWaveDirector = false;
     bool hasAlphaHUD = false;
+    bool hasPauseController = false;
     {
         Engine::Scene::ScopedIterationGuard iterGuard(*runtimeScene);
         for (const auto& goPtr : runtimeScene->GetGameObjects()) {
@@ -203,6 +208,9 @@ void AlphaRunScene::BindRuntimeGameplayScripts(const std::shared_ptr<Engine::Sce
             }
             if (goPtr->GetComponent<AlphaHUDController>()) {
                 hasAlphaHUD = true;
+            }
+            if (goPtr->GetComponent<PauseControllerComponent>()) {
+                hasPauseController = true;
             }
             if (goPtr->GetName() == "Terrain") {
                 if (auto* chunkMgr = goPtr->GetComponent<Engine::TerrainChunkManager>()) {
@@ -284,6 +292,10 @@ void AlphaRunScene::BindRuntimeGameplayScripts(const std::shared_ptr<Engine::Sce
         auto* hudGo = runtimeScene->CreateGameObject("AlphaHUD");
         hudGo->AddComponent<AlphaHUDController>();
     }
+    if (!hasPauseController) {
+        auto* pauseGo = runtimeScene->CreateGameObject("PauseController");
+        pauseGo->AddComponent<PauseControllerComponent>();
+    }
 
     BindHarvestableProps(*runtimeScene);
     if (Engine::AudioManager::IsInitialized()) {
@@ -345,6 +357,9 @@ std::shared_ptr<Engine::Scene> AlphaRunScene::CreateSanctuaryHubScene() {
     auto* titleGo = hub->CreateGameObject("TitleOverlay");
     titleGo->AddComponent<TitleOverlayComponent>()->Kind = SanctuaryStationKind::TitleOverlay;
 
+    auto* hubPauseGo = hub->CreateGameObject("PauseController");
+    hubPauseGo->AddComponent<PauseControllerComponent>();
+
     if (Engine::AudioManager::IsInitialized()) {
         Engine::MusicDirector::PlaySingleTrack("assets/audio/mus_sanctuary_hub.ogg", 1.2f);
     }
@@ -360,10 +375,17 @@ void AlphaRunScene::BindSanctuaryHubScripts(const std::shared_ptr<Engine::Scene>
     if (!Engine::GameplayData::IsInitialized()) {
         Engine::GameplayData::Init("Sandbox/assets/data");
     }
+    bool hasPauseController = false;
     {
         Engine::Scene::ScopedIterationGuard iterGuard(*runtimeScene);
         for (const auto& goPtr : runtimeScene->GetGameObjects()) {
-            if (!goPtr || goPtr->GetName() != "Player") {
+            if (!goPtr) {
+                continue;
+            }
+            if (goPtr->GetComponent<PauseControllerComponent>()) {
+                hasPauseController = true;
+            }
+            if (goPtr->GetName() != "Player") {
                 continue;
             }
             if (!goPtr->GetComponent<PlayerController>()) goPtr->AddComponent<PlayerController>();
@@ -371,8 +393,11 @@ void AlphaRunScene::BindSanctuaryHubScripts(const std::shared_ptr<Engine::Scene>
             if (!goPtr->GetComponent<WeaponController>()) goPtr->AddComponent<WeaponController>();
             if (!goPtr->GetComponent<RuneCasterComponent>()) goPtr->AddComponent<RuneCasterComponent>();
             ScenePrefabs::ConfigurePlayerVisualsAndCamera(*runtimeScene, *goPtr);
-            break;
         }
+    }
+    if (!hasPauseController) {
+        auto* pauseGo = runtimeScene->CreateGameObject("PauseController");
+        pauseGo->AddComponent<PauseControllerComponent>();
     }
     if (Engine::AudioManager::IsInitialized()) {
         Engine::MusicDirector::PlaySingleTrack("assets/audio/mus_sanctuary_hub.ogg", 1.2f);

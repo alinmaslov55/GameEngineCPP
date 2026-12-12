@@ -28,6 +28,7 @@ struct InputState {
     std::array<bool, SDL_SCANCODE_COUNT> LatchedKeysDown{};
     std::array<uint64_t, SDL_SCANCODE_COUNT> KeyPressOrder{};
     uint64_t NextKeyPressSeq = 1;
+    uint64_t InputFrameCount = 0;
 
     std::array<bool, kMaxMouseButtons> CurrMouseButtons{};
     std::array<bool, kMaxMouseButtons> PrevMouseButtons{};
@@ -72,6 +73,7 @@ struct InputState {
         LatchedKeysDown.fill(false);
         KeyPressOrder.fill(0);
         NextKeyPressSeq = 1;
+        InputFrameCount = 0;
         CurrMouseButtons.fill(false);
         PrevMouseButtons.fill(false);
         LatchedMouseButtonsDown.fill(false);
@@ -215,6 +217,11 @@ void Input::BeginFrame() {
     s_State.LatchedMouseButtonsDown.fill(false);
     s_State.ConsumedMouseButtons.fill(false);
     s_State.LatchedPadButtonsDown.fill(false);
+    ++s_State.InputFrameCount;
+}
+
+uint64_t Input::GetInputFrameCount() noexcept {
+    return s_State.InputFrameCount;
 }
 
 void Input::Update() {

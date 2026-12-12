@@ -92,7 +92,7 @@ A direct inspection of `Engine/` and `Sandbox/` shows a strong low-level foundat
 | **`MNU-01`** | **Standalone `StartMenuScene` & Distribution Boot Entrypoint** | Start Menu | **P0** | `DONE` | `StartMenuScene.h/.cpp`, `AlphaRunScene.cpp`, `RuntimeLayer.cpp`, `Sandbox/src/main.cpp` |
 | **`MNU-02`** | **Full `StartMenuOverlay` (*Continue*, *New Game*, *Load*, *Settings*, *Exit*)** | Start Menu | **P0** | `DONE` | `TitleMenuOverlay.h/.cpp`, `IUIOverlay.h`, `MenuOverlayStack.cpp`, `SanctuaryStationComponent.cpp` |
 | **`MNU-03`** | **Start Menu Diorama Drift, Dynamic Device Footer & UI Foley** | Start Menu | **P2** | `TODO` | `StartMenuScene.cpp`, `TitleMenuOverlay.cpp`, `AudioManager.h` |
-| **`PAU-01`** | **Unified `PauseControllerComponent` & Time/Input/Audio Freeze** | Pause Menu | **P0** | `PARTIAL` | `PauseControllerComponent.h/.cpp` *(new)*, `SimulationPauseStack.h/.cpp`, `AlphaRunScene.cpp` |
+| **`PAU-01`** | **Unified `PauseControllerComponent` & Time/Input/Audio Freeze** | Pause Menu | **P0** | `DONE` | `PauseControllerComponent.h/.cpp`, `PauseMenuOverlay.h/.cpp`, `SimulationPauseStack.h/.cpp`, `AlphaRunScene.cpp`, `UIRadialWheelComponent.cpp` |
 | **`PAU-02`** | **In-Game `PauseMenuOverlay` & Submenu Routing** | Pause Menu | **P0** | `TODO` | `PauseMenuOverlay.h/.cpp` *(new)* |
 | **`PAU-03`** | **Focus-Loss Auto-Pause, Transition Safety & Menu/Save GTest Suite** | Pause / QA | **P1** | `TODO` | `Window.cpp`, `Tests/src/Data/SaveManagerTests.cpp`, `Tests/src/Sandbox/MenuAndSaveLifecycleTests.cpp` *(new)* |
 
@@ -361,8 +361,8 @@ flowchart TD
 ### Track 4: Pause Menu & Hardening (`PAU-01` – `PAU-03`)
 
 #### `PAU-01` — Unified `PauseControllerComponent` & Time/Input/Audio Freeze
-- **Status:** `PARTIAL` | **Priority:** `P0` | **Dependencies:** `UIX-06`
-- **Current State:** `SimulationPauseStack` freezes `Time::SetTimeScale(0.0f)`, but does not block gameplay input or pause/duck audio buses, and nothing listens for `"Pause"`.
+- **Status:** `DONE` | **Priority:** `P0` | **Dependencies:** `UIX-06`
+- **Current State:** [`SimulationPauseStack`](../Sandbox/src/Scripts/UI/Overlays/SimulationPauseStack.cpp) coordinates `Time::SetTimeScale(0.0f)`, `Input::SetGameplayInputBlocked(true/false)`, `AudioBus::SFX`/`Ambience` pause & resume, and `0.45x` `MusicDirector` ducking; [`PauseControllerComponent`](../Sandbox/src/Scripts/UI/PauseControllerComponent.h) is attached to both `AlphaRunScene` and `SanctuaryHub` with full precedence guards (`SceneManager::IsTransitioning()`, `BranchDraftOverlay`, `RunSummaryOverlay`, `TitleOverlay`, and order-independent `UIRadialWheelComponent` `Esc` isolation).
 - **Specification:**
   1. Upgrade `SimulationPauseStack` ([SimulationPauseStack.cpp](../Sandbox/src/Scripts/UI/Overlays/SimulationPauseStack.cpp)):
      - On `0 -> 1` (`Acquire`): saves `BaseTimeScale`, sets `Time::SetTimeScale(0.0f)`, calls `Engine::Input::SetGameplayInputBlocked(true)`, pauses `AudioBus::SFX` & `AudioBus::Ambience`, and ducks `MusicDirector` master music multiplier (`0.45f`).

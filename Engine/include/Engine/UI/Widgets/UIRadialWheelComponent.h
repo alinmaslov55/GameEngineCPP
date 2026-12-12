@@ -69,6 +69,7 @@ public:
     void Open();
     void Close();
     void Toggle();
+    [[nodiscard]] bool WasClosedByCancelThisFrame() const noexcept;
 
     // Selects and confirms wedge if affordable
     bool ConfirmSelection(int wedgeIndex);
@@ -82,6 +83,9 @@ public:
     void GenerateQuads(const glm::vec2& resolvedPos, const glm::vec2& resolvedSize, float borderScale, std::vector<UIQuad>& outQuads) const;
 
     [[nodiscard]] std::vector<UIQuad> GenerateQuads(const glm::vec2& resolvedPos, const glm::vec2& resolvedSize, float borderScale = 1.0f) const;
+
+private:
+    uint64_t m_ClosedByCancelInputFrame = UINT64_MAX;
 };
 
 } // namespace Engine
