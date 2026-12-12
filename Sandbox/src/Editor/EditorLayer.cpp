@@ -38,6 +38,7 @@ EditorLayer::EditorLayer()
 
 void EditorLayer::OnAttach() {
     ENGINE_INFO("Attaching EditorLayer...");
+    PauseControllerComponent::SetAutoPauseOnFocusLossAllowed(false);
     Engine::ResourceManager::DiscoverAssetRoot("Sandbox");
     Engine::ImGuiLayer::SetIniFilePath(Engine::ResourceManager::GetAssetRoot() / "editor_layout.ini");
 

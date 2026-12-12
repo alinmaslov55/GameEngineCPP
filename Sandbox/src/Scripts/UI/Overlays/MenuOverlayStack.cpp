@@ -1,19 +1,71 @@
 #include "Scripts/UI/Overlays/MenuOverlayStack.h"
+#include "Scripts/UI/Overlays/SimulationPauseStack.h"
 #include "Scripts/Utils/AudioCueHelper.h"
 
 #include <Engine/Core/Input/Input.h>
 #include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Scene.h>
+#include <Engine/Scene/SceneManager.h>
 #include <Engine/UI/Widgets/UIButtonComponent.h>
 
+#include <algorithm>
 #include <unordered_set>
 
 namespace Sandbox::UI {
+
+namespace {
+
+std::vector<MenuOverlayStack*>& ActiveOverlayStacks() {
+    static std::vector<MenuOverlayStack*> stacks;
+    return stacks;
+}
+
+bool& UnloadHookRegisteredFlag() noexcept {
+    static bool registered = false;
+    return registered;
+}
+
+} // namespace
+
+void MenuOverlayStack::EnsureUnloadHookRegistered() {
+    if (UnloadHookRegisteredFlag()) {
+        return;
+    }
+    UnloadHookRegisteredFlag() = true;
+    Engine::SceneManager::RegisterSceneUnloadHook([](Engine::Scene* unloadedScene) {
+        MenuOverlayStack::ClearAllForScene(unloadedScene);
+    });
+}
+
+MenuOverlayStack::MenuOverlayStack() {
+    EnsureUnloadHookRegistered();
+    ActiveOverlayStacks().push_back(this);
+}
+
+MenuOverlayStack::~MenuOverlayStack() {
+    auto& stacks = ActiveOverlayStacks();
+    stacks.erase(std::remove(stacks.begin(), stacks.end(), this), stacks.end());
+}
+
+void MenuOverlayStack::ClearAllForScene(Engine::Scene* unloadedScene) {
+    const auto snapshot = ActiveOverlayStacks();
+    for (MenuOverlayStack* stack : snapshot) {
+        if (!stack) {
+            continue;
+        }
+        if (unloadedScene == nullptr || stack->m_BoundScene == unloadedScene) {
+            stack->Clear(stack->m_BoundScene ? stack->m_BoundScene : unloadedScene);
+        }
+    }
+    SimulationPauseStack::Reset();
+}
 
 bool MenuOverlayStack::Push(IUIOverlay* overlay, Engine::Scene& scene, bool cancellable) {
     if (!overlay || Contains(overlay)) {
         return false;
     }
+    EnsureUnloadHookRegistered();
+    m_BoundScene = &scene;
 
     Entry entry;
     entry.Overlay = overlay;
@@ -176,6 +228,7 @@ void MenuOverlayStack::Clear(Engine::Scene* scene) {
         }
     }
     Engine::UIButtonComponent::ClearFocus();
+    m_BoundScene = nullptr;
 }
 
 bool MenuOverlayStack::IsEmpty() const noexcept {

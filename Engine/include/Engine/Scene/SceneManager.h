@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace Engine {
 
@@ -17,11 +18,15 @@ enum class SceneTransitionState : uint8_t {
 };
 
 using SceneFactoryFn = std::function<std::shared_ptr<Scene>()>;
+using SceneUnloadHookFn = std::function<void(Scene*)>;
 
 class SceneManager {
 public:
     static void LoadScene(std::shared_ptr<Scene> scene);
     static void Shutdown();
+    static uint64_t RegisterSceneUnloadHook(SceneUnloadHookFn hook);
+    static void UnregisterSceneUnloadHook(uint64_t hookId) noexcept;
+    static void ClearSceneUnloadHooks() noexcept;
     static std::shared_ptr<Scene> GetActiveScene();
     [[nodiscard]] static Scene* GetActiveSceneRaw() noexcept;
 
@@ -40,7 +45,16 @@ public:
     static void CancelTransition() noexcept;
 
 private:
+    static void NotifySceneUnloadHooks(Scene* unloadedScene);
+
+    struct UnloadHookEntry {
+        uint64_t Id = 0;
+        SceneUnloadHookFn Callback;
+    };
+
     static std::shared_ptr<Scene> s_ActiveScene;
+    static std::vector<UnloadHookEntry> s_UnloadHooks;
+    static uint64_t s_NextUnloadHookId;
 
     static SceneTransitionState s_TransitionState;
     static SceneFactoryFn s_PendingSceneFactory;

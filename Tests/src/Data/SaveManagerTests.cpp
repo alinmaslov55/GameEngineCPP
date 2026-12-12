@@ -657,3 +657,89 @@ TEST(SaveManagerTests, ActiveRunSnapshotSchemaV2RoundTripAndV1BackCompat) {
     SaveManager::ClearSaveDirectoryOverride();
     fs::remove_all(tempDir, ec);
 }
+
+TEST(SaveManagerTests, UserSettingsPauseOnFocusLossRoundTripAndLegacyDefaultTrue) {
+    namespace fs = std::filesystem;
+    const fs::path tempDir = fs::temp_directory_path() / "SaveManagerTest_PauseFocusLoss";
+    std::error_code ec;
+    fs::remove_all(tempDir, ec);
+    fs::create_directories(tempDir, ec);
+    SaveManager::SetSaveDirectoryOverride(tempDir);
+    Input::Init();
+
+    UserSettingsData s;
+    s.PauseOnFocusLoss = false;
+    s.LastPlayedSlotIndex = 2;
+    ASSERT_TRUE(SaveManager::SaveUserSettingsAtomic(s));
+
+    UserSettingsData loaded;
+    ASSERT_TRUE(SaveManager::LoadUserSettings(loaded));
+    EXPECT_FALSE(loaded.PauseOnFocusLoss);
+    EXPECT_EQ(loaded.LastPlayedSlotIndex, 2);
+
+    SaveManager::ApplyUserSettings(loaded);
+    EXPECT_FALSE(Input::IsPauseOnFocusLossEnabled());
+
+    // CaptureUserSettings captures current live Input pause-on-focus-loss flag
+    Input::SetPauseOnFocusLossEnabled(true);
+    UserSettingsData captured;
+    SaveManager::CaptureUserSettings(captured);
+    EXPECT_TRUE(captured.PauseOnFocusLoss);
+
+    // Legacy user_settings.json omitting "PauseOnFocusLoss" defaults cleanly to true
+    nlohmann::json legacyPayload;
+    legacyPayload["SchemaVersion"] = 1u;
+    legacyPayload["Fullscreen"] = false;
+    legacyPayload["VSync"] = true;
+    nlohmann::json env;
+    env["CRC32"] = Checksum::CRC32(legacyPayload.dump());
+    env["Payload"] = legacyPayload;
+    {
+        std::ofstream out(tempDir / "user_settings.json", std::ios::trunc | std::ios::binary);
+        out << env.dump(2);
+    }
+
+    UserSettingsData legacyLoaded;
+    ASSERT_TRUE(SaveManager::LoadUserSettings(legacyLoaded));
+    EXPECT_TRUE(legacyLoaded.PauseOnFocusLoss);
+
+    Input::SetPauseOnFocusLossEnabled(true);
+    SaveManager::ClearSaveDirectoryOverride();
+    fs::remove_all(tempDir, ec);
+}
+
+TEST(SaveManagerTests, SceneManagerUnloadHooksInvokeAcrossLoadTransitionAndShutdown) {
+    SceneManager::Shutdown();
+    std::vector<Scene*> unloadedScenes;
+    const uint64_t hookId = SceneManager::RegisterSceneUnloadHook([&](Scene* s) {
+        unloadedScenes.push_back(s);
+    });
+    ASSERT_NE(hookId, 0u);
+
+    auto sceneA = std::make_shared<Scene>("SceneA");
+    auto sceneB = std::make_shared<Scene>("SceneB");
+    auto sceneC = std::make_shared<Scene>("SceneC");
+
+    SceneManager::LoadScene(sceneA);
+    EXPECT_TRUE(unloadedScenes.empty());
+
+    // Replacing A with B notifies A's unload
+    SceneManager::LoadScene(sceneB);
+    ASSERT_EQ(unloadedScenes.size(), 1u);
+    EXPECT_EQ(unloadedScenes[0], sceneA.get());
+
+    // Transitioning B -> C notifies B's unload at peak blackout
+    SceneManager::TransitionToScene([sceneC]() { return sceneC; }, 0.1f);
+    SceneManager::UpdateTransition(0.06f);
+    ASSERT_EQ(unloadedScenes.size(), 2u);
+    EXPECT_EQ(unloadedScenes[1], sceneB.get());
+    SceneManager::UpdateTransition(0.06f);
+    EXPECT_FALSE(SceneManager::IsTransitioning());
+
+    // Shutdown notifies C's unload
+    SceneManager::Shutdown();
+    ASSERT_EQ(unloadedScenes.size(), 3u);
+    EXPECT_EQ(unloadedScenes[2], sceneC.get());
+
+    SceneManager::UnregisterSceneUnloadHook(hookId);
+}

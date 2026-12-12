@@ -3,6 +3,7 @@
 #include "Scripts/Progression/RunProgressionComponent.h"
 #include "Scripts/Sanctuary/SanctuaryStationComponent.h"
 #include "Scripts/UI/AlphaHUDController.h"
+#include "Scripts/UI/Overlays/SimulationPauseStack.h"
 
 #include <Engine/Core/Input/Input.h>
 #include <Engine/Scene/ECS/GameObject.h>
@@ -61,7 +62,10 @@ void PauseControllerComponent::Update(float /*deltaTime*/) {
         return;
     }
 
-    if (Engine::Input::IsActionJustPressed("Pause")) {
+    if (Engine::Input::IsActionJustPressed("Pause") ||
+        (s_AutoPauseOnFocusLossAllowed &&
+         Engine::Input::IsPauseOnFocusLossEnabled() &&
+         Engine::Input::WasWindowFocusLostThisFrame())) {
         OpenPause();
     }
 }
@@ -69,13 +73,23 @@ void PauseControllerComponent::Update(float /*deltaTime*/) {
 void PauseControllerComponent::OnDisable() {
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
+    const bool hadOverlays = !m_OverlayStack.IsEmpty();
     m_OverlayStack.Clear(scene);
+    if (hadOverlays) {
+        UI::SimulationPauseStack::Reset();
+        Engine::Input::SetGameplayInputBlocked(false);
+    }
 }
 
 void PauseControllerComponent::OnDestroy() {
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
+    const bool hadOverlays = !m_OverlayStack.IsEmpty();
     m_OverlayStack.Clear(scene);
+    if (hadOverlays) {
+        UI::SimulationPauseStack::Reset();
+        Engine::Input::SetGameplayInputBlocked(false);
+    }
 }
 
 bool PauseControllerComponent::OpenPause() {
@@ -110,6 +124,14 @@ bool PauseControllerComponent::ClosePause() {
 
 bool PauseControllerComponent::IsPaused() const noexcept {
     return m_PauseOverlay.IsOpen();
+}
+
+void PauseControllerComponent::SetAutoPauseOnFocusLossAllowed(bool allowed) noexcept {
+    s_AutoPauseOnFocusLossAllowed = allowed;
+}
+
+bool PauseControllerComponent::IsAutoPauseOnFocusLossAllowed() noexcept {
+    return s_AutoPauseOnFocusLossAllowed;
 }
 
 } // namespace Sandbox

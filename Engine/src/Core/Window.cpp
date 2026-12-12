@@ -86,7 +86,19 @@ void Window::PollEvents() {
 
             case SDL_EVENT_WINDOW_MINIMIZED:
                 m_IsMinimized = true;
+                Input::NotifyWindowFocusLost();
                 ENGINE_CORE_DEBUG("Window minimized");
+                break;
+
+            case SDL_EVENT_WINDOW_FOCUS_LOST:
+                m_IsFocused = false;
+                Input::NotifyWindowFocusLost();
+                ENGINE_CORE_DEBUG("Window focus lost");
+                break;
+
+            case SDL_EVENT_WINDOW_FOCUS_GAINED:
+                m_IsFocused = true;
+                ENGINE_CORE_DEBUG("Window focus gained");
                 break;
 
             case SDL_EVENT_WINDOW_RESTORED:
@@ -206,6 +218,10 @@ bool Window::IsInitialized() const noexcept {
 
 bool Window::IsMinimized() const noexcept {
     return m_IsMinimized;
+}
+
+bool Window::IsFocused() const noexcept {
+    return m_IsFocused;
 }
 
 SDL_Window* Window::GetNativeWindow() const {

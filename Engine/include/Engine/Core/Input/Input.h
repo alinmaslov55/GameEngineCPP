@@ -82,6 +82,10 @@ public:
     static void ConsumeMouseButton(int button) noexcept;
     [[nodiscard]] static bool IsMouseButtonConsumed(int button) noexcept;
     static void ConsumePendingActionTriggersThisFrame() noexcept;
+    static void NotifyWindowFocusLost() noexcept;
+    [[nodiscard]] static bool WasWindowFocusLostThisFrame() noexcept;
+    static void SetPauseOnFocusLossEnabled(bool enabled) noexcept;
+    [[nodiscard]] static bool IsPauseOnFocusLossEnabled() noexcept;
 
     static bool IsActionPressed(std::string_view actionName);
     static bool IsActionJustPressed(std::string_view actionName);

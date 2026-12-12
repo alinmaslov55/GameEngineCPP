@@ -240,6 +240,7 @@ static nlohmann::json UserSettingsToJson(const UserSettingsData& s) {
     j["BusVolumes"] = s.BusVolumes;
     j["Fullscreen"] = s.Fullscreen;
     j["VSync"] = s.VSync;
+    j["PauseOnFocusLoss"] = s.PauseOnFocusLoss;
     j["ControlScheme"] = static_cast<uint8_t>(s.ControlScheme);
     j["KeyboardPreset"] = static_cast<uint8_t>(s.KeyboardPreset);
     j["CustomActionBindings"] = s.CustomActionBindings.is_null() ? nlohmann::json::object() : s.CustomActionBindings;
@@ -261,6 +262,7 @@ static bool UserSettingsFromJson(const nlohmann::json& j, UserSettingsData& out)
     }
     out.Fullscreen = JsonHelper::Get(j, "Fullscreen", false);
     out.VSync = JsonHelper::Get(j, "VSync", true);
+    out.PauseOnFocusLoss = JsonHelper::Get(j, "PauseOnFocusLoss", true);
 
     if (j.contains("ControlScheme") && j["ControlScheme"].is_number_integer()) {
         const int scheme = j["ControlScheme"].get<int>();
@@ -641,6 +643,7 @@ void SaveManager::ApplyUserSettings(const UserSettingsData& data) {
         app->GetWindow().SetVSync(data.VSync);
     }
 
+    Input::SetPauseOnFocusLossEnabled(data.PauseOnFocusLoss);
     Input::SetControlSchemePreference(data.ControlScheme);
     Input::ApplyKeyboardLayoutPreset(data.KeyboardPreset);
 
@@ -667,6 +670,7 @@ void SaveManager::CaptureUserSettings(UserSettingsData& outData) {
         outData.VSync = app->GetWindow().IsVSync();
     }
 
+    outData.PauseOnFocusLoss = Input::IsPauseOnFocusLossEnabled();
     outData.ControlScheme = Input::GetControlSchemePreference();
 
     const std::string bindingsStr = Input::SerializeBindingsToString();

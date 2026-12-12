@@ -27,6 +27,9 @@ public:
     bool ClosePause();
     [[nodiscard]] bool IsPaused() const noexcept;
 
+    static void SetAutoPauseOnFocusLossAllowed(bool allowed) noexcept;
+    [[nodiscard]] static bool IsAutoPauseOnFocusLossAllowed() noexcept;
+
     [[nodiscard]] UI::MenuOverlayStack& GetOverlayStack() noexcept { return m_OverlayStack; }
     [[nodiscard]] const UI::MenuOverlayStack& GetOverlayStack() const noexcept { return m_OverlayStack; }
     [[nodiscard]] UI::PauseMenuOverlay& GetPauseOverlay() noexcept { return m_PauseOverlay; }
@@ -37,6 +40,12 @@ private:
 
     UI::MenuOverlayStack m_OverlayStack;
     UI::PauseMenuOverlay m_PauseOverlay;
+
+#ifdef ENGINE_BUILD_EDITOR
+    inline static bool s_AutoPauseOnFocusLossAllowed = false;
+#else
+    inline static bool s_AutoPauseOnFocusLossAllowed = true;
+#endif
 };
 
 } // namespace Sandbox

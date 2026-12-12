@@ -1,6 +1,7 @@
 # add by dev
 build/
 build-dist/
+build_no_editor/
 logs/
 *.log
 .vscode

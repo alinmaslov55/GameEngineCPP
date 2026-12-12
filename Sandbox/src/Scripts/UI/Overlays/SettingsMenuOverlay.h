@@ -43,6 +43,7 @@ public:
     [[nodiscard]] StepperRowWidgets GetBusVolumeRow(size_t busIndex) const noexcept;
     [[nodiscard]] Engine::GameObject* GetFullscreenButton(Engine::Scene& scene) const noexcept;
     [[nodiscard]] Engine::GameObject* GetVSyncButton(Engine::Scene& scene) const noexcept;
+    [[nodiscard]] Engine::GameObject* GetPauseOnFocusLossButton(Engine::Scene& scene) const noexcept;
     [[nodiscard]] StepperRowWidgets GetControlSchemeRow() const noexcept;
     [[nodiscard]] StepperRowWidgets GetKeyboardPresetRow() const noexcept;
     [[nodiscard]] Engine::GameObject* GetResetControlsButton(Engine::Scene& scene) const noexcept;
@@ -75,6 +76,7 @@ private:
     StepperRowWidgets m_KeyboardPresetRow{};
     uint64_t m_FullscreenBtnUUID = 0;
     uint64_t m_VSyncBtnUUID = 0;
+    uint64_t m_PauseOnFocusLossBtnUUID = 0;
     uint64_t m_ResetControlsBtnUUID = 0;
     uint64_t m_ApplyBtnUUID = 0;
     uint64_t m_CancelBtnUUID = 0;

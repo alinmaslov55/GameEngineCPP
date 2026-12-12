@@ -94,7 +94,7 @@ A direct inspection of `Engine/` and `Sandbox/` shows a strong low-level foundat
 | **`MNU-03`** | **Start Menu Diorama Drift, Dynamic Device Footer & UI Foley** | Start Menu | **P2** | `DONE` | `StartMenuScene.cpp`, `SanctuaryStationComponent.h/.cpp`, `TitleMenuOverlay.h/.cpp`, `AudioCueHelper.h/.cpp`, `UIButtonComponent.h/.cpp`, `MenuOverlayStack.cpp` |
 | **`PAU-01`** | **Unified `PauseControllerComponent` & Time/Input/Audio Freeze** | Pause Menu | **P0** | `DONE` | `PauseControllerComponent.h/.cpp`, `PauseMenuOverlay.h/.cpp`, `SimulationPauseStack.h/.cpp`, `AlphaRunScene.cpp`, `UIRadialWheelComponent.cpp` |
 | **`PAU-02`** | **In-Game `PauseMenuOverlay` & Submenu Routing** | Pause Menu | **P0** | `DONE` | `PauseMenuOverlay.h/.cpp`, `PauseControllerComponent.h/.cpp`, `ConfirmModalOverlay.h/.cpp`, `SimulationPauseStack.cpp` |
-| **`PAU-03`** | **Focus-Loss Auto-Pause, Transition Safety & Menu/Save GTest Suite** | Pause / QA | **P1** | `TODO` | `Window.cpp`, `Tests/src/Data/SaveManagerTests.cpp`, `Tests/src/Sandbox/MenuAndSaveLifecycleTests.cpp` *(new)* |
+| **`PAU-03`** | **Focus-Loss Auto-Pause, Transition Safety & Menu/Save GTest Suite** | Pause / QA | **P1** | `DONE` | `Window.h/.cpp`, `Input.h/.cpp`, `SaveManager.h/.cpp`, `SceneManager.h/.cpp`, `MenuOverlayStack.h/.cpp`, `PauseControllerComponent.h/.cpp`, `SettingsMenuOverlay.h/.cpp`, `Tests/src/Data/SaveManagerTests.cpp`, `Tests/src/Sandbox/MenuAndSaveLifecycleTests.cpp` |
 
 ---
 
@@ -392,8 +392,8 @@ flowchart TD
   - Every Pause Menu button works identically via Mouse, Keyboard-Only, and Gamepad, and resuming never leaks a spurious melee swing or dodge on the resume frame.
 
 #### `PAU-03` — Focus-Loss Auto-Pause, Transition Safety & Menu/Save GTest Suite
-- **Status:** `TODO` | **Priority:** `P1` | **Dependencies:** `MNU-02`, `PAU-02`
-- **Current State:** `Window.cpp` tracks minimized state (`SDL_EVENT_WINDOW_MINIMIZED`/`RESTORED`), but does not trigger pause on OS window focus loss (`SDL_EVENT_WINDOW_FOCUS_LOST`), and no automated tests exist for Start Menu / Pause Menu / Mid-Run Save-Load loops.
+- **Status:** `DONE` | **Priority:** `P1` | **Dependencies:** `MNU-02`, `PAU-02`
+- **Current State:** `Window.cpp` tracks focus & minimize transitions (`SDL_EVENT_WINDOW_FOCUS_LOST`/`GAINED`, `SDL_EVENT_WINDOW_MINIMIZED`) via `Input::NotifyWindowFocusLost()`, `UserSettingsData::PauseOnFocusLoss` + `SettingsMenuOverlay` toggle persist global focus-loss policy, `SceneManager` unload hooks guarantee `MenuOverlayStack::ClearAllForScene()` & `SimulationPauseStack::Reset()` on transitions/unloads, and `MenuAndSaveLifecycleTests.cpp` + `SaveManagerTests.cpp` verify the full lifecycle across `Debug`/`Release` and `ENGINE_BUILD_EDITOR=ON`/`OFF`.
 - **Specification:**
   1. **Window Focus-Loss Auto-Pause:** Optionally open `PauseMenuOverlay` automatically when `SDL_EVENT_WINDOW_FOCUS_LOST` or `SDL_EVENT_WINDOW_MINIMIZED` fires during active gameplay (non-editor runtime), preventing unfair deaths when alt-tabbing.
   2. **Transition Safety:** Guarantee `MenuOverlayStack::Clear()` and `SimulationPauseStack::Reset()` run on scene unload/transition so `TimeScale` and `Input::IsGameplayInputBlocked()` can never get stuck.

@@ -21,6 +21,7 @@ struct UserSettingsData {
     std::array<float, 5> BusVolumes{ 1.0f, 0.8f, 1.0f, 0.85f, 1.0f }; // Master, Music, SFX, Ambience, UI
     bool Fullscreen = false;
     bool VSync = true;
+    bool PauseOnFocusLoss = true;
     ControlSchemePreference ControlScheme = ControlSchemePreference::Auto;
     KeyboardLayoutPreset KeyboardPreset = KeyboardLayoutPreset::TwinStick;
     nlohmann::json CustomActionBindings;

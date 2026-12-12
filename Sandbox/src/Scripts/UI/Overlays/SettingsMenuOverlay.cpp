@@ -64,7 +64,7 @@ void SettingsMenuOverlay::Open(Engine::Scene& scene) {
 
     auto* card = scene.CreateGameObject("SettingsOverlayCard");
     card->GetTransform()->SetParent(backdrop->GetTransform(), false);
-    WidgetBuilder::MakePanel(*card, Engine::UIAnchor::Center, { 0.0f, 0.0f }, { 600.0f, 590.0f }, 240,
+    WidgetBuilder::MakePanel(*card, Engine::UIAnchor::Center, { 0.0f, 0.0f }, { 600.0f, 640.0f }, 240,
                              { 0.07f, 0.06f, 0.11f, 0.96f });
 
     auto* headerGo = scene.CreateGameObject("SettingsOverlayHeader");
@@ -72,16 +72,16 @@ void SettingsMenuOverlay::Open(Engine::Scene& scene) {
     if (auto* headerLbl = WidgetBuilder::MakeLabel(*headerGo, "SETTINGS", 1.15f, Engine::TextAlignH::Center, Engine::TextAlignV::Middle)) {
         headerLbl->rectTransform.Anchor = Engine::UIAnchor::Center;
         headerLbl->rectTransform.Pivot = { 0.5f, 0.5f };
-        headerLbl->rectTransform.AnchoredOffset = { 0.0f, 260.0f };
+        headerLbl->rectTransform.AnchoredOffset = { 0.0f, 284.0f };
         headerLbl->rectTransform.Size = { 540.0f, 40.0f };
         headerLbl->rectTransform.ZOrder = 241;
     }
 
     std::vector<std::vector<Engine::GameObject*>> gridRows;
-    gridRows.reserve(11);
+    gridRows.reserve(12);
 
-    float yOffset = 205.0f;
-    constexpr float kRowStep = 44.0f;
+    float yOffset = 228.0f;
+    constexpr float kRowStep = 42.0f;
     const glm::vec2 rowSize{ 530.0f, 38.0f };
     const glm::vec4 rowBg{ 0.14f, 0.12f, 0.20f, 0.94f };
     const glm::vec4 btnBg{ 0.23f, 0.20f, 0.31f, 0.96f };
@@ -130,6 +130,17 @@ void SettingsMenuOverlay::Open(Engine::Scene& scene) {
         });
     m_VSyncBtnUUID = vsyncGo ? vsyncGo->GetUUID() : 0;
     gridRows.push_back({ vsyncGo });
+    yOffset -= kRowStep;
+
+    auto* focusPauseGo = WidgetBuilder::MakeToggleButton(
+        scene, "Btn_SettingsPauseOnFocusLoss", card, { 0.0f, yOffset }, rowSize, 241,
+        btnBg, "Auto-Pause Focus Loss", m_Working.PauseOnFocusLoss, 0.78f,
+        [this](bool newState) {
+            m_Working.PauseOnFocusLoss = newState;
+            Engine::Input::SetPauseOnFocusLossEnabled(newState);
+        });
+    m_PauseOnFocusLossBtnUUID = focusPauseGo ? focusPauseGo->GetUUID() : 0;
+    gridRows.push_back({ focusPauseGo });
     yOffset -= kRowStep;
 
     // 3. Controls Section
@@ -212,6 +223,7 @@ void SettingsMenuOverlay::Close(Engine::Scene* scene) {
     m_KeyboardPresetRow = {};
     m_FullscreenBtnUUID = 0;
     m_VSyncBtnUUID = 0;
+    m_PauseOnFocusLossBtnUUID = 0;
     m_ResetControlsBtnUUID = 0;
     m_ApplyBtnUUID = 0;
     m_CancelBtnUUID = 0;
@@ -252,6 +264,10 @@ Engine::GameObject* SettingsMenuOverlay::GetFullscreenButton(Engine::Scene& scen
 
 Engine::GameObject* SettingsMenuOverlay::GetVSyncButton(Engine::Scene& scene) const noexcept {
     return (m_VSyncBtnUUID != 0) ? scene.FindGameObjectByUUID(m_VSyncBtnUUID) : nullptr;
+}
+
+Engine::GameObject* SettingsMenuOverlay::GetPauseOnFocusLossButton(Engine::Scene& scene) const noexcept {
+    return (m_PauseOnFocusLossBtnUUID != 0) ? scene.FindGameObjectByUUID(m_PauseOnFocusLossBtnUUID) : nullptr;
 }
 
 StepperRowWidgets SettingsMenuOverlay::GetControlSchemeRow() const noexcept {

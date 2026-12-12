@@ -23,11 +23,18 @@ public:
         std::vector<uint64_t> DisabledButtonUUIDs;
     };
 
+    MenuOverlayStack();
+    ~MenuOverlayStack();
+    MenuOverlayStack(const MenuOverlayStack&) = delete;
+    MenuOverlayStack& operator=(const MenuOverlayStack&) = delete;
+
     bool Push(IUIOverlay* overlay, Engine::Scene& scene, bool cancellable = true);
     bool Pop(Engine::Scene& scene);
     bool HandleCancel(Engine::Scene& scene);
     bool Update(Engine::Scene& scene);
     void Clear(Engine::Scene* scene = nullptr);
+
+    static void ClearAllForScene(Engine::Scene* unloadedScene);
 
     [[nodiscard]] bool IsEmpty() const noexcept;
     [[nodiscard]] size_t Size() const noexcept;
@@ -35,6 +42,9 @@ public:
     [[nodiscard]] bool Contains(const IUIOverlay* overlay) const noexcept;
 
 private:
+    static void EnsureUnloadHookRegistered();
+
+    Engine::Scene* m_BoundScene = nullptr;
     std::vector<Entry> m_Stack;
 };
 

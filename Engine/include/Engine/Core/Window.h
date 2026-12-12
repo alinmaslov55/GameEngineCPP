@@ -25,6 +25,7 @@ public:
     bool ShouldClose() const;
     bool IsInitialized() const noexcept;
     [[nodiscard]] bool IsMinimized() const noexcept;
+    [[nodiscard]] bool IsFocused() const noexcept;
     SDL_Window* GetNativeWindow() const;
     SDL_Window* GetSDLWindow() const;
     SDL_GLContext GetGLContext() const;
@@ -46,6 +47,7 @@ private:
     bool m_IsFullscreen{false};
     bool m_IsVSync{true};
     bool m_IsMinimized{false};
+    bool m_IsFocused{true};
 };
 } // namespace Engine
 

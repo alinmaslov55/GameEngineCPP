@@ -10,6 +10,8 @@
 namespace Engine {
 
 std::shared_ptr<Scene> SceneManager::s_ActiveScene{nullptr};
+std::vector<SceneManager::UnloadHookEntry> SceneManager::s_UnloadHooks;
+uint64_t SceneManager::s_NextUnloadHookId = 1;
 
 SceneTransitionState SceneManager::s_TransitionState = SceneTransitionState::None;
 SceneFactoryFn SceneManager::s_PendingSceneFactory = nullptr;
@@ -18,8 +20,47 @@ float SceneManager::s_HalfDuration = 0.225f;
 float SceneManager::s_FadeTimer = 0.0f;
 float SceneManager::s_FadeAlpha = 0.0f;
 
+uint64_t SceneManager::RegisterSceneUnloadHook(SceneUnloadHookFn hook) {
+    if (!hook) {
+        return 0;
+    }
+    const uint64_t id = s_NextUnloadHookId++;
+    s_UnloadHooks.push_back({ id, std::move(hook) });
+    return id;
+}
+
+void SceneManager::UnregisterSceneUnloadHook(uint64_t hookId) noexcept {
+    if (hookId == 0) {
+        return;
+    }
+    s_UnloadHooks.erase(
+        std::remove_if(s_UnloadHooks.begin(), s_UnloadHooks.end(),
+                       [hookId](const UnloadHookEntry& e) { return e.Id == hookId; }),
+        s_UnloadHooks.end());
+}
+
+void SceneManager::ClearSceneUnloadHooks() noexcept {
+    s_UnloadHooks.clear();
+}
+
+void SceneManager::NotifySceneUnloadHooks(Scene* unloadedScene) {
+    if (!unloadedScene || s_UnloadHooks.empty()) {
+        return;
+    }
+    const auto hooksCopy = s_UnloadHooks;
+    for (const auto& entry : hooksCopy) {
+        if (entry.Callback) {
+            entry.Callback(unloadedScene);
+        }
+    }
+}
+
 void SceneManager::LoadScene(std::shared_ptr<Scene> scene) {
+    Scene* previousScene = (s_ActiveScene && s_ActiveScene != scene) ? s_ActiveScene.get() : nullptr;
     CancelTransition();
+    if (previousScene) {
+        NotifySceneUnloadHooks(previousScene);
+    }
     s_ActiveScene = scene;
     if (s_ActiveScene) {
         ENGINE_CORE_INFO("SceneManager: Loaded scene '{}'", s_ActiveScene->GetName());
@@ -32,9 +73,11 @@ void SceneManager::Shutdown() {
     CancelTransition();
     if (s_ActiveScene) {
         ENGINE_CORE_INFO("SceneManager: Unloading active scene '{}'", s_ActiveScene->GetName());
+        Scene* unloadingScene = s_ActiveScene.get();
         if (s_ActiveScene->IsRuntimeRunning()) {
             s_ActiveScene->OnRuntimeStop();
         }
+        NotifySceneUnloadHooks(unloadingScene);
         s_ActiveScene.reset();
     }
 }
@@ -80,8 +123,12 @@ void SceneManager::UpdateTransition(float deltaTime) {
             ENGINE_CORE_INFO("SceneManager: Peak blackout reached, performing scene swap...");
 
             bool wasRuntimeRunning = s_ActiveScene && s_ActiveScene->IsRuntimeRunning();
+            Scene* outgoingScene = s_ActiveScene.get();
             if (wasRuntimeRunning) {
                 s_ActiveScene->OnRuntimeStop();
+            }
+            if (outgoingScene) {
+                NotifySceneUnloadHooks(outgoingScene);
             }
 
             std::shared_ptr<Scene> newScene = nullptr;

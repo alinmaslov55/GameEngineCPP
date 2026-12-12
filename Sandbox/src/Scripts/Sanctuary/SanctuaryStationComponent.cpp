@@ -258,6 +258,7 @@ void SanctuaryStationComponent::EnsureTitleOpened() {
         m_TitleOverlay.OnQuitRequested = OnQuitRequested ? OnQuitRequested : []() {
             RunSessionManager::Get().SaveAndExitToDesktop(nullptr, false);
         };
+        Engine::Input::SetGameplayInputBlocked(true);
         m_MenuOverlayStack.Push(&m_TitleOverlay, *scene, /*cancellable=*/false);
     } else {
         m_TitleOverlay.OnQuitRequested = OnQuitRequested;

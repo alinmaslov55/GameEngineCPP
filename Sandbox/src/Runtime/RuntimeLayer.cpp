@@ -5,6 +5,7 @@
 #include "Scene/StartMenuScene.h"
 #include "Scene/Bootstrappers/SceneBootstrapRegistry.h"
 #include "Scripts/Progression/RunSessionManager.h"
+#include "Scripts/UI/PauseControllerComponent.h"
 #include "Scripts/Utils/SceneContext.h"
 
 #include <Engine/Core/Application.h>
@@ -28,6 +29,7 @@ RuntimeLayer::RuntimeLayer(std::string startupScenePath)
 
 void RuntimeLayer::OnAttach() {
     ENGINE_INFO("Attaching RuntimeLayer (Standalone Distribution Mode)...");
+    PauseControllerComponent::SetAutoPauseOnFocusLossAllowed(true);
     Engine::ResourceManager::DiscoverAssetRoot("Sandbox");
 
     Engine::UserSettingsData userSettings;
@@ -86,6 +88,7 @@ void RuntimeLayer::OnAttach() {
 
 void RuntimeLayer::OnDetach() {
     ENGINE_INFO("Detaching RuntimeLayer...");
+    PauseControllerComponent::SetAutoPauseOnFocusLossAllowed(false);
     RunSessionManager::FlushUserSettings();
     RunSessionManager::ResetAudioAndInputPauseState();
     if (m_ActiveScene && m_ActiveScene->IsRuntimeRunning()) {

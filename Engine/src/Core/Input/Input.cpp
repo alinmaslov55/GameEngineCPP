@@ -56,6 +56,8 @@ struct InputState {
     bool KeyboardActivityThisFrame = false;
     bool GamepadConnectedForTesting = false;
     bool GameplayInputBlocked = false;
+    bool WindowFocusLostThisFrame = false;
+    bool PauseOnFocusLossEnabled = true;
 
     glm::vec2 ViewportTopLeft{ 0.0f, 0.0f };
     glm::vec2 ViewportSize{ 0.0f, 0.0f };
@@ -98,6 +100,8 @@ struct InputState {
         KeyboardActivityThisFrame = false;
         GamepadConnectedForTesting = false;
         GameplayInputBlocked = false;
+        WindowFocusLostThisFrame = false;
+        PauseOnFocusLossEnabled = true;
         ViewportTopLeft = { 0.0f, 0.0f };
         ViewportSize = { 0.0f, 0.0f };
         LastRumbleLow01 = 0.0f;
@@ -217,6 +221,7 @@ void Input::BeginFrame() {
     s_State.LatchedMouseButtonsDown.fill(false);
     s_State.ConsumedMouseButtons.fill(false);
     s_State.LatchedPadButtonsDown.fill(false);
+    s_State.WindowFocusLostThisFrame = false;
     ++s_State.InputFrameCount;
 }
 
@@ -535,6 +540,22 @@ void Input::SetControlSchemePreference(ControlSchemePreference pref) noexcept {
 
 ControlSchemePreference Input::GetControlSchemePreference() noexcept {
     return s_State.SchemePreference;
+}
+
+void Input::NotifyWindowFocusLost() noexcept {
+    s_State.WindowFocusLostThisFrame = true;
+}
+
+bool Input::WasWindowFocusLostThisFrame() noexcept {
+    return s_State.WindowFocusLostThisFrame;
+}
+
+void Input::SetPauseOnFocusLossEnabled(bool enabled) noexcept {
+    s_State.PauseOnFocusLossEnabled = enabled;
+}
+
+bool Input::IsPauseOnFocusLossEnabled() noexcept {
+    return s_State.PauseOnFocusLossEnabled;
 }
 
 void Input::AdvanceDeviceIdleTimers(float deltaTime) noexcept {
