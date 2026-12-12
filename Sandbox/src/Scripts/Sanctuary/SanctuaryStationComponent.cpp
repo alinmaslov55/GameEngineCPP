@@ -212,13 +212,7 @@ void SanctuaryStationComponent::EnsureTitleOpened() {
             RunSessionManager::Get().ContinueGame();
         };
         m_TitleOverlay.OnQuitRequested = OnQuitRequested ? OnQuitRequested : []() {
-            Engine::UserSettingsData userSettings;
-            Engine::SaveManager::LoadUserSettings(userSettings);
-            Engine::SaveManager::CaptureUserSettings(userSettings);
-            Engine::SaveManager::SaveUserSettingsAtomic(userSettings);
-            if (auto* app = Engine::Application::TryGet()) {
-                app->Close();
-            }
+            RunSessionManager::Get().SaveAndExitToDesktop(nullptr, false);
         };
         m_MenuOverlayStack.Push(&m_TitleOverlay, *scene, /*cancellable=*/false);
     } else {

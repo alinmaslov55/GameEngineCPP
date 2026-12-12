@@ -98,9 +98,12 @@ bool RunProgressionComponent::SelectCard(size_t cardIndex) {
     if (!m_DraftOverlay.IsOpen() || cardIndex >= m_CurrentCards.size()) {
         return false;
     }
+    auto* go = GetGameObject();
+    auto* scene = go ? go->GetScene() : nullptr;
     const Engine::BranchDefinition chosen = m_CurrentCards[cardIndex];
     ApplyBranchCard(chosen);
     CloseDraft();
+    RunSessionManager::Get().AutosaveMilestone(scene);
     return true;
 }
 

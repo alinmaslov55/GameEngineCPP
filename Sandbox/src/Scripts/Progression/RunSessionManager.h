@@ -5,6 +5,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 
@@ -47,7 +48,17 @@ public:
     bool LoadSlotAndEnter(uint32_t slotIndex, float fadeSeconds = 0.35f);
     bool SaveCurrentGame(Engine::Scene* activeScene);
     bool SaveCurrentGameToSlot(uint32_t slotIndex, Engine::Scene* activeScene);
+    bool AutosaveMilestone(Engine::Scene* activeScene, bool showPulse = true);
+    void NotifyReturningToSanctuaryFromRun() noexcept;
+    [[nodiscard]] bool ConsumeReturningToSanctuaryFlag() noexcept;
     bool DeleteSlot(uint32_t slotIndex);
+
+    static void FlushUserSettings();
+    static void ResetAudioAndInputPauseState() noexcept;
+    bool SaveAndExitToMenu(Engine::Scene* activeScene, bool saveGame = true, float fadeSeconds = 0.35f);
+    void SaveAndExitToDesktop(Engine::Scene* activeScene,
+                              bool saveGame = true,
+                              const std::function<void()>& onQuitOverride = {});
 
     [[nodiscard]] uint32_t GetRootRank(const std::string& rootId) const noexcept;
     [[nodiscard]] static uint64_t ComputeRootNextRankCost(const Engine::RootDefinition& def, uint32_t currentRank) noexcept;
@@ -69,6 +80,7 @@ private:
 
     std::chrono::steady_clock::time_point m_PlaytimeAnchor{};
     bool m_HasPlaytimeAnchor = false;
+    bool m_PendingSanctuaryReturnAutosave = false;
 };
 
 } // namespace Sandbox

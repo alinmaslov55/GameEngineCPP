@@ -1,6 +1,7 @@
 #include "Scripts/UI/Overlays/TitleMenuOverlay.h"
 
 #include "Scripts/Progression/RunSessionManager.h"
+#include "Scripts/Progression/RunTransitionService.h"
 #include "Scripts/UI/Overlays/MenuOverlayStack.h"
 #include "Scripts/UI/UIWidgetBuilder.h"
 
@@ -467,16 +468,7 @@ void TitleMenuOverlay::HandleContinue() {
 }
 
 void TitleMenuOverlay::HandleExit() {
-    Engine::UserSettingsData userSettings;
-    Engine::SaveManager::LoadUserSettings(userSettings);
-    Engine::SaveManager::CaptureUserSettings(userSettings);
-    Engine::SaveManager::SaveUserSettingsAtomic(userSettings);
-
-    if (OnQuitRequested) {
-        OnQuitRequested();
-    } else if (auto* app = Engine::Application::TryGet()) {
-        app->Close();
-    }
+    RunSessionManager::Get().SaveAndExitToDesktop(nullptr, false, OnQuitRequested);
 }
 
 void TitleMenuOverlay::ToggleSettings() {

@@ -38,6 +38,7 @@ private:
 
     void OnScenePlay();
     void OnSceneStop();
+    void BindPlayQuitHooks(Engine::Scene& scene);
 
     void RenderMenuBar();
     void RenderSaveLoadModals();
@@ -48,6 +49,7 @@ private:
     std::shared_ptr<Engine::Scene> m_RuntimeScene;
     std::shared_ptr<Engine::Scene> m_ActiveScene;
     SceneState m_SceneState = SceneState::Edit;
+    bool m_StopPlayRequested = false;
 
     Engine::EditorCamera m_EditorCamera{1280.0f / 720.0f, 15.0f};
     std::shared_ptr<Engine::Framebuffer> m_Framebuffer;

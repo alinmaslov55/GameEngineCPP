@@ -88,7 +88,7 @@ A direct inspection of `Engine/` and `Sandbox/` shows a strong low-level foundat
 | **`SAV-04`** | **Mid-Run `ActiveRunSnapshot` Serialization (Schema v2)** | Save System | **P0** | `DONE` | `SaveManager.h/.cpp`, `RunSessionManager.h/.cpp`, `RunProgressionComponent.cpp`, `WaveDirectorComponent.cpp`, `StructurePlacerComponent.cpp` |
 | **`SAV-05`** | **Slot Lifecycle API (`NewGame`, `Continue`, `Load`, `Save`, `Delete`)** | Save System | **P0** | `DONE` | `RunSessionManager.h/.cpp`, `RunTransitionService.h/.cpp`, `AlphaRunScene.cpp` |
 | **`SAV-06`** | **Multi-Slot Save/Load Browser UI (`SaveLoadMenuOverlay`)** | Save System | **P0** | `DONE` | `SaveLoadMenuOverlay.h/.cpp`, `ConfirmModalOverlay.h/.cpp`, `ToastNotificationOverlay.h/.cpp` |
-| **`SAV-07`** | **Autosave Milestones & Clean Exit / PIE-Safe Shutdown** | Save System | **P1** | `PARTIAL` | `RunSessionManager.cpp`, `AlphaRunScene.cpp`, `EditorLayer.cpp`, `RuntimeLayer.cpp` |
+| **`SAV-07`** | **Autosave Milestones & Clean Exit / PIE-Safe Shutdown** | Save System | **P1** | `DONE` | `RunSessionManager.cpp`, `RunTransitionService.cpp`, `AlphaRunScene.cpp`, `WaveDirectorComponent.cpp`, `EditorLayer.cpp`, `RuntimeLayer.cpp` |
 | **`MNU-01`** | **Standalone `StartMenuScene` & Distribution Boot Entrypoint** | Start Menu | **P0** | `DONE` | `StartMenuScene.h/.cpp`, `AlphaRunScene.cpp`, `RuntimeLayer.cpp`, `Sandbox/src/main.cpp` |
 | **`MNU-02`** | **Full `StartMenuOverlay` (*Continue*, *New Game*, *Load*, *Settings*, *Exit*)** | Start Menu | **P0** | `DONE` | `TitleMenuOverlay.h/.cpp`, `IUIOverlay.h`, `MenuOverlayStack.cpp`, `SanctuaryStationComponent.cpp` |
 | **`MNU-03`** | **Start Menu Diorama Drift, Dynamic Device Footer & UI Foley** | Start Menu | **P2** | `TODO` | `StartMenuScene.cpp`, `TitleMenuOverlay.cpp`, `AudioManager.h` |
@@ -294,8 +294,8 @@ flowchart TD
   - Full mouse, keyboard, and gamepad navigation across slot cards, Delete buttons, and Back button.
 
 #### `SAV-07` — Autosave Milestones & Clean Exit / PIE-Safe Shutdown
-- **Status:** `PARTIAL` | **Priority:** `P1` | **Dependencies:** `SAV-05`
-- **Current State:** `RunSessionManager` autosaves on `PurchaseRootRank()` and `BankRunSummary()`, but not on station swaps, branch drafts, wave milestones, or graceful exit.
+- **Status:** `DONE` | **Priority:** `P1` | **Dependencies:** `SAV-05`
+- **Current State:** [`RunSessionManager::AutosaveMilestone`](../Sandbox/src/Scripts/Progression/RunSessionManager.cpp) performs atomic saves with a non-blocking corner `"Saving..."` toast pulse on Weapon Rack / Rune Pedestal swaps, `BranchDraftOverlay` selections, `WaveDirectorComponent` night-phase advancements, and returning to `SanctuaryHub`; [`RunSessionManager::SaveAndExitToMenu`](../Sandbox/src/Scripts/Progression/RunSessionManager.cpp) / `SaveAndExitToDesktop` unify settings/save flush + pause/input/audio reset; [`RuntimeLayer`](../Sandbox/src/Runtime/RuntimeLayer.cpp) and [`EditorLayer`](../Sandbox/src/Editor/EditorLayer.cpp) handle clean standalone shutdown and deferred Play-In-Editor quit interception via [`RunTransitionService::RegisterQuitHandler`](../Sandbox/src/Scripts/Progression/RunTransitionService.cpp).
 - **Specification:**
   1. Trigger silent atomic autosaves (plus subtle corner `"Saving..."` pulse) on:
      - Weapon Rack / Rune Pedestal loadout swap in `SanctuaryHub`

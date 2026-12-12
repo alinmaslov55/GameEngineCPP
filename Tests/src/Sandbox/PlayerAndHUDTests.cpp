@@ -2592,4 +2592,239 @@ TEST(PlayerAndHUDTests, PauseMenuResumeNeverLeaksSwingOrDodgeViaMouseKeyboardOrG
     Engine::Time::Reset();
 }
 
+TEST(PlayerAndHUDTests, AutosaveMilestonesPersistAndPulseToastOnStationsDraftWaveAndSanctuaryReturn) {
+    Engine::Time::Reset();
+    Engine::Input::Init();
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    if (!Engine::GameplayData::IsInitialized()) {
+        Engine::GameplayData::Init("Sandbox/assets/data");
+    }
+
+    std::error_code ec;
+    const auto tempDir = std::filesystem::temp_directory_path() / "gameengine_sav07_autosave_test";
+    std::filesystem::remove_all(tempDir, ec);
+    std::filesystem::create_directories(tempDir, ec);
+    Engine::SaveManager::SetSaveDirectoryOverride(tempDir);
+
+    auto& session = RunSessionManager::Get();
+    session.SlotIndex = 0;
+    session.Profile = Engine::PlayerProfileData{};
+    session.SelectedWeaponId = "weapon_maul_t1";
+    session.SelectedRuneId = "rune_ignite";
+    session.ResetRunTelemetry();
+    (void)session.ConsumeReturningToSanctuaryFlag();
+
+    auto findToastText = [](const Engine::Scene& scene) -> std::string {
+        for (const auto& go : scene.GetGameObjects()) {
+            if (go && go->GetName() == "ToastNotificationBanner" && !go->IsPendingDestroy()) {
+                if (auto* lbl = go->GetComponent<Engine::UILabel>()) {
+                    return lbl->text;
+                }
+            }
+        }
+        return {};
+    };
+
+    // 1. SanctuaryHub Weapon Rack & Rune Pedestal swaps autosave immediately & pulse "Saving..."
+    auto hub = AlphaRunScene::CreateSanctuaryHubScene();
+    ASSERT_NE(hub, nullptr);
+    Engine::SceneManager::Shutdown();
+    Engine::SceneManager::LoadScene(hub);
+    hub->OnRuntimeStart();
+
+    SanctuaryStationComponent* weaponRack = nullptr;
+    SanctuaryStationComponent* runePedestal = nullptr;
+    for (const auto& go : hub->GetGameObjects()) {
+        if (!go) continue;
+        if (auto* st = go->GetComponent<SanctuaryStationComponent>()) {
+            if (st->Kind == SanctuaryStationKind::WeaponRack) weaponRack = st;
+            if (st->Kind == SanctuaryStationKind::RunePedestal) runePedestal = st;
+            if (st->Kind == SanctuaryStationKind::TitleOverlay) st->DismissTitle();
+        }
+    }
+    ASSERT_NE(weaponRack, nullptr);
+    ASSERT_NE(runePedestal, nullptr);
+
+    ASSERT_TRUE(weaponRack->Interact());
+    EXPECT_EQ(findToastText(*hub), "Saving...");
+    Engine::PlayerProfileData loadedHub;
+    ASSERT_TRUE(Engine::SaveManager::LoadProfile(0, loadedHub));
+    EXPECT_EQ(loadedHub.SelectedWeaponId, "weapon_halberd_t1");
+
+    ASSERT_TRUE(runePedestal->Interact());
+    EXPECT_EQ(findToastText(*hub), "Saving...");
+    ASSERT_TRUE(Engine::SaveManager::LoadProfile(0, loadedHub));
+    EXPECT_EQ(loadedHub.SelectedRuneId, "rune_chronos");
+
+    // 2. BranchDraft selection & WaveDirector phase transition autosave in AlphaRunScene
+    hub->OnRuntimeStop();
+    auto runScene = AlphaRunScene::Create(2026ULL);
+    AlphaRunScene::BindRuntimeGameplayScripts(runScene);
+    Engine::SceneManager::Shutdown();
+    Engine::SceneManager::LoadScene(runScene);
+    runScene->OnRuntimeStart();
+    runScene->UpdateRuntime(1.0f / 60.0f);
+
+    RunProgressionComponent* prog = nullptr;
+    WaveDirectorComponent* waveDir = nullptr;
+    AlphaHUDController* hud = nullptr;
+    Engine::GameObject* player = runScene->FindFirstGameObjectWithTag(Engine::EntityTag::Player);
+    ASSERT_NE(player, nullptr);
+    prog = player->GetComponent<RunProgressionComponent>();
+    for (const auto& go : runScene->GetGameObjects()) {
+        if (!go) continue;
+        if (!waveDir) waveDir = go->GetComponent<WaveDirectorComponent>();
+        if (!hud) hud = go->GetComponent<AlphaHUDController>();
+    }
+    ASSERT_NE(prog, nullptr);
+    ASSERT_NE(waveDir, nullptr);
+    ASSERT_NE(hud, nullptr);
+
+    player->GetComponent<PlayerStatsComponent>()->AddXP(1000);
+    runScene->UpdateRuntime(1.0f / 60.0f);
+    ASSERT_TRUE(prog->IsDraftOpen());
+    ASSERT_TRUE(prog->SelectCard(0));
+    EXPECT_EQ(findToastText(*runScene), "Saving...");
+    Engine::PlayerProfileData loadedRun;
+    ASSERT_TRUE(Engine::SaveManager::LoadProfile(0, loadedRun));
+    EXPECT_TRUE(loadedRun.ActiveRun.HasActiveRun);
+    EXPECT_FALSE(loadedRun.ActiveRun.AcquiredBranchIds.empty());
+
+    // Advance phase Dusk -> DeepNight: triggers phase autosave & "Saving..." pulse
+    waveDir->AdvanceClockForTest(85.0f);
+    EXPECT_EQ(waveDir->GetCurrentPhase(), NightPhase::DeepNight);
+    EXPECT_EQ(findToastText(*runScene), "Saving...");
+    ASSERT_TRUE(Engine::SaveManager::LoadProfile(0, loadedRun));
+    EXPECT_EQ(loadedRun.ActiveRun.WaveIndex, static_cast<uint32_t>(NightPhase::DeepNight));
+
+    // Restoring clock does NOT spawn a toast banner on an isolated scene
+    {
+        Engine::Scene restoreScene("RestoreClockNoToastScene");
+        auto* restoreGo = restoreScene.CreateGameObject("WaveDirector");
+        auto* restoreDir = restoreGo->AddComponent<WaveDirectorComponent>();
+        restoreDir->RestoreClockState(85.0f, static_cast<uint32_t>(NightPhase::DeepNight));
+        EXPECT_EQ(findToastText(restoreScene), "");
+    }
+
+    // 3. Returning to SanctuaryHub after run completion pulses "Saving..." on Sanctuary entry cleanly
+    session.BankRunSummary(85.0f, 12u, 2u, 55ULL, false);
+    hud->TriggerReturnToSanctuary();
+    for (int i = 0; i < 64; ++i) {
+        Engine::SceneManager::UpdateTransition(1.0f / 60.0f);
+    }
+    auto returnedHub = Engine::SceneManager::GetActiveScene();
+    ASSERT_NE(returnedHub, nullptr);
+    EXPECT_EQ(returnedHub->GetName(), "SanctuaryHub");
+    EXPECT_EQ(findToastText(*returnedHub), "Saving...");
+    ASSERT_TRUE(Engine::SaveManager::LoadProfile(0, loadedHub));
+    EXPECT_FALSE(loadedHub.ActiveRun.HasActiveRun);
+    EXPECT_EQ(loadedHub.BankedAshes, 55ULL);
+
+    Engine::SceneManager::Shutdown();
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    Engine::SaveManager::ClearSaveDirectoryOverride();
+    std::filesystem::remove_all(tempDir, ec);
+    Engine::Time::Reset();
+}
+
+TEST(PlayerAndHUDTests, CleanExitAndPieQuitHandlerResetPauseAudioAndSpareEditorProcess) {
+    Engine::Time::Reset();
+    Engine::Input::Init();
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::AudioManager::ResumeBus(Engine::AudioBus::SFX);
+    Engine::AudioManager::ResumeBus(Engine::AudioBus::Ambience);
+    Engine::MusicDirector::SetMasterMusicVolume(1.0f);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    RunTransitionService::ClearQuitHandler();
+    if (!Engine::GameplayData::IsInitialized()) {
+        Engine::GameplayData::Init("Sandbox/assets/data");
+    }
+
+    std::error_code ec;
+    const auto tempDir = std::filesystem::temp_directory_path() / "gameengine_sav07_exit_test";
+    std::filesystem::remove_all(tempDir, ec);
+    std::filesystem::create_directories(tempDir, ec);
+    Engine::SaveManager::SetSaveDirectoryOverride(tempDir);
+
+    auto& session = RunSessionManager::Get();
+    session.SlotIndex = 0;
+    session.Profile = Engine::PlayerProfileData{};
+    session.ResetRunTelemetry();
+
+    // Register a PIE-style quit handler (simulating EditorLayer stopping Play Mode without closing Editor)
+    int pieStopCount = 0;
+    RunTransitionService::RegisterQuitHandler([&]() { ++pieStopCount; });
+
+    auto runScene = AlphaRunScene::Create(808ULL);
+    AlphaRunScene::BindRuntimeGameplayScripts(runScene);
+    Engine::SceneManager::Shutdown();
+    Engine::SceneManager::LoadScene(runScene);
+    runScene->OnRuntimeStart();
+
+    Sandbox::PauseControllerComponent* pauseCtrl = nullptr;
+    for (const auto& go : runScene->GetGameObjects()) {
+        if (go && !pauseCtrl) pauseCtrl = go->GetComponent<Sandbox::PauseControllerComponent>();
+    }
+    ASSERT_NE(pauseCtrl, nullptr);
+    ASSERT_TRUE(pauseCtrl->OpenPause());
+    EXPECT_TRUE(Engine::Input::IsGameplayInputBlocked());
+    EXPECT_TRUE(Engine::AudioManager::IsBusPaused(Engine::AudioBus::SFX));
+    EXPECT_TRUE(Engine::AudioManager::IsBusPaused(Engine::AudioBus::Ambience));
+
+    Engine::Input::SetControlSchemePreference(Engine::ControlSchemePreference::KeyboardOnly);
+    pauseCtrl->GetPauseOverlay().GetExitButton(*runScene)->GetComponent<Engine::UIButtonComponent>()->Click();
+    ASSERT_TRUE(pauseCtrl->GetPauseOverlay().GetConfirmModal().IsOpen());
+    pauseCtrl->GetPauseOverlay().GetConfirmModal().GetPrimaryButton(*runScene)->GetComponent<Engine::UIButtonComponent>()->Click();
+
+    EXPECT_EQ(pieStopCount, 1);
+    EXPECT_EQ(Sandbox::UI::SimulationPauseStack::GetDepth(), 0);
+    EXPECT_FALSE(Engine::Input::IsGameplayInputBlocked());
+    EXPECT_FALSE(Engine::AudioManager::IsBusPaused(Engine::AudioBus::SFX));
+    EXPECT_FALSE(Engine::AudioManager::IsBusPaused(Engine::AudioBus::Ambience));
+    EXPECT_NEAR(Engine::MusicDirector::GetMasterMusicVolume(), 1.0f, 1e-4f);
+
+    Engine::UserSettingsData persistedSettings;
+    ASSERT_TRUE(Engine::SaveManager::LoadUserSettings(persistedSettings));
+    EXPECT_EQ(persistedSettings.ControlScheme, Engine::ControlSchemePreference::KeyboardOnly);
+    EXPECT_TRUE(Engine::SaveManager::ReadSlotMetadata(0).HasActiveRun);
+
+    // Also verify StartMenuScene Exit routes through RunTransitionService::RequestQuit()
+    auto menuScene = Sandbox::StartMenuScene::Create();
+    Engine::SceneManager::Shutdown();
+    Engine::SceneManager::LoadScene(menuScene);
+    menuScene->OnRuntimeStart();
+    menuScene->UpdateRuntime(1.0f / 60.0f);
+    Sandbox::StartMenuControllerComponent* menuCtrl = nullptr;
+    for (const auto& go : menuScene->GetGameObjects()) {
+        if (go && go->GetName() == "StartMenuHost") {
+            menuCtrl = go->GetComponent<Sandbox::StartMenuControllerComponent>();
+            break;
+        }
+    }
+    ASSERT_NE(menuCtrl, nullptr);
+    auto* quitBtnGo = menuCtrl->GetTitleOverlay().GetQuitButton(*menuScene);
+    ASSERT_NE(quitBtnGo, nullptr);
+    quitBtnGo->GetComponent<Engine::UIButtonComponent>()->Click();
+    EXPECT_EQ(pieStopCount, 2);
+
+    RunTransitionService::ClearQuitHandler();
+    Engine::SceneManager::Shutdown();
+    Engine::Input::SetControlSchemePreference(Engine::ControlSchemePreference::Auto);
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    Engine::SaveManager::ClearSaveDirectoryOverride();
+    std::filesystem::remove_all(tempDir, ec);
+    Engine::Time::Reset();
+}
+
 } // namespace

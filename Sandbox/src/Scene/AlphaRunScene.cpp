@@ -364,6 +364,10 @@ std::shared_ptr<Engine::Scene> AlphaRunScene::CreateSanctuaryHubScene() {
         Engine::MusicDirector::PlaySingleTrack("assets/audio/mus_sanctuary_hub.ogg", 1.2f);
     }
 
+    if (session.ConsumeReturningToSanctuaryFlag()) {
+        session.AutosaveMilestone(hub.get());
+    }
+
     return hub;
 }
 
@@ -401,6 +405,11 @@ void AlphaRunScene::BindSanctuaryHubScripts(const std::shared_ptr<Engine::Scene>
     }
     if (Engine::AudioManager::IsInitialized()) {
         Engine::MusicDirector::PlaySingleTrack("assets/audio/mus_sanctuary_hub.ogg", 1.2f);
+    }
+
+    auto& session = RunSessionManager::Get();
+    if (session.ConsumeReturningToSanctuaryFlag()) {
+        session.AutosaveMilestone(runtimeScene.get());
     }
 }
 

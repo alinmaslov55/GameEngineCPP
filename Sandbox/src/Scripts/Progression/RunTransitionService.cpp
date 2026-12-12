@@ -2,6 +2,7 @@
 
 #include "Scripts/Progression/RunSessionManager.h"
 
+#include <Engine/Core/Application.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/SceneManager.h>
 
@@ -18,12 +19,34 @@ void RunTransitionService::RegisterStartMenuFactory(StartMenuFactory startMenuFa
     GetStartMenuFactory() = std::move(startMenuFactory);
 }
 
+void RunTransitionService::RegisterQuitHandler(QuitHandler quitHandler) {
+    GetQuitHandler() = std::move(quitHandler);
+}
+
+void RunTransitionService::ClearQuitHandler() {
+    GetQuitHandler() = nullptr;
+}
+
 bool RunTransitionService::HasFactories() noexcept {
     return static_cast<bool>(GetRunFactory()) && static_cast<bool>(GetHubFactory());
 }
 
 bool RunTransitionService::HasStartMenuFactory() noexcept {
     return static_cast<bool>(GetStartMenuFactory());
+}
+
+bool RunTransitionService::HasQuitHandler() noexcept {
+    return static_cast<bool>(GetQuitHandler());
+}
+
+void RunTransitionService::RequestQuit() {
+    if (const auto& handler = GetQuitHandler()) {
+        handler();
+        return;
+    }
+    if (auto* app = Engine::Application::TryGet()) {
+        app->Close();
+    }
 }
 
 bool RunTransitionService::StartNewRun(float fadeSeconds) {
@@ -93,6 +116,11 @@ RunTransitionService::HubSceneFactory& RunTransitionService::GetHubFactory() {
 
 RunTransitionService::StartMenuFactory& RunTransitionService::GetStartMenuFactory() {
     static StartMenuFactory instance;
+    return instance;
+}
+
+RunTransitionService::QuitHandler& RunTransitionService::GetQuitHandler() {
+    static QuitHandler instance;
     return instance;
 }
 

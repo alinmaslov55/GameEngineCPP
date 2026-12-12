@@ -11,10 +11,13 @@
 #include "Scripts/Runes/RuneCasterComponent.h"
 #include "Scripts/Sanctuary/SanctuaryStationComponent.h"
 #include "Scripts/UI/Overlays/SimulationPauseStack.h"
+#include "Scripts/UI/Overlays/ToastNotificationOverlay.h"
 #include "Scripts/Utils/SceneContext.h"
 #include "Scripts/Weapons/WeaponController.h"
 #include "Scripts/World/TorchComponent.h"
 
+#include <Engine/Audio/AudioManager.h>
+#include <Engine/Audio/MusicDirector.h>
 #include <Engine/Core/Input/Input.h>
 #include <Engine/Data/GameplayData.h>
 #include <Engine/Data/GameplayDefinitions.h>
@@ -195,6 +198,64 @@ bool RunSessionManager::LoadSlotAndEnter(uint32_t slotIndex, float fadeSeconds) 
 
 bool RunSessionManager::SaveCurrentGame(Engine::Scene* activeScene) {
     return SaveCurrentGameToSlot(SlotIndex, activeScene);
+}
+
+bool RunSessionManager::AutosaveMilestone(Engine::Scene* activeScene, bool showPulse) {
+    const bool saved = SaveCurrentGame(activeScene);
+    if (saved && showPulse && activeScene) {
+        UI::ToastNotificationOverlay::ShowTransient(*activeScene, "Saving...", /*isError=*/false, /*durationSec=*/1.1f);
+    }
+    return saved;
+}
+
+void RunSessionManager::NotifyReturningToSanctuaryFromRun() noexcept {
+    m_PendingSanctuaryReturnAutosave = true;
+}
+
+bool RunSessionManager::ConsumeReturningToSanctuaryFlag() noexcept {
+    const bool wasPending = m_PendingSanctuaryReturnAutosave;
+    m_PendingSanctuaryReturnAutosave = false;
+    return wasPending;
+}
+
+void RunSessionManager::FlushUserSettings() {
+    Engine::UserSettingsData settings;
+    Engine::SaveManager::LoadUserSettings(settings);
+    Engine::SaveManager::CaptureUserSettings(settings);
+    Engine::SaveManager::SaveUserSettingsAtomic(settings);
+}
+
+void RunSessionManager::ResetAudioAndInputPauseState() noexcept {
+    UI::SimulationPauseStack::Reset();
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::AudioManager::ResumeBus(Engine::AudioBus::SFX);
+    Engine::AudioManager::ResumeBus(Engine::AudioBus::Ambience);
+    Engine::MusicDirector::SetMasterMusicVolume(1.0f);
+    Engine::UIButtonComponent::ClearFocus();
+}
+
+bool RunSessionManager::SaveAndExitToMenu(Engine::Scene* activeScene, bool saveGame, float fadeSeconds) {
+    FlushUserSettings();
+    if (saveGame && activeScene) {
+        SaveCurrentGame(activeScene);
+    }
+    ResetAudioAndInputPauseState();
+    return RunTransitionService::ReturnToStartMenu(fadeSeconds);
+}
+
+void RunSessionManager::SaveAndExitToDesktop(Engine::Scene* activeScene,
+                                             bool saveGame,
+                                             const std::function<void()>& onQuitOverride) {
+    FlushUserSettings();
+    if (saveGame && activeScene) {
+        SaveCurrentGame(activeScene);
+    }
+    ResetAudioAndInputPauseState();
+    if (onQuitOverride) {
+        onQuitOverride();
+        return;
+    }
+    RunTransitionService::RequestQuit();
 }
 
 bool RunSessionManager::SaveCurrentGameToSlot(uint32_t slotIndex, Engine::Scene* activeScene) {

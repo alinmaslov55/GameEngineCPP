@@ -91,7 +91,7 @@ void WaveDirectorComponent::RestoreClockState(float elapsedSeconds, uint32_t wav
     for (uint32_t p = 0; p < waveIndex && p < 31u; ++p) {
         m_EnteredPhasesMask |= (1u << p);
     }
-    EvaluatePhaseAndMood();
+    EvaluatePhaseAndMood(false);
 }
 
 Engine::GameObject* WaveDirectorComponent::SpawnPooledEnemy(const std::string& enemyId) {
@@ -235,7 +235,7 @@ void WaveDirectorComponent::PrewarmPools() {
     poolMgr.PrewarmPool("pool_enemy_wendigo", *m_Prefabs["enemy_wendigo"], 2u);
 }
 
-void WaveDirectorComponent::EvaluatePhaseAndMood() {
+void WaveDirectorComponent::EvaluatePhaseAndMood(bool allowAutosave) {
     EnsureDefaultPhaseConfigs();
     const NightPhaseConfig* targetCfg = &m_PhaseConfigs.front();
     for (const auto& cfg : m_PhaseConfigs) {
@@ -249,11 +249,11 @@ void WaveDirectorComponent::EvaluatePhaseAndMood() {
 
     if (targetCfg->Phase != m_Phase) {
         m_Phase = targetCfg->Phase;
-        OnPhaseEntered(*targetCfg);
+        OnPhaseEntered(*targetCfg, allowAutosave);
     }
 }
 
-void WaveDirectorComponent::OnPhaseEntered(const NightPhaseConfig& cfg) {
+void WaveDirectorComponent::OnPhaseEntered(const NightPhaseConfig& cfg, bool allowAutosave) {
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
     if (!scene) {
@@ -281,6 +281,9 @@ void WaveDirectorComponent::OnPhaseEntered(const NightPhaseConfig& cfg) {
             if (enemyId) {
                 SpawnPooledEnemy(enemyId);
             }
+        }
+        if (allowAutosave && cfg.Phase != NightPhase::Dusk) {
+            RunSessionManager::Get().AutosaveMilestone(scene);
         }
     }
 }

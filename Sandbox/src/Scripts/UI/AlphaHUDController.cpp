@@ -279,6 +279,9 @@ void AlphaHUDController::TriggerRetryRun() {
 
 void AlphaHUDController::TriggerReturnToSanctuary() {
     CloseSummary();
+    auto& session = RunSessionManager::Get();
+    session.SaveCurrentGame(nullptr);
+    session.NotifyReturningToSanctuaryFromRun();
     RunTransitionService::ReturnToSanctuary(0.45f);
 }
 

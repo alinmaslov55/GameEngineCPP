@@ -84,8 +84,8 @@ public:
 
 private:
     void PrewarmPools();
-    void EvaluatePhaseAndMood();
-    void OnPhaseEntered(const NightPhaseConfig& cfg);
+    void EvaluatePhaseAndMood(bool allowAutosave = true);
+    void OnPhaseEntered(const NightPhaseConfig& cfg, bool allowAutosave = true);
     void TriggerDawnBreak(Engine::Scene& scene, Engine::DirectionalLightComponent* moon);
     void SpawnWaveTick();
     void EnsureDefaultPhaseConfigs();

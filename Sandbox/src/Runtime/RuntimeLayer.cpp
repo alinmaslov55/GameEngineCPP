@@ -4,6 +4,7 @@
 #include "Scene/DemoScene.h"
 #include "Scene/StartMenuScene.h"
 #include "Scene/Bootstrappers/SceneBootstrapRegistry.h"
+#include "Scripts/Progression/RunSessionManager.h"
 #include "Scripts/Utils/SceneContext.h"
 
 #include <Engine/Core/Application.h>
@@ -85,6 +86,8 @@ void RuntimeLayer::OnAttach() {
 
 void RuntimeLayer::OnDetach() {
     ENGINE_INFO("Detaching RuntimeLayer...");
+    RunSessionManager::FlushUserSettings();
+    RunSessionManager::ResetAudioAndInputPauseState();
     if (m_ActiveScene && m_ActiveScene->IsRuntimeRunning()) {
         m_ActiveScene->OnRuntimeStop();
     }

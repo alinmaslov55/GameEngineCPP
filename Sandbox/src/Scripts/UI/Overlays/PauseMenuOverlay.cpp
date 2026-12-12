@@ -9,9 +9,7 @@
 #include "Scripts/UI/Overlays/ToastNotificationOverlay.h"
 #include "Scripts/UI/UIWidgetBuilder.h"
 
-#include <Engine/Core/Application.h>
 #include <Engine/Core/Input/Input.h>
-#include <Engine/Data/SaveManager.h>
 #include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/ECS/Transform.h>
 #include <Engine/Scene/Scene.h>
@@ -74,13 +72,6 @@ std::string BuildContextSubtitle(Engine::Scene& scene, bool inAlphaRun) {
 
     const uint32_t slotDisplay = RunSessionManager::Get().SlotIndex + 1u;
     return "Sanctuary Hub | Slot " + std::to_string(slotDisplay);
-}
-
-void FlushUserSettingsToDisk() {
-    Engine::UserSettingsData settings;
-    Engine::SaveManager::LoadUserSettings(settings);
-    Engine::SaveManager::CaptureUserSettings(settings);
-    Engine::SaveManager::SaveUserSettingsAtomic(settings);
 }
 
 } // namespace
@@ -408,13 +399,13 @@ void PauseMenuOverlay::HandleReturnToSanctuary() {
         auto& session = RunSessionManager::Get();
         session.Profile.ActiveRun = Engine::ActiveRunSnapshot{};
         session.SaveProfile();
+        session.NotifyReturningToSanctuaryFromRun();
         if (owner && sc) {
             owner->Clear(sc);
         } else {
             Close(sc);
         }
-        SimulationPauseStack::Reset();
-        Engine::Input::SetGameplayInputBlocked(false);
+        RunSessionManager::ResetAudioAndInputPauseState();
         RunTransitionService::ReturnToSanctuary();
     };
     m_ConfirmModal.OnTertiary = nullptr;
@@ -437,7 +428,6 @@ void PauseMenuOverlay::HandleReturnToMainMenu() {
     m_ConfirmModal.OnConfirm = [this]() {
         auto* sc = m_Scene;
         auto* owner = OwnerStack;
-        FlushUserSettingsToDisk();
         if (sc) {
             RunSessionManager::Get().SaveCurrentGame(sc);
         }
@@ -446,22 +436,17 @@ void PauseMenuOverlay::HandleReturnToMainMenu() {
         } else {
             Close(sc);
         }
-        SimulationPauseStack::Reset();
-        Engine::Input::SetGameplayInputBlocked(false);
-        RunTransitionService::ReturnToStartMenu();
+        RunSessionManager::Get().SaveAndExitToMenu(nullptr, false);
     };
     m_ConfirmModal.OnCancel = [this]() {
         auto* sc = m_Scene;
         auto* owner = OwnerStack;
-        FlushUserSettingsToDisk();
         if (owner && sc) {
             owner->Clear(sc);
         } else {
             Close(sc);
         }
-        SimulationPauseStack::Reset();
-        Engine::Input::SetGameplayInputBlocked(false);
-        RunTransitionService::ReturnToStartMenu();
+        RunSessionManager::Get().SaveAndExitToMenu(nullptr, false);
     };
     m_ConfirmModal.OnTertiary = nullptr;
     PushSubOverlay(&m_ConfirmModal);
@@ -484,7 +469,6 @@ void PauseMenuOverlay::HandleExitToDesktop() {
         auto* sc = m_Scene;
         auto* owner = OwnerStack;
         auto quitCb = OnQuitRequested;
-        FlushUserSettingsToDisk();
         if (sc) {
             RunSessionManager::Get().SaveCurrentGame(sc);
         }
@@ -493,31 +477,18 @@ void PauseMenuOverlay::HandleExitToDesktop() {
         } else {
             Close(sc);
         }
-        SimulationPauseStack::Reset();
-        Engine::Input::SetGameplayInputBlocked(false);
-        if (quitCb) {
-            quitCb();
-        } else if (auto* app = Engine::Application::TryGet()) {
-            app->Close();
-        }
+        RunSessionManager::Get().SaveAndExitToDesktop(nullptr, false, quitCb);
     };
     m_ConfirmModal.OnCancel = [this]() {
         auto* sc = m_Scene;
         auto* owner = OwnerStack;
         auto quitCb = OnQuitRequested;
-        FlushUserSettingsToDisk();
         if (owner && sc) {
             owner->Clear(sc);
         } else {
             Close(sc);
         }
-        SimulationPauseStack::Reset();
-        Engine::Input::SetGameplayInputBlocked(false);
-        if (quitCb) {
-            quitCb();
-        } else if (auto* app = Engine::Application::TryGet()) {
-            app->Close();
-        }
+        RunSessionManager::Get().SaveAndExitToDesktop(nullptr, false, quitCb);
     };
     m_ConfirmModal.OnTertiary = nullptr;
     PushSubOverlay(&m_ConfirmModal);

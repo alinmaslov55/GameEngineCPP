@@ -17,11 +17,16 @@ public:
     using RunSceneFactory = std::function<std::shared_ptr<Engine::Scene>(uint64_t seed)>;
     using HubSceneFactory = std::function<std::shared_ptr<Engine::Scene>()>;
     using StartMenuFactory = std::function<std::shared_ptr<Engine::Scene>()>;
+    using QuitHandler = std::function<void()>;
 
     static void RegisterFactories(RunSceneFactory runFactory, HubSceneFactory hubFactory);
     static void RegisterStartMenuFactory(StartMenuFactory startMenuFactory);
+    static void RegisterQuitHandler(QuitHandler quitHandler);
+    static void ClearQuitHandler();
     [[nodiscard]] static bool HasFactories() noexcept;
     [[nodiscard]] static bool HasStartMenuFactory() noexcept;
+    [[nodiscard]] static bool HasQuitHandler() noexcept;
+    static void RequestQuit();
     static bool StartNewRun(float fadeSeconds = 0.45f);
     static bool StartRunWithSeed(uint64_t seed, float fadeSeconds = 0.45f);
     static bool ResumeActiveRun(uint64_t seed, float fadeSeconds = 0.45f);
@@ -32,6 +37,7 @@ private:
     static RunSceneFactory& GetRunFactory();
     static HubSceneFactory& GetHubFactory();
     static StartMenuFactory& GetStartMenuFactory();
+    static QuitHandler& GetQuitHandler();
 };
 
 } // namespace Sandbox

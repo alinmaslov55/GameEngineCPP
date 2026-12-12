@@ -13,7 +13,7 @@ const char* RunePedestalBehavior::GetPromptText() const noexcept {
     return "[E] Swap Rune";
 }
 
-bool RunePedestalBehavior::Interact(Engine::Scene& /*scene*/, Engine::GameObject& player) {
+bool RunePedestalBehavior::Interact(Engine::Scene& scene, Engine::GameObject& player) {
     static constexpr std::array<const char*, 4> kRunes = {
         "rune_ignite", "rune_chronos", "rune_shockwave", "rune_consecrate"
     };
@@ -23,6 +23,7 @@ bool RunePedestalBehavior::Interact(Engine::Scene& /*scene*/, Engine::GameObject
     if (auto* rc = player.GetComponent<RuneCasterComponent>()) {
         rc->EquipRune(session.SelectedRuneId);
     }
+    session.AutosaveMilestone(&scene);
     return true;
 }
 

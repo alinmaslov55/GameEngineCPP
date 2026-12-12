@@ -13,7 +13,7 @@ const char* WeaponRackBehavior::GetPromptText() const noexcept {
     return "[E] Swap Weapon";
 }
 
-bool WeaponRackBehavior::Interact(Engine::Scene& /*scene*/, Engine::GameObject& player) {
+bool WeaponRackBehavior::Interact(Engine::Scene& scene, Engine::GameObject& player) {
     static constexpr std::array<const char*, 3> kWeapons = {
         "weapon_maul_t1", "weapon_halberd_t1", "weapon_sickle_t1"
     };
@@ -23,6 +23,7 @@ bool WeaponRackBehavior::Interact(Engine::Scene& /*scene*/, Engine::GameObject& 
     if (auto* wc = player.GetComponent<WeaponController>()) {
         wc->EquipWeapon(session.SelectedWeaponId);
     }
+    session.AutosaveMilestone(&scene);
     return true;
 }
 

@@ -4,6 +4,10 @@
 #include "Scene/AlphaRunScene.h"
 #include "Scene/DemoScene.h"
 #include "Scene/Bootstrappers/SceneBootstrapRegistry.h"
+#include "Scripts/Progression/RunSessionManager.h"
+#include "Scripts/Progression/RunTransitionService.h"
+#include "Scripts/Sanctuary/SanctuaryStationComponent.h"
+#include "Scripts/UI/PauseControllerComponent.h"
 
 #include <Engine/Animation/Animator.h>
 #include <Engine/Audio/AudioManager.h>
@@ -61,6 +65,8 @@ void EditorLayer::OnDetach() {
     if (m_SceneState == SceneState::Play) {
         OnSceneStop();
     }
+    RunTransitionService::ClearQuitHandler();
+    RunSessionManager::ResetAudioAndInputPauseState();
     Sandbox::SceneContext::ClearAll();
     Engine::GameplayData::Shutdown();
 
@@ -98,10 +104,17 @@ void EditorLayer::OnUpdate(float deltaTime) {
         if (nextScene != m_ActiveScene) {
             m_ActiveScene = nextScene;
             m_RuntimeScene = nextScene;
-            if (m_ActiveScene && viewportSize.x > 0.0f && viewportSize.y > 0.0f) {
-                m_ActiveScene->OnViewportResize(static_cast<uint32_t>(viewportSize.x),
-                                                static_cast<uint32_t>(viewportSize.y));
+            if (m_ActiveScene) {
+                BindPlayQuitHooks(*m_ActiveScene);
+                if (viewportSize.x > 0.0f && viewportSize.y > 0.0f) {
+                    m_ActiveScene->OnViewportResize(static_cast<uint32_t>(viewportSize.x),
+                                                    static_cast<uint32_t>(viewportSize.y));
+                }
             }
+        }
+        if (m_StopPlayRequested) {
+            m_StopPlayRequested = false;
+            OnSceneStop();
         }
     } else if (m_SceneState == SceneState::Edit && m_ActiveScene) {
         for (const auto& go : m_ActiveScene->GetGameObjects()) {
@@ -196,6 +209,14 @@ void EditorLayer::OnScenePlay() {
 
     Sandbox::SceneBootstrapRegistry::BindScene(m_RuntimeScene);
 
+    m_StopPlayRequested = false;
+    RunTransitionService::RegisterQuitHandler([this]() {
+        m_StopPlayRequested = true;
+    });
+    if (m_RuntimeScene) {
+        BindPlayQuitHooks(*m_RuntimeScene);
+    }
+
     m_ActiveScene = m_RuntimeScene;
     Engine::SceneManager::LoadScene(m_ActiveScene);
     m_ActiveScene->OnRuntimeStart();
@@ -206,10 +227,34 @@ void EditorLayer::OnScenePlay() {
     ENGINE_INFO("Entered PLAY mode");
 }
 
+void EditorLayer::BindPlayQuitHooks(Engine::Scene& scene) {
+    for (const auto& go : scene.GetGameObjects()) {
+        if (!go || go->IsPendingDestroy()) {
+            continue;
+        }
+        if (auto* pauseCtrl = go->GetComponent<PauseControllerComponent>()) {
+            pauseCtrl->OnQuitRequested = [this]() {
+                m_StopPlayRequested = true;
+            };
+        }
+        if (auto* station = go->GetComponent<SanctuaryStationComponent>();
+            station && (station->Kind == SanctuaryStationKind::TitleOverlay ||
+                        station->Kind == SanctuaryStationKind::StartMenu)) {
+            station->OnQuitRequested = [this]() {
+                m_StopPlayRequested = true;
+            };
+        }
+    }
+}
+
 void EditorLayer::OnSceneStop() {
     if (m_SceneState == SceneState::Edit) {
         return;
     }
+
+    m_StopPlayRequested = false;
+    RunTransitionService::ClearQuitHandler();
+    RunSessionManager::ResetAudioAndInputPauseState();
 
     Engine::SceneManager::CancelTransition();
     if (m_ActiveScene && m_ActiveScene != m_EditorScene && m_ActiveScene->IsRuntimeRunning()) {
