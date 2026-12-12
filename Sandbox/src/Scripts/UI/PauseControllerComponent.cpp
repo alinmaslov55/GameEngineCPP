@@ -87,6 +87,7 @@ bool PauseControllerComponent::OpenPause() {
 
     m_PauseOverlay.OwnerStack = &m_OverlayStack;
     m_PauseOverlay.OnResumeRequested = [this]() { ClosePause(); };
+    m_PauseOverlay.OnQuitRequested = OnQuitRequested;
     return m_OverlayStack.Push(&m_PauseOverlay, *scene, /*cancellable=*/true);
 }
 

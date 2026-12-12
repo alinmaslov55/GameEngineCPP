@@ -16,19 +16,21 @@ namespace Sandbox::UI {
 
 class MenuOverlayStack;
 
-/// @brief Reusable centered confirmation dialog overlay (ZOrder = 260..262).
+/// @brief Reusable centered confirmation dialog overlay (2 or 3 buttons, ZOrder = 260..262).
 class ConfirmModalOverlay final : public IUIOverlay {
 public:
     std::string Title = "Confirm";
     std::string Body = "Are you sure?";
     std::string PrimaryLabel = "Confirm";
     std::string SecondaryLabel = "Cancel";
+    std::string TertiaryLabel;
     bool FocusCancelByDefault = true;
     bool PauseSimulation = false;
     MenuOverlayStack* OwnerStack = nullptr;
 
     std::function<void()> OnConfirm;
     std::function<void()> OnCancel;
+    std::function<void()> OnTertiary;
 
     void Open(Engine::Scene& scene) override;
     void Close(Engine::Scene* scene) override;
@@ -39,6 +41,7 @@ public:
 
     [[nodiscard]] Engine::GameObject* GetPrimaryButton(Engine::Scene& scene) const noexcept;
     [[nodiscard]] Engine::GameObject* GetSecondaryButton(Engine::Scene& scene) const noexcept;
+    [[nodiscard]] Engine::GameObject* GetTertiaryButton(Engine::Scene& scene) const noexcept;
 
 private:
     bool m_Open = false;
@@ -46,6 +49,7 @@ private:
     uint64_t m_RootUUID = 0;
     uint64_t m_PrimaryButtonUUID = 0;
     uint64_t m_SecondaryButtonUUID = 0;
+    uint64_t m_TertiaryButtonUUID = 0;
 };
 
 } // namespace Sandbox::UI

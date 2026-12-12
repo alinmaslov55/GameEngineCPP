@@ -58,7 +58,7 @@
             "Name": "MoonLight",
             "ParentUUID": 0,
             "Tag": "Untagged",
-            "UUID": 17319922416392714347
+            "UUID": 12176169233800121961
         },
         {
             "Active": true,
@@ -122,7 +122,7 @@
             "Name": "Post Process Volume",
             "ParentUUID": 0,
             "Tag": "Untagged",
-            "UUID": 18007502932319975213
+            "UUID": 6676661022897266490
         },
         {
             "Active": true,
@@ -161,7 +161,7 @@
             "Name": "Wind Zone",
             "ParentUUID": 0,
             "Tag": "Untagged",
-            "UUID": 13054733611043360367
+            "UUID": 16774366618397600784
         },
         {
             "Active": true,
@@ -246,7 +246,7 @@
             "Name": "Terrain",
             "ParentUUID": 0,
             "Tag": "Untagged",
-            "UUID": 10157770059679382537
+            "UUID": 11741628904474654836
         },
         {
             "Active": true,
@@ -343,7 +343,7 @@
             "Name": "Sanctuary Brazier",
             "ParentUUID": 0,
             "Tag": "SafeZoneBrazier",
-            "UUID": 1170545059211337786
+            "UUID": 7050796214717580280
         },
         {
             "Active": true,
@@ -566,7 +566,7 @@
             "Name": "Player",
             "ParentUUID": 0,
             "Tag": "Player",
-            "UUID": 16828219566778139571
+            "UUID": 903312154339131030
         },
         {
             "Active": true,
@@ -591,9 +591,9 @@
             },
             "LayerMask": 1,
             "Name": "TorchSocket",
-            "ParentUUID": 16828219566778139571,
+            "ParentUUID": 903312154339131030,
             "Tag": "Untagged",
-            "UUID": 7703210384976027296
+            "UUID": 4583241098646330631
         },
         {
             "Active": true,
@@ -618,9 +618,9 @@
             },
             "LayerMask": 1,
             "Name": "WeaponSocket",
-            "ParentUUID": 16828219566778139571,
+            "ParentUUID": 903312154339131030,
             "Tag": "Untagged",
-            "UUID": 16936366240179627670
+            "UUID": 14604607228929469014
         },
         {
             "Active": true,
@@ -647,7 +647,7 @@
             "Name": "PauseController",
             "ParentUUID": 0,
             "Tag": "Untagged",
-            "UUID": 9199455914847604429
+            "UUID": 10351960123863892627
         }
     ],
     "OrthographicSize": 5.0,

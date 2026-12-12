@@ -93,7 +93,7 @@ A direct inspection of `Engine/` and `Sandbox/` shows a strong low-level foundat
 | **`MNU-02`** | **Full `StartMenuOverlay` (*Continue*, *New Game*, *Load*, *Settings*, *Exit*)** | Start Menu | **P0** | `DONE` | `TitleMenuOverlay.h/.cpp`, `IUIOverlay.h`, `MenuOverlayStack.cpp`, `SanctuaryStationComponent.cpp` |
 | **`MNU-03`** | **Start Menu Diorama Drift, Dynamic Device Footer & UI Foley** | Start Menu | **P2** | `TODO` | `StartMenuScene.cpp`, `TitleMenuOverlay.cpp`, `AudioManager.h` |
 | **`PAU-01`** | **Unified `PauseControllerComponent` & Time/Input/Audio Freeze** | Pause Menu | **P0** | `DONE` | `PauseControllerComponent.h/.cpp`, `PauseMenuOverlay.h/.cpp`, `SimulationPauseStack.h/.cpp`, `AlphaRunScene.cpp`, `UIRadialWheelComponent.cpp` |
-| **`PAU-02`** | **In-Game `PauseMenuOverlay` & Submenu Routing** | Pause Menu | **P0** | `TODO` | `PauseMenuOverlay.h/.cpp` *(new)* |
+| **`PAU-02`** | **In-Game `PauseMenuOverlay` & Submenu Routing** | Pause Menu | **P0** | `DONE` | `PauseMenuOverlay.h/.cpp`, `PauseControllerComponent.h/.cpp`, `ConfirmModalOverlay.h/.cpp`, `SimulationPauseStack.cpp` |
 | **`PAU-03`** | **Focus-Loss Auto-Pause, Transition Safety & Menu/Save GTest Suite** | Pause / QA | **P1** | `TODO` | `Window.cpp`, `Tests/src/Data/SaveManagerTests.cpp`, `Tests/src/Sandbox/MenuAndSaveLifecycleTests.cpp` *(new)* |
 
 ---
@@ -377,8 +377,8 @@ flowchart TD
   - While paused, physics (`FixedUpdate`), animations, timers, enemy AI, torch fuel burn, and player movement/attacks/runes are 100% frozen, SFX/Ambience pause cleanly, and UI clicks/navigation remain responsive.
 
 #### `PAU-02` — In-Game `PauseMenuOverlay` & Submenu Routing
-- **Status:** `TODO` | **Priority:** `P0` | **Dependencies:** `UIX-07`, `SAV-06`, `SAV-07`, `PAU-01`
-- **Current State:** Does not exist.
+- **Status:** `DONE` | **Priority:** `P0` | **Dependencies:** `UIX-07`, `SAV-06`, `SAV-07`, `PAU-01`
+- **Current State:** [`PauseMenuOverlay`](../Sandbox/src/Scripts/UI/Overlays/PauseMenuOverlay.cpp) implements the full dimmed backdrop + portrait-adaptive card (`"PAUSED"`, live context subtitle `"Sanctuary Hub | Slot N"` or `"Night Survival | Wave X | MM:SS"`), vertical focus wrap-around across `Resume`, `Save Game`, `Load Game`, `Settings`, `Return to Sanctuary` (`AlphaRunScene`-only with 3-button `Save & Return` / `Abandon Run` / `Cancel` [`ConfirmModalOverlay`](../Sandbox/src/Scripts/UI/Overlays/ConfirmModalOverlay.cpp)), `Return to Main Menu`, and `Exit to Desktop`, plus leak-free resume trigger clearing via `Input::ConsumePendingActionTriggersThisFrame()`.
 - **Specification:**
   - Full-screen dimmed backdrop (`IgnoreSafeArea = true`, `ZOrder = 240`, alpha `0.72`) + centered card (`ZOrder = 241`) displaying `"PAUSED"` and context subtitle (`"Sanctuary Hub · Slot N"` or `"Night Survival · Wave X · MM:SS"`), wired with vertical focus wrap-around:
     1. **Resume** — pops `PauseMenuOverlay`, resuming simulation, input, and audio.

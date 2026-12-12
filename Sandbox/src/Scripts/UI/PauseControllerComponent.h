@@ -6,6 +6,8 @@
 
 #include <Engine/Scene/ECS/Component.h>
 
+#include <functional>
+
 namespace Engine {
 class Scene;
 } // namespace Engine
@@ -15,6 +17,8 @@ namespace Sandbox {
 /// @brief Handles in-game Pause input ("Pause" / "UICancel") with modal precedence guards across AlphaRunScene and SanctuaryHub.
 class PauseControllerComponent final : public Engine::Component {
 public:
+    std::function<void()> OnQuitRequested;
+
     void Update(float deltaTime) override;
     void OnDisable() override;
     void OnDestroy() override;

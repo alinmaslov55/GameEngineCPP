@@ -32,6 +32,7 @@ void SimulationPauseStack::Release() noexcept {
     if (s_Depth == 0) {
         Engine::Time::SetTimeScale(s_SavedBaseTimeScale > 0.0f ? s_SavedBaseTimeScale : 1.0f);
         Engine::Input::SetGameplayInputBlocked(false);
+        Engine::Input::ConsumePendingActionTriggersThisFrame();
         Engine::AudioManager::ResumeBus(Engine::AudioBus::SFX);
         Engine::AudioManager::ResumeBus(Engine::AudioBus::Ambience);
         Engine::MusicDirector::SetMasterMusicVolume(s_SavedMasterMusicVolume);
@@ -42,6 +43,7 @@ void SimulationPauseStack::Reset() noexcept {
     if (s_Depth > 0) {
         Engine::Time::SetTimeScale(s_SavedBaseTimeScale > 0.0f ? s_SavedBaseTimeScale : 1.0f);
         Engine::Input::SetGameplayInputBlocked(false);
+        Engine::Input::ConsumePendingActionTriggersThisFrame();
         Engine::AudioManager::ResumeBus(Engine::AudioBus::SFX);
         Engine::AudioManager::ResumeBus(Engine::AudioBus::Ambience);
         Engine::MusicDirector::SetMasterMusicVolume(s_SavedMasterMusicVolume);

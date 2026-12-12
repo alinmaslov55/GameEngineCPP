@@ -81,6 +81,7 @@ public:
     [[nodiscard]] static bool IsGameplayInputBlocked() noexcept;
     static void ConsumeMouseButton(int button) noexcept;
     [[nodiscard]] static bool IsMouseButtonConsumed(int button) noexcept;
+    static void ConsumePendingActionTriggersThisFrame() noexcept;
 
     static bool IsActionPressed(std::string_view actionName);
     static bool IsActionJustPressed(std::string_view actionName);

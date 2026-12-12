@@ -1,9 +1,17 @@
 #include "Scripts/UI/Overlays/PauseMenuOverlay.h"
 
+#include "Scene/AlphaRunScene.h"
+#include "Scripts/Enemies/WaveDirectorComponent.h"
+#include "Scripts/Progression/RunSessionManager.h"
+#include "Scripts/Progression/RunTransitionService.h"
 #include "Scripts/UI/Overlays/MenuOverlayStack.h"
 #include "Scripts/UI/Overlays/SimulationPauseStack.h"
+#include "Scripts/UI/Overlays/ToastNotificationOverlay.h"
 #include "Scripts/UI/UIWidgetBuilder.h"
 
+#include <Engine/Core/Application.h>
+#include <Engine/Core/Input/Input.h>
+#include <Engine/Data/SaveManager.h>
 #include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/ECS/Transform.h>
 #include <Engine/Scene/Scene.h>
@@ -11,7 +19,71 @@
 #include <Engine/UI/Widgets/UILabel.h>
 #include <Engine/UI/Widgets/UIPanel.h>
 
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <vector>
+
 namespace Sandbox::UI {
+
+namespace {
+
+void EnablePortraitCenterOverride(Engine::UIRectTransform& rect) noexcept {
+    rect.UsePortraitOverride = true;
+    rect.PortraitAnchorOverride = Engine::UIAnchor::Center;
+}
+
+void ApplyPortraitOverrideToButton(Engine::GameObject* go) {
+    if (!go) {
+        return;
+    }
+    if (auto* p = go->GetComponent<Engine::UIPanel>()) {
+        EnablePortraitCenterOverride(p->rectTransform);
+    }
+    if (auto* l = go->GetComponent<Engine::UILabel>()) {
+        EnablePortraitCenterOverride(l->rectTransform);
+    }
+}
+
+std::string FormatDurationMMSS(float seconds) {
+    const int totalSec = std::max(0, static_cast<int>(std::floor(seconds)));
+    const int mins = totalSec / 60;
+    const int secs = totalSec % 60;
+    char buf[16]{};
+    std::snprintf(buf, sizeof(buf), "%02d:%02d", mins, secs);
+    return std::string(buf);
+}
+
+std::string BuildContextSubtitle(Engine::Scene& scene, bool inAlphaRun) {
+    if (inAlphaRun) {
+        uint32_t waveDisplay = 1u;
+        float elapsedSec = 0.0f;
+        for (const auto& go : scene.GetGameObjects()) {
+            if (!go || go->IsPendingDestroy()) {
+                continue;
+            }
+            if (const auto* wd = go->GetComponent<WaveDirectorComponent>()) {
+                waveDisplay = static_cast<uint32_t>(wd->GetCurrentPhase()) + 1u;
+                elapsedSec = wd->GetElapsedSeconds();
+                break;
+            }
+        }
+        return "Night Survival | Wave " + std::to_string(waveDisplay) + " | " + FormatDurationMMSS(elapsedSec);
+    }
+
+    const uint32_t slotDisplay = RunSessionManager::Get().SlotIndex + 1u;
+    return "Sanctuary Hub | Slot " + std::to_string(slotDisplay);
+}
+
+void FlushUserSettingsToDisk() {
+    Engine::UserSettingsData settings;
+    Engine::SaveManager::LoadUserSettings(settings);
+    Engine::SaveManager::CaptureUserSettings(settings);
+    Engine::SaveManager::SaveUserSettingsAtomic(settings);
+}
+
+} // namespace
 
 void PauseMenuOverlay::Open(Engine::Scene& scene) {
     if (m_Open) {
@@ -21,17 +93,22 @@ void PauseMenuOverlay::Open(Engine::Scene& scene) {
     m_Scene = &scene;
     SimulationPauseStack::Acquire();
 
+    const bool inAlphaRun = AlphaRunScene::IsAlphaScene(scene);
+    const glm::vec2 cardSize = inAlphaRun ? glm::vec2{ 500.0f, 510.0f } : glm::vec2{ 500.0f, 460.0f };
+    const float headerY = inAlphaRun ? 208.0f : 184.0f;
+    const float subtitleY = inAlphaRun ? 172.0f : 148.0f;
+
     auto* backdrop = scene.CreateGameObject("PauseOverlayBackdrop");
     m_RootUUID = backdrop ? backdrop->GetUUID() : 0;
     WidgetBuilder::MakePanel(*backdrop, Engine::UIAnchor::Center, { 0.0f, 0.0f }, { 1920.0f, 1080.0f }, 240,
                              { 0.02f, 0.02f, 0.04f, 0.72f }, /*ignoreSafeArea=*/true);
 
     auto* card = scene.CreateGameObject("PauseOverlayCard");
+    m_CardUUID = card ? card->GetUUID() : 0;
     card->GetTransform()->SetParent(backdrop->GetTransform(), false);
-    if (auto* cardPanel = WidgetBuilder::MakePanel(*card, Engine::UIAnchor::Center, { 0.0f, 0.0f }, { 480.0f, 300.0f },
-                                                   241, { 0.07f, 0.06f, 0.11f, 0.95f })) {
-        cardPanel->rectTransform.UsePortraitOverride = true;
-        cardPanel->rectTransform.PortraitAnchorOverride = Engine::UIAnchor::Center;
+    if (auto* cardPanel = WidgetBuilder::MakePanel(
+            *card, Engine::UIAnchor::Center, { 0.0f, 0.0f }, cardSize, 241, { 0.07f, 0.06f, 0.11f, 0.95f })) {
+        EnablePortraitCenterOverride(cardPanel->rectTransform);
     }
 
     auto* headerGo = scene.CreateGameObject("PauseHeader");
@@ -40,51 +117,88 @@ void PauseMenuOverlay::Open(Engine::Scene& scene) {
     if (auto* headerLbl = WidgetBuilder::MakeLabel(
             *headerGo, "PAUSED", 1.3f, Engine::TextAlignH::Center, Engine::TextAlignV::Middle)) {
         headerLbl->rectTransform.Anchor = Engine::UIAnchor::Center;
-        headerLbl->rectTransform.PortraitAnchorOverride = Engine::UIAnchor::Center;
-        headerLbl->rectTransform.UsePortraitOverride = true;
         headerLbl->rectTransform.Pivot = { 0.5f, 0.5f };
-        headerLbl->rectTransform.AnchoredOffset = { 0.0f, 92.0f };
-        headerLbl->rectTransform.Size = { 420.0f, 44.0f };
+        headerLbl->rectTransform.AnchoredOffset = { 0.0f, headerY };
+        headerLbl->rectTransform.Size = { 440.0f, 44.0f };
         headerLbl->rectTransform.ZOrder = 242;
         headerLbl->dropShadow = true;
         headerLbl->color = { 1.0f, 0.88f, 0.56f, 1.0f };
+        EnablePortraitCenterOverride(headerLbl->rectTransform);
     }
 
-    auto* resumeGo = WidgetBuilder::MakeButton(
-        scene,
-        "Btn_PauseResume",
-        card,
-        { 0.0f, 0.0f },
-        { 280.0f, 46.0f },
-        242,
-        { 0.24f, 0.20f, 0.30f, 0.96f },
-        "Resume",
-        0.85f,
-        [this]() {
-            if (OnResumeRequested) {
-                OnResumeRequested();
-            } else if (OwnerStack && m_Scene && OwnerStack->Top() == this) {
-                OwnerStack->Pop(*m_Scene);
-            } else {
-                Close(m_Scene);
-            }
-        });
-    if (resumeGo) {
-        if (auto* p = resumeGo->GetComponent<Engine::UIPanel>()) {
-            p->rectTransform.UsePortraitOverride = true;
-            p->rectTransform.PortraitAnchorOverride = Engine::UIAnchor::Center;
-        }
-        if (auto* l = resumeGo->GetComponent<Engine::UILabel>()) {
-            l->rectTransform.UsePortraitOverride = true;
-            l->rectTransform.PortraitAnchorOverride = Engine::UIAnchor::Center;
-        }
-        WidgetBuilder::WireVerticalFocus({ resumeGo }, true);
+    auto* subtitleGo = scene.CreateGameObject("PauseContextSubtitle");
+    m_ContextSubtitleLabelUUID = subtitleGo ? subtitleGo->GetUUID() : 0;
+    subtitleGo->GetTransform()->SetParent(card->GetTransform(), false);
+    if (auto* subtitleLbl = WidgetBuilder::MakeLabel(
+            *subtitleGo, BuildContextSubtitle(scene, inAlphaRun), 0.72f,
+            Engine::TextAlignH::Center, Engine::TextAlignV::Middle)) {
+        subtitleLbl->rectTransform.Anchor = Engine::UIAnchor::Center;
+        subtitleLbl->rectTransform.Pivot = { 0.5f, 0.5f };
+        subtitleLbl->rectTransform.AnchoredOffset = { 0.0f, subtitleY };
+        subtitleLbl->rectTransform.Size = { 460.0f, 26.0f };
+        subtitleLbl->rectTransform.ZOrder = 242;
+        subtitleLbl->dropShadow = true;
+        subtitleLbl->color = { 0.80f, 0.84f, 0.94f, 0.92f };
+        EnablePortraitCenterOverride(subtitleLbl->rectTransform);
     }
+
+    std::vector<Engine::GameObject*> buttons;
+    buttons.reserve(7);
+    float nextY = inAlphaRun ? 116.0f : 90.0f;
+    constexpr float kPitchY = 50.0f;
+    const glm::vec2 kBtnSize{ 320.0f, 42.0f };
+
+    auto makePauseBtn = [&](const char* objName, const char* labelText, std::function<void()> onClick) {
+        auto* go = WidgetBuilder::MakeButton(
+            scene, objName, card, { 0.0f, nextY }, kBtnSize, 242,
+            { 0.24f, 0.20f, 0.30f, 0.96f }, labelText, 0.82f, std::move(onClick));
+        ApplyPortraitOverrideToButton(go);
+        nextY -= kPitchY;
+        buttons.push_back(go);
+        return go;
+    };
+
+    auto* resumeGo = makePauseBtn("Btn_PauseResume", "Resume", [this]() { HandleResume(); });
     m_ResumeButtonUUID = resumeGo ? resumeGo->GetUUID() : 0;
+
+    auto* saveGo = makePauseBtn("Btn_PauseSave", "Save Game", [this]() { HandleSaveGame(); });
+    m_SaveButtonUUID = saveGo ? saveGo->GetUUID() : 0;
+
+    auto* loadGo = makePauseBtn("Btn_PauseLoad", "Load Game", [this]() { HandleLoadGame(); });
+    m_LoadButtonUUID = loadGo ? loadGo->GetUUID() : 0;
+
+    auto* settingsGo = makePauseBtn("Btn_PauseSettings", "Settings", [this]() { HandleSettings(); });
+    m_SettingsButtonUUID = settingsGo ? settingsGo->GetUUID() : 0;
+
+    if (inAlphaRun) {
+        auto* returnSanctuaryGo = makePauseBtn(
+            "Btn_PauseReturnSanctuary", "Return to Sanctuary", [this]() { HandleReturnToSanctuary(); });
+        m_ReturnSanctuaryButtonUUID = returnSanctuaryGo ? returnSanctuaryGo->GetUUID() : 0;
+    } else {
+        m_ReturnSanctuaryButtonUUID = 0;
+    }
+
+    auto* returnMainGo = makePauseBtn(
+        "Btn_PauseMainMenu", "Return to Main Menu", [this]() { HandleReturnToMainMenu(); });
+    m_ReturnMainMenuButtonUUID = returnMainGo ? returnMainGo->GetUUID() : 0;
+
+    auto* exitGo = makePauseBtn("Btn_PauseExitDesktop", "Exit to Desktop", [this]() { HandleExitToDesktop(); });
+    m_ExitButtonUUID = exitGo ? exitGo->GetUUID() : 0;
+
+    WidgetBuilder::WireVerticalFocus(buttons, true);
 }
 
 void PauseMenuOverlay::Close(Engine::Scene* scene) {
     Engine::Scene* targetScene = scene ? scene : m_Scene;
+    if (m_ConfirmModal.IsOpen()) {
+        m_ConfirmModal.Close(targetScene);
+    }
+    if (m_SaveLoadOverlay.IsOpen()) {
+        m_SaveLoadOverlay.Close(targetScene);
+    }
+    if (m_SettingsOverlay.IsOpen()) {
+        m_SettingsOverlay.Close(targetScene);
+    }
     if (m_Open) {
         m_Open = false;
         SimulationPauseStack::Release();
@@ -95,8 +209,16 @@ void PauseMenuOverlay::Close(Engine::Scene* scene) {
         }
     }
     m_RootUUID = 0;
+    m_CardUUID = 0;
     m_HeaderLabelUUID = 0;
+    m_ContextSubtitleLabelUUID = 0;
     m_ResumeButtonUUID = 0;
+    m_SaveButtonUUID = 0;
+    m_LoadButtonUUID = 0;
+    m_SettingsButtonUUID = 0;
+    m_ReturnSanctuaryButtonUUID = 0;
+    m_ReturnMainMenuButtonUUID = 0;
+    m_ExitButtonUUID = 0;
     m_Scene = nullptr;
 }
 
@@ -120,13 +242,285 @@ Engine::GameObject* PauseMenuOverlay::GetRootBackdrop(Engine::Scene& scene) cons
     return (m_RootUUID != 0) ? scene.FindGameObjectByUUID(m_RootUUID) : nullptr;
 }
 
+Engine::GameObject* PauseMenuOverlay::GetCardPanel(Engine::Scene& scene) const noexcept {
+    return (m_CardUUID != 0) ? scene.FindGameObjectByUUID(m_CardUUID) : nullptr;
+}
+
 Engine::UILabel* PauseMenuOverlay::GetHeaderLabel(Engine::Scene& scene) const noexcept {
     auto* go = (m_HeaderLabelUUID != 0) ? scene.FindGameObjectByUUID(m_HeaderLabelUUID) : nullptr;
     return go ? go->GetComponent<Engine::UILabel>() : nullptr;
 }
 
+Engine::UILabel* PauseMenuOverlay::GetContextSubtitleLabel(Engine::Scene& scene) const noexcept {
+    auto* go = (m_ContextSubtitleLabelUUID != 0) ? scene.FindGameObjectByUUID(m_ContextSubtitleLabelUUID) : nullptr;
+    return go ? go->GetComponent<Engine::UILabel>() : nullptr;
+}
+
 Engine::GameObject* PauseMenuOverlay::GetResumeButton(Engine::Scene& scene) const noexcept {
     return (m_ResumeButtonUUID != 0) ? scene.FindGameObjectByUUID(m_ResumeButtonUUID) : nullptr;
+}
+
+Engine::GameObject* PauseMenuOverlay::GetSaveButton(Engine::Scene& scene) const noexcept {
+    return (m_SaveButtonUUID != 0) ? scene.FindGameObjectByUUID(m_SaveButtonUUID) : nullptr;
+}
+
+Engine::GameObject* PauseMenuOverlay::GetLoadButton(Engine::Scene& scene) const noexcept {
+    return (m_LoadButtonUUID != 0) ? scene.FindGameObjectByUUID(m_LoadButtonUUID) : nullptr;
+}
+
+Engine::GameObject* PauseMenuOverlay::GetSettingsButton(Engine::Scene& scene) const noexcept {
+    return (m_SettingsButtonUUID != 0) ? scene.FindGameObjectByUUID(m_SettingsButtonUUID) : nullptr;
+}
+
+Engine::GameObject* PauseMenuOverlay::GetReturnSanctuaryButton(Engine::Scene& scene) const noexcept {
+    return (m_ReturnSanctuaryButtonUUID != 0) ? scene.FindGameObjectByUUID(m_ReturnSanctuaryButtonUUID) : nullptr;
+}
+
+Engine::GameObject* PauseMenuOverlay::GetReturnMainMenuButton(Engine::Scene& scene) const noexcept {
+    return (m_ReturnMainMenuButtonUUID != 0) ? scene.FindGameObjectByUUID(m_ReturnMainMenuButtonUUID) : nullptr;
+}
+
+Engine::GameObject* PauseMenuOverlay::GetExitButton(Engine::Scene& scene) const noexcept {
+    return (m_ExitButtonUUID != 0) ? scene.FindGameObjectByUUID(m_ExitButtonUUID) : nullptr;
+}
+
+ConfirmModalOverlay& PauseMenuOverlay::GetConfirmModal() noexcept {
+    return m_ConfirmModal;
+}
+
+SaveLoadMenuOverlay& PauseMenuOverlay::GetSaveLoadOverlay() noexcept {
+    return m_SaveLoadOverlay;
+}
+
+SettingsMenuOverlay& PauseMenuOverlay::GetSettingsOverlay() noexcept {
+    return m_SettingsOverlay;
+}
+
+void PauseMenuOverlay::PushSubOverlay(IUIOverlay* subOverlay) {
+    if (!m_Scene || !subOverlay) {
+        return;
+    }
+    if (OwnerStack && OwnerStack->Contains(this)) {
+        OwnerStack->Push(subOverlay, *m_Scene);
+    } else {
+        subOverlay->Open(*m_Scene);
+        if (auto* focusGo = subOverlay->GetInitialFocusButton(*m_Scene)) {
+            Engine::UIButtonComponent::SetFocusedButton(focusGo->GetComponent<Engine::UIButtonComponent>());
+        }
+    }
+}
+
+void PauseMenuOverlay::HandleResume() {
+    if (OnResumeRequested) {
+        OnResumeRequested();
+    } else if (OwnerStack && m_Scene && OwnerStack->Top() == this) {
+        OwnerStack->Pop(*m_Scene);
+    } else {
+        Close(m_Scene);
+    }
+}
+
+void PauseMenuOverlay::HandleSaveGame() {
+    if (!m_Scene) {
+        return;
+    }
+
+    if (AlphaRunScene::IsAlphaScene(*m_Scene)) {
+        const uint32_t slot = RunSessionManager::Get().SlotIndex;
+        const bool ok = RunSessionManager::Get().SaveCurrentGame(m_Scene);
+        ToastNotificationOverlay::ShowTransient(
+            *m_Scene,
+            ok ? ("Game Saved - Slot " + std::to_string(slot + 1)) : "Save Failed - Check Disk Permissions",
+            !ok);
+        return;
+    }
+
+    m_SaveLoadOverlay.Mode = SaveLoadMode::Save;
+    m_SaveLoadOverlay.ConfirmLoad = false;
+    m_SaveLoadOverlay.PauseSimulation = false;
+    m_SaveLoadOverlay.OwnerStack = OwnerStack;
+    m_SaveLoadOverlay.TargetSaveScene = m_Scene;
+    m_SaveLoadOverlay.OnActionCompleted = nullptr;
+    m_SaveLoadOverlay.OnBack = nullptr;
+    PushSubOverlay(&m_SaveLoadOverlay);
+}
+
+void PauseMenuOverlay::HandleLoadGame() {
+    if (!m_Scene) {
+        return;
+    }
+
+    m_SaveLoadOverlay.Mode = SaveLoadMode::Load;
+    m_SaveLoadOverlay.ConfirmLoad = true;
+    m_SaveLoadOverlay.PauseSimulation = false;
+    m_SaveLoadOverlay.OwnerStack = OwnerStack;
+    m_SaveLoadOverlay.TargetSaveScene = m_Scene;
+    m_SaveLoadOverlay.OnActionCompleted = []() {
+        SimulationPauseStack::Reset();
+        Engine::Input::SetGameplayInputBlocked(false);
+    };
+    m_SaveLoadOverlay.OnBack = nullptr;
+    PushSubOverlay(&m_SaveLoadOverlay);
+}
+
+void PauseMenuOverlay::HandleSettings() {
+    if (!m_Scene) {
+        return;
+    }
+    m_SettingsOverlay.PauseSimulation = false;
+    m_SettingsOverlay.OwnerStack = OwnerStack;
+    m_SettingsOverlay.OnApplied = nullptr;
+    m_SettingsOverlay.OnCancelled = nullptr;
+    PushSubOverlay(&m_SettingsOverlay);
+}
+
+void PauseMenuOverlay::HandleReturnToSanctuary() {
+    if (!m_Scene) {
+        return;
+    }
+
+    m_ConfirmModal.Title = "Return to Sanctuary?";
+    m_ConfirmModal.Body = "Save mid-run progress or abandon the current run?";
+    m_ConfirmModal.PrimaryLabel = "Save & Return";
+    m_ConfirmModal.SecondaryLabel = "Abandon Run";
+    m_ConfirmModal.TertiaryLabel = "Cancel";
+    m_ConfirmModal.FocusCancelByDefault = true;
+    m_ConfirmModal.PauseSimulation = false;
+    m_ConfirmModal.OwnerStack = OwnerStack;
+    m_ConfirmModal.OnConfirm = [this]() {
+        auto* sc = m_Scene;
+        auto* owner = OwnerStack;
+        if (sc) {
+            RunSessionManager::Get().SaveCurrentGame(sc);
+        }
+        if (owner && sc) {
+            owner->Clear(sc);
+        } else {
+            Close(sc);
+        }
+        SimulationPauseStack::Reset();
+        Engine::Input::SetGameplayInputBlocked(false);
+        RunTransitionService::ReturnToSanctuary();
+    };
+    m_ConfirmModal.OnCancel = [this]() {
+        auto* sc = m_Scene;
+        auto* owner = OwnerStack;
+        auto& session = RunSessionManager::Get();
+        session.Profile.ActiveRun = Engine::ActiveRunSnapshot{};
+        session.SaveProfile();
+        if (owner && sc) {
+            owner->Clear(sc);
+        } else {
+            Close(sc);
+        }
+        SimulationPauseStack::Reset();
+        Engine::Input::SetGameplayInputBlocked(false);
+        RunTransitionService::ReturnToSanctuary();
+    };
+    m_ConfirmModal.OnTertiary = nullptr;
+    PushSubOverlay(&m_ConfirmModal);
+}
+
+void PauseMenuOverlay::HandleReturnToMainMenu() {
+    if (!m_Scene) {
+        return;
+    }
+
+    m_ConfirmModal.Title = "Return to Main Menu?";
+    m_ConfirmModal.Body = "Save before returning to Main Menu?";
+    m_ConfirmModal.PrimaryLabel = "Save & Exit";
+    m_ConfirmModal.SecondaryLabel = "Discard";
+    m_ConfirmModal.TertiaryLabel = "Cancel";
+    m_ConfirmModal.FocusCancelByDefault = true;
+    m_ConfirmModal.PauseSimulation = false;
+    m_ConfirmModal.OwnerStack = OwnerStack;
+    m_ConfirmModal.OnConfirm = [this]() {
+        auto* sc = m_Scene;
+        auto* owner = OwnerStack;
+        FlushUserSettingsToDisk();
+        if (sc) {
+            RunSessionManager::Get().SaveCurrentGame(sc);
+        }
+        if (owner && sc) {
+            owner->Clear(sc);
+        } else {
+            Close(sc);
+        }
+        SimulationPauseStack::Reset();
+        Engine::Input::SetGameplayInputBlocked(false);
+        RunTransitionService::ReturnToStartMenu();
+    };
+    m_ConfirmModal.OnCancel = [this]() {
+        auto* sc = m_Scene;
+        auto* owner = OwnerStack;
+        FlushUserSettingsToDisk();
+        if (owner && sc) {
+            owner->Clear(sc);
+        } else {
+            Close(sc);
+        }
+        SimulationPauseStack::Reset();
+        Engine::Input::SetGameplayInputBlocked(false);
+        RunTransitionService::ReturnToStartMenu();
+    };
+    m_ConfirmModal.OnTertiary = nullptr;
+    PushSubOverlay(&m_ConfirmModal);
+}
+
+void PauseMenuOverlay::HandleExitToDesktop() {
+    if (!m_Scene) {
+        return;
+    }
+
+    m_ConfirmModal.Title = "Exit to Desktop?";
+    m_ConfirmModal.Body = "Save and exit game?";
+    m_ConfirmModal.PrimaryLabel = "Save & Exit";
+    m_ConfirmModal.SecondaryLabel = "Don't Save";
+    m_ConfirmModal.TertiaryLabel = "Cancel";
+    m_ConfirmModal.FocusCancelByDefault = true;
+    m_ConfirmModal.PauseSimulation = false;
+    m_ConfirmModal.OwnerStack = OwnerStack;
+    m_ConfirmModal.OnConfirm = [this]() {
+        auto* sc = m_Scene;
+        auto* owner = OwnerStack;
+        auto quitCb = OnQuitRequested;
+        FlushUserSettingsToDisk();
+        if (sc) {
+            RunSessionManager::Get().SaveCurrentGame(sc);
+        }
+        if (owner && sc) {
+            owner->Clear(sc);
+        } else {
+            Close(sc);
+        }
+        SimulationPauseStack::Reset();
+        Engine::Input::SetGameplayInputBlocked(false);
+        if (quitCb) {
+            quitCb();
+        } else if (auto* app = Engine::Application::TryGet()) {
+            app->Close();
+        }
+    };
+    m_ConfirmModal.OnCancel = [this]() {
+        auto* sc = m_Scene;
+        auto* owner = OwnerStack;
+        auto quitCb = OnQuitRequested;
+        FlushUserSettingsToDisk();
+        if (owner && sc) {
+            owner->Clear(sc);
+        } else {
+            Close(sc);
+        }
+        SimulationPauseStack::Reset();
+        Engine::Input::SetGameplayInputBlocked(false);
+        if (quitCb) {
+            quitCb();
+        } else if (auto* app = Engine::Application::TryGet()) {
+            app->Close();
+        }
+    };
+    m_ConfirmModal.OnTertiary = nullptr;
+    PushSubOverlay(&m_ConfirmModal);
 }
 
 } // namespace Sandbox::UI

@@ -664,6 +664,17 @@ bool Input::IsMouseButtonConsumed(int button) noexcept {
     return s_State.ConsumedMouseButtons[static_cast<size_t>(button)];
 }
 
+void Input::ConsumePendingActionTriggersThisFrame() noexcept {
+    s_State.PrevKeys = s_State.CurrKeys;
+    s_State.PrevMouseButtons = s_State.CurrMouseButtons;
+    s_State.PrevPadButtons = s_State.CurrPadButtons;
+    s_State.PrevTriggerLatched = s_State.CurrTriggerLatched;
+    s_State.LatchedKeysDown.fill(false);
+    s_State.LatchedMouseButtonsDown.fill(false);
+    s_State.LatchedPadButtonsDown.fill(false);
+    s_State.ConsumedMouseButtons.fill(true);
+}
+
 void Input::UnbindAction(std::string_view actionName) {
     s_State.Actions.UnbindAction(actionName);
 }

@@ -2167,4 +2167,429 @@ TEST(PlayerAndHUDTests, PauseControllerPrecedenceGuardsAndSubmenuPop) {
     Engine::Time::Reset();
 }
 
+TEST(PlayerAndHUDTests, PauseMenuOverlayContextButtonsAndSaveLoadSettingsSubmenus) {
+    Engine::Time::Reset();
+    Engine::Input::Init();
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    if (!Engine::GameplayData::IsInitialized()) {
+        Engine::GameplayData::Init("Sandbox/assets/data");
+    }
+
+    std::error_code ec;
+    const auto tempDir = std::filesystem::temp_directory_path() / "gameengine_pau02_context_test";
+    std::filesystem::remove_all(tempDir, ec);
+    std::filesystem::create_directories(tempDir, ec);
+    Engine::SaveManager::SetSaveDirectoryOverride(tempDir);
+
+    auto& session = RunSessionManager::Get();
+    session.SlotIndex = 0;
+    session.Profile = Engine::PlayerProfileData{};
+    session.ResetRunTelemetry();
+
+    // 1. AlphaRunScene PauseMenuOverlay: 7 buttons + Night Survival subtitle + toast Save Game
+    auto runScene = AlphaRunScene::Create(42ULL);
+    AlphaRunScene::BindRuntimeGameplayScripts(runScene);
+    ASSERT_NE(runScene, nullptr);
+    Engine::SceneManager::Shutdown();
+    Engine::SceneManager::LoadScene(runScene);
+    runScene->OnRuntimeStart();
+    runScene->UpdateRuntime(1.0f / 60.0f);
+
+    Sandbox::PauseControllerComponent* runPause = nullptr;
+    WaveDirectorComponent* waveDir = nullptr;
+    for (const auto& go : runScene->GetGameObjects()) {
+        if (!go) continue;
+        if (!runPause) runPause = go->GetComponent<Sandbox::PauseControllerComponent>();
+        if (!waveDir) waveDir = go->GetComponent<WaveDirectorComponent>();
+    }
+    ASSERT_NE(runPause, nullptr);
+    ASSERT_NE(waveDir, nullptr);
+    waveDir->AdvanceClockForTest(85.0f); // DeepNight -> Wave 2, 01:25
+
+    ASSERT_TRUE(runPause->OpenPause());
+    auto& pause = runPause->GetPauseOverlay();
+    ASSERT_TRUE(pause.IsOpen());
+
+    auto* backdrop = pause.GetRootBackdrop(*runScene);
+    ASSERT_NE(backdrop, nullptr);
+    auto* backdropPanel = backdrop->GetComponent<Engine::UIPanel>();
+    ASSERT_NE(backdropPanel, nullptr);
+    EXPECT_TRUE(backdropPanel->rectTransform.IgnoreSafeArea);
+    EXPECT_EQ(backdropPanel->rectTransform.ZOrder, 240);
+    EXPECT_NEAR(backdropPanel->color.a, 0.72f, 1e-4f);
+
+    ASSERT_NE(pause.GetCardPanel(*runScene), nullptr);
+    EXPECT_EQ(pause.GetCardPanel(*runScene)->GetComponent<Engine::UIPanel>()->rectTransform.ZOrder, 241);
+    EXPECT_EQ(pause.GetHeaderLabel(*runScene)->text, "PAUSED");
+    EXPECT_EQ(pause.GetContextSubtitleLabel(*runScene)->text, "Night Survival | Wave 2 | 01:25");
+
+    // Verify all 7 buttons exist & wrap vertically
+    auto* resumeGo = pause.GetResumeButton(*runScene);
+    auto* saveGo = pause.GetSaveButton(*runScene);
+    auto* loadGo = pause.GetLoadButton(*runScene);
+    auto* settingsGo = pause.GetSettingsButton(*runScene);
+    auto* returnSanctuaryGo = pause.GetReturnSanctuaryButton(*runScene);
+    auto* returnMainGo = pause.GetReturnMainMenuButton(*runScene);
+    auto* exitGo = pause.GetExitButton(*runScene);
+    ASSERT_NE(resumeGo, nullptr);
+    ASSERT_NE(saveGo, nullptr);
+    ASSERT_NE(loadGo, nullptr);
+    ASSERT_NE(settingsGo, nullptr);
+    ASSERT_NE(returnSanctuaryGo, nullptr);
+    ASSERT_NE(returnMainGo, nullptr);
+    ASSERT_NE(exitGo, nullptr);
+
+    Engine::UIButtonComponent::SetFocusedButton(resumeGo->GetComponent<Engine::UIButtonComponent>());
+    ASSERT_TRUE(Engine::UIButtonComponent::NavigateFocus(Engine::UIFocusDirection::Up, *runScene));
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), exitGo->GetComponent<Engine::UIButtonComponent>());
+    ASSERT_TRUE(Engine::UIButtonComponent::NavigateFocus(Engine::UIFocusDirection::Down, *runScene));
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), resumeGo->GetComponent<Engine::UIButtonComponent>());
+
+    // Direct Save Game in AlphaRunScene saves active snapshot & shows ToastNotificationOverlay
+    saveGo->GetComponent<Engine::UIButtonComponent>()->Click();
+    EXPECT_TRUE(Engine::SaveManager::HasProfile(0));
+    EXPECT_TRUE(Engine::SaveManager::ReadSlotMetadata(0).HasActiveRun);
+    bool hasToast = false;
+    for (const auto& go : runScene->GetGameObjects()) {
+        if (go && go->GetName() == "ToastNotificationBanner") {
+            hasToast = true;
+            break;
+        }
+    }
+    EXPECT_TRUE(hasToast);
+
+    // Load Game pushes SaveLoadMenuOverlay(Load) with ConfirmLoad = true
+    loadGo->GetComponent<Engine::UIButtonComponent>()->Click();
+    EXPECT_TRUE(pause.GetSaveLoadOverlay().IsOpen());
+    EXPECT_EQ(pause.GetSaveLoadOverlay().Mode, Sandbox::UI::SaveLoadMode::Load);
+    EXPECT_TRUE(pause.GetSaveLoadOverlay().ConfirmLoad);
+    EXPECT_EQ(runPause->GetOverlayStack().Top(), &pause.GetSaveLoadOverlay());
+
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, true);
+    runScene->UpdateRuntime(0.0f);
+    EXPECT_FALSE(pause.GetSaveLoadOverlay().IsOpen());
+    EXPECT_EQ(runPause->GetOverlayStack().Top(), &pause);
+
+    // Settings pushes SettingsMenuOverlay & Esc returns to PauseMenuOverlay
+    settingsGo->GetComponent<Engine::UIButtonComponent>()->Click();
+    EXPECT_TRUE(pause.GetSettingsOverlay().IsOpen());
+    EXPECT_EQ(runPause->GetOverlayStack().Top(), &pause.GetSettingsOverlay());
+
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, false);
+    runScene->UpdateRuntime(0.0f);
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, true);
+    runScene->UpdateRuntime(0.0f);
+    EXPECT_FALSE(pause.GetSettingsOverlay().IsOpen());
+    EXPECT_EQ(runPause->GetOverlayStack().Top(), &pause);
+
+    // 2. SanctuaryHub PauseMenuOverlay: 6 buttons (no Return to Sanctuary) + Save Game opens Save browser
+    runScene->OnRuntimeStop();
+    Engine::SceneManager::Shutdown();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    auto hub = AlphaRunScene::CreateSanctuaryHubScene();
+    ASSERT_NE(hub, nullptr);
+    Engine::SceneManager::LoadScene(hub);
+    hub->OnRuntimeStart();
+
+    Sandbox::PauseControllerComponent* hubPause = nullptr;
+    TitleOverlayComponent* titleStation = nullptr;
+    for (const auto& go : hub->GetGameObjects()) {
+        if (!go) continue;
+        if (!hubPause) hubPause = go->GetComponent<Sandbox::PauseControllerComponent>();
+        if (auto* st = go->GetComponent<TitleOverlayComponent>(); st && st->Kind == SanctuaryStationKind::TitleOverlay) {
+            titleStation = st;
+        }
+    }
+    ASSERT_NE(hubPause, nullptr);
+    ASSERT_NE(titleStation, nullptr);
+    titleStation->DismissTitle();
+
+    ASSERT_TRUE(hubPause->OpenPause());
+    auto& hubPauseOverlay = hubPause->GetPauseOverlay();
+    EXPECT_EQ(hubPauseOverlay.GetContextSubtitleLabel(*hub)->text, "Sanctuary Hub | Slot 1");
+    EXPECT_EQ(hubPauseOverlay.GetReturnSanctuaryButton(*hub), nullptr);
+
+    hubPauseOverlay.GetSaveButton(*hub)->GetComponent<Engine::UIButtonComponent>()->Click();
+    EXPECT_TRUE(hubPauseOverlay.GetSaveLoadOverlay().IsOpen());
+    EXPECT_EQ(hubPauseOverlay.GetSaveLoadOverlay().Mode, Sandbox::UI::SaveLoadMode::Save);
+    EXPECT_EQ(hubPause->GetOverlayStack().Top(), &hubPauseOverlay.GetSaveLoadOverlay());
+
+    hub->OnRuntimeStop();
+    Engine::SceneManager::Shutdown();
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    Engine::SaveManager::ClearSaveDirectoryOverride();
+    std::filesystem::remove_all(tempDir, ec);
+    Engine::Time::Reset();
+}
+
+TEST(PlayerAndHUDTests, PauseMenuOverlayReturnSanctuaryMainMenuAndExitModals) {
+    Engine::Time::Reset();
+    Engine::Input::Init();
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::AudioManager::ResumeBus(Engine::AudioBus::SFX);
+    Engine::AudioManager::ResumeBus(Engine::AudioBus::Ambience);
+    Engine::MusicDirector::SetMasterMusicVolume(1.0f);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    if (!Engine::GameplayData::IsInitialized()) {
+        Engine::GameplayData::Init("Sandbox/assets/data");
+    }
+
+    std::error_code ec;
+    const auto tempDir = std::filesystem::temp_directory_path() / "gameengine_pau02_modals_test";
+    std::filesystem::remove_all(tempDir, ec);
+    std::filesystem::create_directories(tempDir, ec);
+    Engine::SaveManager::SetSaveDirectoryOverride(tempDir);
+
+    auto& session = RunSessionManager::Get();
+    session.SlotIndex = 0;
+    session.Profile = Engine::PlayerProfileData{};
+    session.ResetRunTelemetry();
+
+    // 1. Return to Sanctuary (3-button modal: Save & Return / Abandon Run / Cancel)
+    {
+        auto runScene = AlphaRunScene::Create(123ULL);
+        AlphaRunScene::BindRuntimeGameplayScripts(runScene);
+        Engine::SceneManager::Shutdown();
+        Engine::SceneManager::LoadScene(runScene);
+        runScene->OnRuntimeStart();
+
+        Sandbox::PauseControllerComponent* pauseCtrl = nullptr;
+        for (const auto& go : runScene->GetGameObjects()) {
+            if (go && !pauseCtrl) pauseCtrl = go->GetComponent<Sandbox::PauseControllerComponent>();
+        }
+        ASSERT_NE(pauseCtrl, nullptr);
+        ASSERT_TRUE(pauseCtrl->OpenPause());
+        auto& pause = pauseCtrl->GetPauseOverlay();
+
+        pause.GetReturnSanctuaryButton(*runScene)->GetComponent<Engine::UIButtonComponent>()->Click();
+        auto& modal = pause.GetConfirmModal();
+        ASSERT_TRUE(modal.IsOpen());
+        EXPECT_EQ(modal.PrimaryLabel, "Save & Return");
+        EXPECT_EQ(modal.SecondaryLabel, "Abandon Run");
+        EXPECT_EQ(modal.TertiaryLabel, "Cancel");
+        EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(),
+                  modal.GetTertiaryButton(*runScene)->GetComponent<Engine::UIButtonComponent>());
+
+        // Click "Save & Return" -> saves active run snapshot & returns to SanctuaryHub cleanly
+        modal.GetPrimaryButton(*runScene)->GetComponent<Engine::UIButtonComponent>()->Click();
+        EXPECT_TRUE(Engine::SaveManager::ReadSlotMetadata(0).HasActiveRun);
+        EXPECT_EQ(Sandbox::UI::SimulationPauseStack::GetDepth(), 0);
+        EXPECT_FALSE(Engine::Input::IsGameplayInputBlocked());
+        for (int i = 0; i < 64; ++i) {
+            Engine::SceneManager::UpdateTransition(1.0f / 60.0f);
+        }
+        EXPECT_EQ(Engine::SceneManager::GetActiveScene()->GetName(), "SanctuaryHub");
+    }
+
+    // 2. Abandon Run clears HasActiveRun & transitions to SanctuaryHub; then Return to Main Menu transitions to StartMenu
+    {
+        auto runScene = AlphaRunScene::Create(456ULL);
+        AlphaRunScene::BindRuntimeGameplayScripts(runScene);
+        Engine::SceneManager::Shutdown();
+        Engine::SceneManager::LoadScene(runScene);
+        runScene->OnRuntimeStart();
+
+        Sandbox::PauseControllerComponent* pauseCtrl = nullptr;
+        for (const auto& go : runScene->GetGameObjects()) {
+            if (go && !pauseCtrl) pauseCtrl = go->GetComponent<Sandbox::PauseControllerComponent>();
+        }
+        ASSERT_NE(pauseCtrl, nullptr);
+        ASSERT_TRUE(pauseCtrl->OpenPause());
+        auto& pause = pauseCtrl->GetPauseOverlay();
+
+        pause.GetReturnSanctuaryButton(*runScene)->GetComponent<Engine::UIButtonComponent>()->Click();
+        pause.GetConfirmModal().GetSecondaryButton(*runScene)->GetComponent<Engine::UIButtonComponent>()->Click();
+        EXPECT_FALSE(Engine::SaveManager::ReadSlotMetadata(0).HasActiveRun);
+        for (int i = 0; i < 64; ++i) {
+            Engine::SceneManager::UpdateTransition(1.0f / 60.0f);
+        }
+        auto hub = Engine::SceneManager::GetActiveScene();
+        ASSERT_EQ(hub->GetName(), "SanctuaryHub");
+
+        // Dismiss hub TitleOverlay -> open Pause -> Return to Main Menu -> Save & Exit -> transitions to StartMenu
+        Sandbox::PauseControllerComponent* hubPause = nullptr;
+        for (const auto& go : hub->GetGameObjects()) {
+            if (!go) continue;
+            if (!hubPause) hubPause = go->GetComponent<Sandbox::PauseControllerComponent>();
+            if (auto* st = go->GetComponent<TitleOverlayComponent>(); st && st->Kind == SanctuaryStationKind::TitleOverlay) {
+                st->DismissTitle();
+            }
+        }
+        ASSERT_NE(hubPause, nullptr);
+        ASSERT_TRUE(hubPause->OpenPause());
+        hubPause->GetPauseOverlay().GetReturnMainMenuButton(*hub)->GetComponent<Engine::UIButtonComponent>()->Click();
+        ASSERT_TRUE(hubPause->GetPauseOverlay().GetConfirmModal().IsOpen());
+        hubPause->GetPauseOverlay().GetConfirmModal().GetPrimaryButton(*hub)->GetComponent<Engine::UIButtonComponent>()->Click();
+        EXPECT_EQ(Sandbox::UI::SimulationPauseStack::GetDepth(), 0);
+        for (int i = 0; i < 64; ++i) {
+            Engine::SceneManager::UpdateTransition(1.0f / 60.0f);
+        }
+        ASSERT_NE(Engine::SceneManager::GetActiveScene(), nullptr);
+        EXPECT_EQ(Engine::SceneManager::GetActiveScene()->GetName(), "StartMenu");
+    }
+
+    // 3. Exit to Desktop modal flushes UserSettings + save and invokes OnQuitRequested
+    {
+        auto hub = AlphaRunScene::CreateSanctuaryHubScene();
+        Engine::SceneManager::Shutdown();
+        Engine::SceneManager::LoadScene(hub);
+        hub->OnRuntimeStart();
+
+        Sandbox::PauseControllerComponent* hubPause = nullptr;
+        for (const auto& go : hub->GetGameObjects()) {
+            if (!go) continue;
+            if (!hubPause) hubPause = go->GetComponent<Sandbox::PauseControllerComponent>();
+            if (auto* st = go->GetComponent<TitleOverlayComponent>(); st && st->Kind == SanctuaryStationKind::TitleOverlay) {
+                st->DismissTitle();
+            }
+        }
+        ASSERT_NE(hubPause, nullptr);
+        bool quitInvoked = false;
+        hubPause->OnQuitRequested = [&]() { quitInvoked = true; };
+        ASSERT_TRUE(hubPause->OpenPause());
+
+        Engine::Input::SetControlSchemePreference(Engine::ControlSchemePreference::Gamepad);
+        hubPause->GetPauseOverlay().GetExitButton(*hub)->GetComponent<Engine::UIButtonComponent>()->Click();
+        ASSERT_TRUE(hubPause->GetPauseOverlay().GetConfirmModal().IsOpen());
+        hubPause->GetPauseOverlay().GetConfirmModal().GetPrimaryButton(*hub)->GetComponent<Engine::UIButtonComponent>()->Click();
+        EXPECT_TRUE(quitInvoked);
+        EXPECT_EQ(Sandbox::UI::SimulationPauseStack::GetDepth(), 0);
+        EXPECT_FALSE(Engine::Input::IsGameplayInputBlocked());
+
+        Engine::UserSettingsData persisted;
+        ASSERT_TRUE(Engine::SaveManager::LoadUserSettings(persisted));
+        EXPECT_EQ(persisted.ControlScheme, Engine::ControlSchemePreference::Gamepad);
+    }
+
+    Engine::SceneManager::Shutdown();
+    Engine::Input::SetControlSchemePreference(Engine::ControlSchemePreference::Auto);
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    Engine::SaveManager::ClearSaveDirectoryOverride();
+    std::filesystem::remove_all(tempDir, ec);
+    Engine::Time::Reset();
+}
+
+TEST(PlayerAndHUDTests, PauseMenuResumeNeverLeaksSwingOrDodgeViaMouseKeyboardOrGamepad) {
+    Engine::Time::Reset();
+    Engine::Input::Init();
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    if (!Engine::GameplayData::IsInitialized()) {
+        Engine::GameplayData::Init("Sandbox/assets/data");
+    }
+
+    auto runScene = AlphaRunScene::Create(777ULL);
+    AlphaRunScene::BindRuntimeGameplayScripts(runScene);
+    Engine::SceneManager::Shutdown();
+    Engine::SceneManager::LoadScene(runScene);
+    runScene->OnRuntimeStart();
+
+    Sandbox::PauseControllerComponent* pauseCtrl = nullptr;
+    Engine::GameObject* player = nullptr;
+    for (const auto& go : runScene->GetGameObjects()) {
+        if (!go) continue;
+        if (!pauseCtrl) pauseCtrl = go->GetComponent<Sandbox::PauseControllerComponent>();
+        if (go->GetName() == "Player") player = go.get();
+    }
+    ASSERT_NE(pauseCtrl, nullptr);
+    ASSERT_NE(player, nullptr);
+    auto* pc = player->GetComponent<PlayerController>();
+    auto* wc = player->GetComponent<WeaponController>();
+    ASSERT_NE(pc, nullptr);
+    ASSERT_NE(wc, nullptr);
+
+    Engine::Time::SetMockDeltaTime(1.0f / 60.0f);
+    auto stepRealFrame = [&]() {
+        Engine::Time::Update();
+        runScene->UpdateRuntime(Engine::Time::GetDeltaTime());
+    };
+
+    stepRealFrame();
+
+    // Case 1: Resume via Space (Submit + Dodge) -> zero dodge triggered on resume
+    ASSERT_TRUE(pauseCtrl->OpenPause());
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_SPACE, true);
+    stepRealFrame();
+    EXPECT_FALSE(pauseCtrl->IsPaused());
+    // Step live unpaused simulation while Space is still held -> must never fire a dodge
+    Engine::Input::BeginFrame();
+    stepRealFrame();
+    EXPECT_FALSE(pc->IsDodging());
+    EXPECT_EQ(wc->GetSwingPhase(), WeaponController::SwingPhase::Idle);
+
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_SPACE, false);
+    stepRealFrame();
+
+    // Case 2: Resume via Gamepad South (A: Submit + Dodge) -> zero dodge triggered on resume
+    ASSERT_TRUE(pauseCtrl->OpenPause());
+    Engine::Input::SetGamepadConnectedForTesting(true);
+    Engine::Input::BeginFrame();
+    Engine::Input::SetGamepadButtonStateForTesting(SDL_GAMEPAD_BUTTON_SOUTH, true);
+    stepRealFrame();
+    EXPECT_FALSE(pauseCtrl->IsPaused());
+    Engine::Input::BeginFrame();
+    stepRealFrame();
+    EXPECT_FALSE(pc->IsDodging());
+    EXPECT_EQ(wc->GetSwingPhase(), WeaponController::SwingPhase::Idle);
+
+    Engine::Input::BeginFrame();
+    Engine::Input::SetGamepadButtonStateForTesting(SDL_GAMEPAD_BUTTON_SOUTH, false);
+    Engine::Input::SetGamepadConnectedForTesting(false);
+    stepRealFrame();
+
+    // Case 3: Resume via Mouse LMB press+release click on Btn_PauseResume -> zero Attack swing triggered
+    Engine::Input::SetViewportRect({ 0.0f, 0.0f }, { 1920.0f, 1080.0f });
+    ASSERT_TRUE(pauseCtrl->OpenPause());
+    auto* resumeBtnGo = pauseCtrl->GetPauseOverlay().GetResumeButton(*runScene);
+    ASSERT_NE(resumeBtnGo, nullptr);
+    auto* resumePanel = resumeBtnGo->GetComponent<Engine::UIPanel>();
+    ASSERT_NE(resumePanel, nullptr);
+    glm::vec2 bl{ 0.0f }, sz{ 0.0f };
+    Engine::UICanvas::ResolveScreenRect(resumePanel->rectTransform, 1920u, 1080u, bl, sz);
+    const glm::vec2 centerScreenPx{ bl.x + sz.x * 0.5f, 1080.0f - (bl.y + sz.y * 0.5f) };
+
+    Engine::Input::BeginFrame();
+    Engine::Input::SetMousePositionForTesting(centerScreenPx);
+    Engine::Input::SetMouseButtonStateForTesting(SDL_BUTTON_LEFT, true);
+    stepRealFrame();
+    EXPECT_TRUE(pauseCtrl->IsPaused());
+
+    Engine::Input::BeginFrame();
+    Engine::Input::SetMouseButtonStateForTesting(SDL_BUTTON_LEFT, false);
+    stepRealFrame();
+    EXPECT_FALSE(pauseCtrl->IsPaused());
+
+    // Simulate next frame -> zero melee swing leaked
+    Engine::Input::BeginFrame();
+    stepRealFrame();
+    EXPECT_EQ(wc->GetSwingPhase(), WeaponController::SwingPhase::Idle);
+    EXPECT_FALSE(pc->IsDodging());
+
+    runScene->OnRuntimeStop();
+    Engine::SceneManager::Shutdown();
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    Engine::Time::Reset();
+}
+
 } // namespace
