@@ -147,11 +147,11 @@ void PhysicsQueries::OverlapCircleXZ(const Scene& scene, glm::vec2 centerXZ, flo
     }
 
     // Fallback for non-runtime or editor queries
-    static const ComponentMask128 kColliderQueryMask =
-        ComponentMask128::FromBit(Detail::GetComponentTypeID<CircleCollider2D>()) |
-        ComponentMask128::FromBit(Detail::GetComponentTypeID<BoxCollider2D>()) |
-        ComponentMask128::FromBit(Detail::GetComponentTypeID<CapsuleCollider2D>()) |
-        ComponentMask128::FromBit(Detail::GetComponentTypeID<Tilemap>());
+    static const ComponentMask256 kColliderQueryMask =
+        ComponentMask256::FromBit(Detail::GetComponentTypeID<CircleCollider2D>()) |
+        ComponentMask256::FromBit(Detail::GetComponentTypeID<BoxCollider2D>()) |
+        ComponentMask256::FromBit(Detail::GetComponentTypeID<CapsuleCollider2D>()) |
+        ComponentMask256::FromBit(Detail::GetComponentTypeID<Tilemap>());
 
     for (const auto& go : scene.GetGameObjects()) {
         if (!go || go->IsPendingDestroy() || !go->IsActiveInHierarchy()) continue;
@@ -347,11 +347,11 @@ bool PhysicsQueries::RaycastClosestXZ(const Scene& scene, glm::vec2 startXZ, glm
     float closestFraction = 1.0f;
     bool foundHit = false;
 
-    static const ComponentMask128 kColliderQueryMask =
-        ComponentMask128::FromBit(Detail::GetComponentTypeID<CircleCollider2D>()) |
-        ComponentMask128::FromBit(Detail::GetComponentTypeID<BoxCollider2D>()) |
-        ComponentMask128::FromBit(Detail::GetComponentTypeID<CapsuleCollider2D>()) |
-        ComponentMask128::FromBit(Detail::GetComponentTypeID<Tilemap>());
+    static const ComponentMask256 kColliderQueryMask =
+        ComponentMask256::FromBit(Detail::GetComponentTypeID<CircleCollider2D>()) |
+        ComponentMask256::FromBit(Detail::GetComponentTypeID<BoxCollider2D>()) |
+        ComponentMask256::FromBit(Detail::GetComponentTypeID<CapsuleCollider2D>()) |
+        ComponentMask256::FromBit(Detail::GetComponentTypeID<Tilemap>());
 
     for (const auto& go : scene.GetGameObjects()) {
         if (!go || go->IsPendingDestroy() || !go->IsActiveInHierarchy()) continue;

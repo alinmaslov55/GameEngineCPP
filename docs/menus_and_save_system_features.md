@@ -89,7 +89,7 @@ A direct inspection of `Engine/` and `Sandbox/` shows a strong low-level foundat
 | **`SAV-05`** | **Slot Lifecycle API (`NewGame`, `Continue`, `Load`, `Save`, `Delete`)** | Save System | **P0** | `DONE` | `RunSessionManager.h/.cpp`, `RunTransitionService.h/.cpp`, `AlphaRunScene.cpp` |
 | **`SAV-06`** | **Multi-Slot Save/Load Browser UI (`SaveLoadMenuOverlay`)** | Save System | **P0** | `DONE` | `SaveLoadMenuOverlay.h/.cpp`, `ConfirmModalOverlay.h/.cpp`, `ToastNotificationOverlay.h/.cpp` |
 | **`SAV-07`** | **Autosave Milestones & Clean Exit / PIE-Safe Shutdown** | Save System | **P1** | `PARTIAL` | `RunSessionManager.cpp`, `AlphaRunScene.cpp`, `EditorLayer.cpp`, `RuntimeLayer.cpp` |
-| **`MNU-01`** | **Standalone `StartMenuScene` & Distribution Boot Entrypoint** | Start Menu | **P0** | `PARTIAL` | `StartMenuScene.h/.cpp` *(new)*, `AlphaRunScene.cpp`, `RuntimeLayer.cpp`, `Sandbox/src/main.cpp` |
+| **`MNU-01`** | **Standalone `StartMenuScene` & Distribution Boot Entrypoint** | Start Menu | **P0** | `DONE` | `StartMenuScene.h/.cpp`, `AlphaRunScene.cpp`, `RuntimeLayer.cpp`, `Sandbox/src/main.cpp` |
 | **`MNU-02`** | **Full `StartMenuOverlay` (*Continue*, *New Game*, *Load*, *Settings*, *Exit*)** | Start Menu | **P0** | `PARTIAL` | `TitleMenuOverlay.h/.cpp` *(refactored)*, `SanctuaryStationComponent.cpp` |
 | **`MNU-03`** | **Start Menu Diorama Drift, Dynamic Device Footer & UI Foley** | Start Menu | **P2** | `TODO` | `StartMenuScene.cpp`, `TitleMenuOverlay.cpp`, `AudioManager.h` |
 | **`PAU-01`** | **Unified `PauseControllerComponent` & Time/Input/Audio Freeze** | Pause Menu | **P0** | `PARTIAL` | `PauseControllerComponent.h/.cpp` *(new)*, `SimulationPauseStack.h/.cpp`, `AlphaRunScene.cpp` |
@@ -315,8 +315,8 @@ flowchart TD
 ### Track 3: Start Menu (`MNU-01` – `MNU-03`)
 
 #### `MNU-01` — Standalone `StartMenuScene` & Distribution Boot Entrypoint
-- **Status:** `PARTIAL` | **Priority:** `P0` | **Dependencies:** `SAV-03`, `SAV-05`
-- **Current State:** `RuntimeLayer` loads `"Village.scene"` by default ([main.cpp#L40](../Sandbox/src/main.cpp#L40)), and `TitleMenuOverlay` runs on top of an active playable `SanctuaryHub`.
+- **Status:** `DONE` | **Priority:** `P0` | **Dependencies:** `SAV-03`, `SAV-05`
+- **Current State:** Standalone `StartMenuScene` (`Sandbox/src/Scene/StartMenuScene.h/.cpp`) renders the atmospheric 2.5D Sanctuary diorama (brazier lighting, wind-swaying foliage, ash ember particles, twilight dusk post-processing, `mus_sanctuary_hub.ogg`), pre-applies `UserSettingsData` before frame 1, hosts `TitleMenuOverlay` via `MenuOverlayStack` with zero `PlayerController`, registers `StartMenuScene::Create` with `RunTransitionService::RegisterStartMenuFactory()`, and boots automatically in `ENGINE_BUILD_EDITOR=OFF` when no CLI scene argument is passed.
 - **Specification:**
   1. Create `StartMenuScene` (`Sandbox/src/Scene/StartMenuScene.h/.cpp`):
      - Loads `UserSettingsData` (`SaveManager::LoadUserSettings()` + `ApplyAudioAndVideoSettings()`) at startup before rendering frame 1.
@@ -332,7 +332,7 @@ flowchart TD
 - **Current State:** [TitleMenuOverlay.cpp](../Sandbox/src/Scripts/UI/Overlays/TitleMenuOverlay.cpp) has only `Play / Continue`, `Settings` (empty), and `Quit`.
 - **Specification:**
   1. Upgrade `TitleMenuOverlay` (using `MenuOverlayStack` and `WidgetBuilder::WireVerticalFocus`):
-     - **Game Title Header:** `"UMBRAL PHYSICS BRAWLER"` (styled `UILabel` with drop shadow) + subtitle.
+     - **Game Title Header:** `"Defend The Light"` (styled `UILabel` with drop shadow) + subtitle.
      - **`Continue`** — visible/enabled when `RunSessionManager::CanContinue()` is true; displays active slot subtitle (e.g., `"Slot 1 · Active Run (Wave 3)"` or `"Slot 1 · Sanctuary Hub"`); receives initial focus when available.
      - **`New Game`** — opens `SaveLoadMenuOverlay(NewGame)`; receives initial focus when no saves exist.
      - **`Load Game`** — enabled when `>= 1` valid save slot exists; opens `SaveLoadMenuOverlay(Load)`.

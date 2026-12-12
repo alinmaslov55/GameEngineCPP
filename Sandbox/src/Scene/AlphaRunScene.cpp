@@ -1,5 +1,6 @@
 #include "Scene/AlphaRunScene.h"
 #include "Scene/ScenePrefabs.h"
+#include "Scene/StartMenuScene.h"
 #include "Scripts/Progression/RunTransitionService.h"
 
 #include "Engine/Audio/AudioClip.h"
@@ -73,6 +74,7 @@ void ConfigureArenaTerrainLayers(Engine::TerrainChunkManager& chunkMgr) {
 }
 
 void EnsureTransitionFactoriesRegistered() {
+    StartMenuScene::EnsureFactoryRegistered();
     if (!RunTransitionService::HasFactories()) {
         RunTransitionService::RegisterFactories(
             [](uint64_t seed) {

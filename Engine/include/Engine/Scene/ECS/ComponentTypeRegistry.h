@@ -11,7 +11,7 @@
 
 namespace Engine::Detail {
 
-inline constexpr uint32_t kMaxComponentTypes = 128;
+inline constexpr uint32_t kMaxComponentTypes = 256;
 
 uint32_t AllocateComponentTypeID(std::atomic<uint32_t>& counter) noexcept;
 uint32_t GetNextComponentTypeID() noexcept;
@@ -23,8 +23,8 @@ template<typename T>
 }
 
 template<typename T>
-[[nodiscard]] inline ComponentMask128 GetComponentTypeMask() noexcept {
-    static const ComponentMask128 s_Mask = ComponentMask128::FromBit(GetComponentTypeID<T>());
+[[nodiscard]] inline ComponentMask256 GetComponentTypeMask() noexcept {
+    static const ComponentMask256 s_Mask = ComponentMask256::FromBit(GetComponentTypeID<T>());
     return s_Mask;
 }
 

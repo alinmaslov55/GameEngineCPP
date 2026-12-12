@@ -31,7 +31,13 @@ void TitleMenuOverlay::Open(Engine::Scene& scene) {
 
     auto* playGo = WidgetBuilder::MakeButton(scene, "Btn_Play", root, { 0.0f, 40.0f }, { 260.0f, 44.0f }, 221,
                                              { 0.24f, 0.20f, 0.30f, 0.95f }, "Play / Continue", 0.85f,
-                                             [this]() { Dismiss(); });
+                                             [this]() {
+                                                 if (OnPlayRequested) {
+                                                     OnPlayRequested();
+                                                 } else {
+                                                     Dismiss();
+                                                 }
+                                             });
     auto* settingsGo = WidgetBuilder::MakeButton(scene, "Btn_Settings", root, { 0.0f, -16.0f }, { 260.0f, 44.0f }, 221,
                                                  { 0.24f, 0.20f, 0.30f, 0.95f }, "Settings", 0.85f,
                                                  [this]() { ToggleSettings(); });

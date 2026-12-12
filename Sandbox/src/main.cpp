@@ -37,7 +37,7 @@ int main(int argc, char* argv[]) {
 #ifdef ENGINE_BUILD_EDITOR
     app.PushLayer(std::make_unique<Sandbox::EditorLayer>());
 #else
-    const char* scenePath = (argc > 1 && argv[1] && argv[1][0] != '\0') ? argv[1] : "Village.scene";
+    const char* scenePath = (argc > 1 && argv[1] && argv[1][0] != '\0') ? argv[1] : "";
     auto runtimeLayer = std::make_unique<Sandbox::RuntimeLayer>(scenePath);
     auto* runtimeLayerPtr = runtimeLayer.get();
     app.PushLayer(std::move(runtimeLayer));

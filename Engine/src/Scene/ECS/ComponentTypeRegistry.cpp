@@ -11,16 +11,16 @@ uint32_t AllocateComponentTypeID(std::atomic<uint32_t>& counter) noexcept {
     const uint32_t id = counter.fetch_add(1, std::memory_order_relaxed);
     if (id >= kMaxComponentTypes) [[unlikely]] {
         ENGINE_CORE_CRITICAL(
-            "ComponentMask128 limit exceeded: attempted to register component type ID {} (max allowed: {}).",
+            "ComponentMask256 limit exceeded: attempted to register component type ID {} (max allowed: {}).",
             id, kMaxComponentTypes);
         if (auto logger = ::Engine::Logger::GetCoreLogger()) {
             logger->flush();
         }
         std::fprintf(stderr,
-                     "[FATAL] ComponentMask128 limit exceeded: component type ID %u (max allowed: %u).\n",
+                     "[FATAL] ComponentMask256 limit exceeded: component type ID %u (max allowed: %u).\n",
                      id, kMaxComponentTypes);
         std::fflush(stderr);
-        assert(id < kMaxComponentTypes && "Exceeded maximum allowed 128 unique Component types in ComponentMask128!");
+        assert(id < kMaxComponentTypes && "Exceeded maximum allowed 256 unique Component types in ComponentMask256!");
         std::abort();
     }
     return id;

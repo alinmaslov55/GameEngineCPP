@@ -2,6 +2,7 @@
 
 #include "Scene/AlphaRunScene.h"
 #include "Scene/DemoScene.h"
+#include "Scene/StartMenuScene.h"
 #include "Scene/Bootstrappers/SceneBootstrapRegistry.h"
 #include "Scripts/Utils/SceneContext.h"
 
@@ -39,14 +40,26 @@ void RuntimeLayer::OnAttach() {
     }
     Engine::GameplayData::Init(dataDir.string());
 
-    m_ActiveScene = std::make_shared<Engine::Scene>("Runtime Level");
-    Engine::SceneSerializer deserializer(m_ActiveScene);
-    if (!deserializer.Deserialize(m_StartupScenePath)) {
-        ENGINE_CRITICAL("Fatal Error: Could not load initial scene '{}'!", m_StartupScenePath);
-        m_ActiveScene.reset();
-        m_StartupFailed = true;
-        Engine::Application::Get().Close();
-        return;
+    Sandbox::StartMenuScene::EnsureFactoryRegistered();
+
+    if (m_StartupScenePath.empty()) {
+        m_ActiveScene = Sandbox::StartMenuScene::Create();
+        if (!m_ActiveScene) {
+            ENGINE_CRITICAL("Fatal Error: Failed to create standalone StartMenuScene!");
+            m_StartupFailed = true;
+            Engine::Application::Get().Close();
+            return;
+        }
+    } else {
+        m_ActiveScene = std::make_shared<Engine::Scene>("Runtime Level");
+        Engine::SceneSerializer deserializer(m_ActiveScene);
+        if (!deserializer.Deserialize(m_StartupScenePath)) {
+            ENGINE_CRITICAL("Fatal Error: Could not load initial scene '{}'!", m_StartupScenePath);
+            m_ActiveScene.reset();
+            m_StartupFailed = true;
+            Engine::Application::Get().Close();
+            return;
+        }
     }
 
     const auto& window = Engine::Application::Get().GetWindow();
@@ -60,7 +73,9 @@ void RuntimeLayer::OnAttach() {
         );
     }
 
-    Sandbox::SceneBootstrapRegistry::BindScene(m_ActiveScene);
+    if (!m_StartupScenePath.empty()) {
+        Sandbox::SceneBootstrapRegistry::BindScene(m_ActiveScene);
+    }
     Engine::SceneManager::LoadScene(m_ActiveScene);
     m_ActiveScene->OnRuntimeStart();
 

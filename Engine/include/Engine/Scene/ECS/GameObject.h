@@ -63,7 +63,7 @@ public:
     void UnregisterPointLight();
     void InvalidateSceneTerrainCache();
 
-    [[nodiscard]] ComponentMask128 GetComponentMask() const noexcept;
+    [[nodiscard]] ComponentMask256 GetComponentMask() const noexcept;
 
     void SetTag(EntityTag tag) noexcept;
     [[nodiscard]] EntityTag GetTag() const noexcept;
@@ -100,14 +100,14 @@ public:
 
         m_Components.push_back(std::move(component));
         ++m_ComponentRevision;
-        m_ComponentMask |= ComponentMask128::FromBit(typeID);
+        m_ComponentMask |= ComponentMask256::FromBit(typeID);
 
         if constexpr (Detail::HasComponentBaseType<CleanT>) {
             using BaseT = typename CleanT::ComponentBaseType;
             if constexpr (!std::is_same_v<CleanT, BaseT>) {
                 const uint16_t baseID = Detail::GetComponentTypeID<BaseT>();
                 rawPtr->m_BaseTypeID = baseID;
-                m_ComponentMask |= ComponentMask128::FromBit(baseID);
+                m_ComponentMask |= ComponentMask256::FromBit(baseID);
             }
         }
 
@@ -246,7 +246,7 @@ public:
         } else {
             const uint16_t targetID = Detail::GetComponentTypeID<CleanT>();
             if constexpr (std::is_final_v<CleanT> || Detail::IsRegisteredPolymorphicBase<CleanT>()) {
-                if (!m_ComponentMask.Intersects(ComponentMask128::FromBit(targetID))) {
+                if (!m_ComponentMask.Intersects(ComponentMask256::FromBit(targetID))) {
                     return nullptr;
                 }
                 for (const auto& component : m_Components) {
@@ -285,7 +285,7 @@ public:
         } else {
             const uint16_t targetID = Detail::GetComponentTypeID<CleanT>();
             if constexpr (std::is_final_v<CleanT> || Detail::IsRegisteredPolymorphicBase<CleanT>()) {
-                if (!m_ComponentMask.Intersects(ComponentMask128::FromBit(targetID))) {
+                if (!m_ComponentMask.Intersects(ComponentMask256::FromBit(targetID))) {
                     return;
                 }
                 for (const auto& component : m_Components) {
@@ -326,7 +326,7 @@ public:
         } else {
             const uint16_t targetID = Detail::GetComponentTypeID<CleanT>();
             if constexpr (std::is_final_v<CleanT> || Detail::IsRegisteredPolymorphicBase<CleanT>()) {
-                if (!m_ComponentMask.Intersects(ComponentMask128::FromBit(targetID))) {
+                if (!m_ComponentMask.Intersects(ComponentMask256::FromBit(targetID))) {
                     return result;
                 }
                 for (const auto& component : m_Components) {
@@ -451,13 +451,13 @@ public:
             }
 
             if (!hasMoreOfExact && removedExactID != Component::kInvalidTypeID) {
-                m_ComponentMask &= ~ComponentMask128::FromBit(removedExactID);
+                m_ComponentMask &= ~ComponentMask256::FromBit(removedExactID);
             }
             if (!hasMoreOfBase && removedBaseID != Component::kInvalidTypeID) {
-                m_ComponentMask &= ~ComponentMask128::FromBit(removedBaseID);
+                m_ComponentMask &= ~ComponentMask256::FromBit(removedBaseID);
             }
             if (!hasMoreOfTarget && targetID != Component::kInvalidTypeID) {
-                m_ComponentMask &= ~ComponentMask128::FromBit(targetID);
+                m_ComponentMask &= ~ComponentMask256::FromBit(targetID);
             }
 
             const uint16_t rigidbodyID = Detail::GetComponentTypeID<Rigidbody2D>();
@@ -523,7 +523,7 @@ private:
     Scene* m_Scene{ nullptr };
     Transform m_Transform;
     std::vector<std::unique_ptr<Component>> m_Components;
-    ComponentMask128 m_ComponentMask;
+    ComponentMask256 m_ComponentMask;
     EntityTag m_Tag{ EntityTag::Untagged };
     uint32_t m_LayerMask{ EntityLayer::Default };
     uint32_t m_PoolId{ kInvalidPoolId };

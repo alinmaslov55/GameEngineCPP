@@ -79,24 +79,25 @@ TEST(TagsAndLayersTest, ComponentMask128BitwiseOperations) {
 }
 
 template<size_t... Is>
-void PopulateDummyMasks(std::vector<Engine::ComponentMask128>& masks, std::index_sequence<Is...>) {
+void PopulateDummyMasks(std::vector<Engine::ComponentMask256>& masks, std::index_sequence<Is...>) {
     ((masks[Is] = Engine::Detail::GetComponentTypeMask<DummyComponent<Is>>()), ...);
 }
 
 TEST(TagsAndLayersTest, FortyDistinctComponentsZeroMaskCollision) {
     constexpr size_t kNumComponents = 40;
-    std::vector<Engine::ComponentMask128> masks(kNumComponents);
+    std::vector<Engine::ComponentMask256> masks(kNumComponents);
 
     PopulateDummyMasks(masks, std::make_index_sequence<kNumComponents>{});
 
     // 1. Verify every component received a valid, single-bit mask
     for (size_t i = 0; i < kNumComponents; ++i) {
         EXPECT_FALSE(masks[i].IsEmpty());
-        // Verify exactly one bit is set across the 128-bit structure
+        // Verify exactly one bit is set across the 256-bit structure
         uint32_t setBits = 0;
-        for (int b = 0; b < 64; ++b) {
-            if ((masks[i].lo >> b) & 1ULL) ++setBits;
-            if ((masks[i].hi >> b) & 1ULL) ++setBits;
+        for (int w = 0; w < 4; ++w) {
+            for (int b = 0; b < 64; ++b) {
+                if ((masks[i].words[w] >> b) & 1ULL) ++setBits;
+            }
         }
         EXPECT_EQ(setBits, 1u) << "Component " << i << " did not get exactly one bit set";
     }
@@ -301,7 +302,7 @@ TEST(TagsAndLayersTest, ComponentMask128LimitEnforcedAtBoundary) {
             suppressCrtDialogs();
             Engine::Detail::AllocateComponentTypeID(overflowCounter);
         },
-        "ComponentMask128 limit exceeded");
+        "ComponentMask256 limit exceeded");
 #endif
 }
 

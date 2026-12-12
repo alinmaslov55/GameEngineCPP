@@ -20,6 +20,7 @@ class MenuOverlayStack;
 class TitleMenuOverlay final : public IUIOverlay {
 public:
     MenuOverlayStack* OwnerStack = nullptr;
+    std::function<void()> OnPlayRequested;
     std::function<void()> OnQuitRequested;
 
     void Open(Engine::Scene& scene) override;

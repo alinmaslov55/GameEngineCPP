@@ -1,9 +1,95 @@
 #ifndef SCENE_COMPONENT_MASK128_H
 #define SCENE_COMPONENT_MASK128_H
 
+#include <array>
 #include <cstdint>
 
 namespace Engine {
+
+struct ComponentMask256 {
+    std::array<uint64_t, 4> words{ 0ULL, 0ULL, 0ULL, 0ULL };
+
+    constexpr ComponentMask256() noexcept = default;
+    constexpr ComponentMask256(uint64_t w0, uint64_t w1, uint64_t w2 = 0ULL, uint64_t w3 = 0ULL) noexcept
+        : words{ w0, w1, w2, w3 } {}
+
+    [[nodiscard]] constexpr bool Intersects(const ComponentMask256& o) const noexcept {
+        return ((words[0] & o.words[0]) | (words[1] & o.words[1]) |
+                (words[2] & o.words[2]) | (words[3] & o.words[3])) != 0;
+    }
+
+    [[nodiscard]] constexpr bool IsEmpty() const noexcept {
+        return (words[0] | words[1] | words[2] | words[3]) == 0;
+    }
+
+    [[nodiscard]] constexpr explicit operator bool() const noexcept {
+        return !IsEmpty();
+    }
+
+    constexpr ComponentMask256 operator&(const ComponentMask256& o) const noexcept {
+        return { words[0] & o.words[0], words[1] & o.words[1],
+                 words[2] & o.words[2], words[3] & o.words[3] };
+    }
+
+    constexpr ComponentMask256 operator|(const ComponentMask256& o) const noexcept {
+        return { words[0] | o.words[0], words[1] | o.words[1],
+                 words[2] | o.words[2], words[3] | o.words[3] };
+    }
+
+    constexpr ComponentMask256 operator^(const ComponentMask256& o) const noexcept {
+        return { words[0] ^ o.words[0], words[1] ^ o.words[1],
+                 words[2] ^ o.words[2], words[3] ^ o.words[3] };
+    }
+
+    constexpr ComponentMask256 operator~() const noexcept {
+        return { ~words[0], ~words[1], ~words[2], ~words[3] };
+    }
+
+    constexpr ComponentMask256& operator&=(const ComponentMask256& o) noexcept {
+        for (size_t i = 0; i < 4; ++i) {
+            words[i] &= o.words[i];
+        }
+        return *this;
+    }
+
+    constexpr ComponentMask256& operator|=(const ComponentMask256& o) noexcept {
+        for (size_t i = 0; i < 4; ++i) {
+            words[i] |= o.words[i];
+        }
+        return *this;
+    }
+
+    constexpr ComponentMask256& operator^=(const ComponentMask256& o) noexcept {
+        for (size_t i = 0; i < 4; ++i) {
+            words[i] ^= o.words[i];
+        }
+        return *this;
+    }
+
+    [[nodiscard]] constexpr bool operator==(const ComponentMask256& o) const noexcept {
+        return words == o.words;
+    }
+
+    [[nodiscard]] constexpr bool operator!=(const ComponentMask256& o) const noexcept {
+        return !(*this == o);
+    }
+
+    [[nodiscard]] constexpr bool operator==(int /*zero*/) const noexcept {
+        return IsEmpty();
+    }
+
+    [[nodiscard]] constexpr bool operator!=(int /*zero*/) const noexcept {
+        return !IsEmpty();
+    }
+
+    static constexpr ComponentMask256 FromBit(uint32_t bitIndex) noexcept {
+        ComponentMask256 m;
+        if (bitIndex < 256) {
+            m.words[bitIndex / 64] = (1ULL << (bitIndex % 64));
+        }
+        return m;
+    }
+};
 
 struct ComponentMask128 {
     uint64_t lo = 0;

@@ -12,7 +12,7 @@ namespace Sandbox {
 
 class RuntimeLayer : public Engine::Layer {
 public:
-    explicit RuntimeLayer(std::string startupScenePath = "Village.scene");
+    explicit RuntimeLayer(std::string startupScenePath = "");
     ~RuntimeLayer() override = default;
 
     void OnAttach() override;

@@ -35,6 +35,7 @@
 #include "Engine/UI/Widgets/UIPanel.h"
 #include "Engine/UI/Widgets/UIRadialWheelComponent.h"
 #include "Scene/AlphaRunScene.h"
+#include "Scene/StartMenuScene.h"
 #include "Scene/Bootstrappers/ISceneBootstrapper.h"
 #include "Scene/Bootstrappers/SceneBootstrapRegistry.h"
 #include "Scene/ScenePrefabs.h"
@@ -1403,6 +1404,187 @@ TEST(SandboxUnitTest, SaveLoadMenuOverlayRendersSlotsAndHandlesNewGameOverwriteL
     session.ResetRunTelemetry();
     Engine::UIButtonComponent::ClearFocus();
     Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Engine::SaveManager::ClearSaveDirectoryOverride();
+    std::filesystem::remove_all(tempDir, ec);
+    Engine::Time::Reset();
+}
+
+TEST(PlayerAndHUDTests, StartMenuSceneHasNoPlayerAppliesUserSettingsAndBlocksGameplayInput) {
+    Engine::Time::Reset();
+    Engine::Input::Init();
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::Input::SetControlSchemePreference(Engine::ControlSchemePreference::Auto);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+
+    std::error_code ec;
+    const std::filesystem::path tempDir = std::filesystem::temp_directory_path() / "gameengine_mnu01_scene_test";
+    std::filesystem::remove_all(tempDir, ec);
+    std::filesystem::create_directories(tempDir, ec);
+    Engine::SaveManager::SetSaveDirectoryOverride(tempDir);
+
+    Engine::UserSettingsData savedSettings;
+    savedSettings.ControlScheme = Engine::ControlSchemePreference::KeyboardOnly;
+    savedSettings.KeyboardPreset = Engine::KeyboardLayoutPreset::ClassicSingle;
+    savedSettings.BusVolumes[0] = 0.45f;
+    ASSERT_TRUE(Engine::SaveManager::SaveUserSettingsAtomic(savedSettings));
+
+    auto menuScene = Sandbox::StartMenuScene::Create();
+    ASSERT_NE(menuScene, nullptr);
+    EXPECT_TRUE(Sandbox::StartMenuScene::IsStartMenuScene(*menuScene));
+    EXPECT_TRUE(RunTransitionService::HasStartMenuFactory());
+    EXPECT_EQ(Engine::Input::GetControlSchemePreference(), Engine::ControlSchemePreference::KeyboardOnly);
+
+    bool hasCamera = false;
+    bool hasWind = false;
+    bool hasFlickeringBrazierLight = false;
+    bool hasAutoEmbers = false;
+    bool hasPlayerController = false;
+    bool hasWeaponController = false;
+    bool hasRuneCaster = false;
+    for (const auto& go : menuScene->GetGameObjects()) {
+        if (!go) {
+            continue;
+        }
+        if (go->GetComponent<Engine::CameraComponent>()) {
+            hasCamera = true;
+        }
+        if (go->GetComponent<Engine::WindComponent>()) {
+            hasWind = true;
+        }
+        if (auto* pt = go->GetComponent<Engine::PointLightComponent>()) {
+            if (pt->Flicker && pt->Semantic == Engine::LightSemantic::SafeLifeline) {
+                hasFlickeringBrazierLight = true;
+            }
+        }
+        if (auto* ps = go->GetComponent<Engine::ParticleSystem>()) {
+            if (ps->AutoEmit && ps->EmissiveParticles) {
+                hasAutoEmbers = true;
+            }
+        }
+        if (go->GetComponent<PlayerController>()) {
+            hasPlayerController = true;
+        }
+        if (go->GetComponent<WeaponController>()) {
+            hasWeaponController = true;
+        }
+        if (go->GetComponent<RuneCasterComponent>()) {
+            hasRuneCaster = true;
+        }
+    }
+    EXPECT_TRUE(hasCamera);
+    EXPECT_TRUE(hasWind);
+    EXPECT_TRUE(hasFlickeringBrazierLight);
+    EXPECT_TRUE(hasAutoEmbers);
+    EXPECT_FALSE(hasPlayerController);
+    EXPECT_FALSE(hasWeaponController);
+    EXPECT_FALSE(hasRuneCaster);
+
+    Engine::SceneManager::Shutdown();
+    Engine::SceneManager::LoadScene(menuScene);
+    menuScene->OnRuntimeStart();
+    menuScene->UpdateRuntime(1.0f / 60.0f);
+
+    auto findByName = [](const Engine::Scene& scene, std::string_view name) -> Engine::GameObject* {
+        for (const auto& go : scene.GetGameObjects()) {
+            if (go && go->GetName() == name) {
+                return go.get();
+            }
+        }
+        return nullptr;
+    };
+
+    EXPECT_TRUE(Engine::Input::IsGameplayInputBlocked());
+    auto* host = findByName(*menuScene, "StartMenuHost");
+    ASSERT_NE(host, nullptr);
+    auto* ctrl = host->GetComponent<Sandbox::StartMenuControllerComponent>();
+    ASSERT_NE(ctrl, nullptr);
+    EXPECT_TRUE(ctrl->GetTitleOverlay().IsOpen());
+    EXPECT_EQ(ctrl->GetOverlayStack().Top(), &ctrl->GetTitleOverlay());
+    EXPECT_NE(findByName(*menuScene, "TitleOverlayRoot"), nullptr);
+
+    // Initially Btn_Play has default focus in KeyboardOnly mode; move focus to Settings, click it, then Esc pops back
+    auto* playBtnGo = ctrl->GetTitleOverlay().GetPlayButton(*menuScene);
+    ASSERT_NE(playBtnGo, nullptr);
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), playBtnGo->GetComponent<Engine::UIButtonComponent>());
+
+    auto* settingsBtnGo = ctrl->GetTitleOverlay().GetSettingsButton(*menuScene);
+    ASSERT_NE(settingsBtnGo, nullptr);
+    Engine::UIButtonComponent::SetFocusedButton(settingsBtnGo->GetComponent<Engine::UIButtonComponent>());
+    settingsBtnGo->GetComponent<Engine::UIButtonComponent>()->Click();
+    EXPECT_TRUE(ctrl->GetTitleOverlay().IsSettingsOpen());
+    EXPECT_EQ(ctrl->GetOverlayStack().Top(), &ctrl->GetTitleOverlay().GetSettingsOverlay());
+
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, true);
+    menuScene->UpdateRuntime(1.0f / 60.0f);
+    EXPECT_FALSE(ctrl->GetTitleOverlay().IsSettingsOpen());
+    EXPECT_EQ(ctrl->GetOverlayStack().Top(), &ctrl->GetTitleOverlay());
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), settingsBtnGo->GetComponent<Engine::UIButtonComponent>());
+
+    // Root TitleMenuOverlay is non-cancellable
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, false);
+    menuScene->UpdateRuntime(1.0f / 60.0f);
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, true);
+    menuScene->UpdateRuntime(1.0f / 60.0f);
+    EXPECT_TRUE(ctrl->GetTitleOverlay().IsOpen());
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, false);
+
+    menuScene->OnRuntimeStop();
+    Engine::SceneManager::Shutdown();
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::Input::SetControlSchemePreference(Engine::ControlSchemePreference::Auto);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    Engine::SaveManager::ClearSaveDirectoryOverride();
+    std::filesystem::remove_all(tempDir, ec);
+    Engine::Time::Reset();
+}
+
+TEST(PlayerAndHUDTests, ReturnToStartMenuFactoryTransitionsCleanlyToStartMenuScene) {
+    Engine::Time::Reset();
+    Engine::Input::Init();
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+
+    std::error_code ec;
+    const std::filesystem::path tempDir = std::filesystem::temp_directory_path() / "gameengine_mnu01_transition_test";
+    std::filesystem::remove_all(tempDir, ec);
+    std::filesystem::create_directories(tempDir, ec);
+    Engine::SaveManager::SetSaveDirectoryOverride(tempDir);
+
+    // Creating SanctuaryHub registers both gameplay and start-menu factories
+    auto hub = AlphaRunScene::CreateSanctuaryHubScene();
+    ASSERT_NE(hub, nullptr);
+    EXPECT_TRUE(RunTransitionService::HasStartMenuFactory());
+
+    Engine::SceneManager::Shutdown();
+    Engine::SceneManager::LoadScene(hub);
+    EXPECT_EQ(Engine::SceneManager::GetActiveScene()->GetName(), "SanctuaryHub");
+
+    EXPECT_TRUE(RunTransitionService::ReturnToStartMenu(0.20f));
+    EXPECT_TRUE(Engine::SceneManager::IsTransitioning());
+    for (int i = 0; i < 20; ++i) {
+        Engine::SceneManager::UpdateTransition(1.0f / 60.0f);
+    }
+
+    auto active = Engine::SceneManager::GetActiveScene();
+    ASSERT_NE(active, nullptr);
+    EXPECT_EQ(active->GetName(), "StartMenu");
+    EXPECT_TRUE(Sandbox::StartMenuScene::IsStartMenuScene(*active));
+
+    Engine::SceneManager::Shutdown();
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
     Engine::SaveManager::ClearSaveDirectoryOverride();
     std::filesystem::remove_all(tempDir, ec);
     Engine::Time::Reset();

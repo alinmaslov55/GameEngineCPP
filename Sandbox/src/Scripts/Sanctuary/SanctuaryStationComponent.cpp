@@ -1,5 +1,6 @@
 #include "Scripts/Sanctuary/SanctuaryStationComponent.h"
 
+#include "Scripts/Progression/RunSessionManager.h"
 #include "Scripts/Sanctuary/PlayerInteractionSensor.h"
 #include "Scripts/Sanctuary/RootAltarBehavior.h"
 #include "Scripts/Sanctuary/RunePedestalBehavior.h"
@@ -7,7 +8,9 @@
 #include "Scripts/Sanctuary/UmbralGateBehavior.h"
 #include "Scripts/Sanctuary/WeaponRackBehavior.h"
 
+#include <Engine/Core/Application.h>
 #include <Engine/Core/Input/Input.h>
+#include <Engine/Data/SaveManager.h>
 #include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/ECS/Transform.h>
@@ -16,6 +19,10 @@
 namespace Sandbox {
 
 void SanctuaryStationComponent::Awake() {
+    if (Kind == SanctuaryStationKind::StartMenu) {
+        Engine::Input::SetGameplayInputBlocked(true);
+        return;
+    }
     Engine::Input::BindActionIfUnbound("Interact", {
         .PrimaryKey = SDL_SCANCODE_E,
         .SecondaryKey = SDL_SCANCODE_UNKNOWN,
@@ -30,18 +37,34 @@ void SanctuaryStationComponent::Awake() {
 }
 
 void SanctuaryStationComponent::OnEnable() {
+    if (Kind == SanctuaryStationKind::StartMenu) {
+        return;
+    }
     if (auto* go = GetGameObject(); go && go->GetScene()) {
         SceneContext::RegisterStation(*go->GetScene(), this);
     }
 }
 
 void SanctuaryStationComponent::OnDisable() {
+    if (Kind == SanctuaryStationKind::StartMenu) {
+        Engine::Input::SetGameplayInputBlocked(false);
+        return;
+    }
     if (auto* go = GetGameObject(); go && go->GetScene()) {
         SceneContext::UnregisterStation(*go->GetScene(), this);
     }
 }
 
 void SanctuaryStationComponent::Start() {
+    if (Kind == SanctuaryStationKind::StartMenu) {
+        if (auto* go = GetGameObject(); go && go->GetScene()) {
+            SceneContext::UnregisterStation(*go->GetScene(), this);
+        }
+        m_Behavior.reset();
+        Engine::Input::SetGameplayInputBlocked(true);
+        EnsureTitleOpened();
+        return;
+    }
     if (auto* go = GetGameObject(); go && go->GetScene()) {
         SceneContext::RegisterStation(*go->GetScene(), this);
     }
@@ -70,7 +93,7 @@ const char* SanctuaryStationComponent::GetPromptText() {
 }
 
 bool SanctuaryStationComponent::CanInteract(Engine::Scene& scene, Engine::GameObject& player) {
-    if (Kind == SanctuaryStationKind::TitleOverlay) {
+    if (Kind == SanctuaryStationKind::TitleOverlay || Kind == SanctuaryStationKind::StartMenu) {
         return false;
     }
     EnsureBehavior();
@@ -93,7 +116,7 @@ bool SanctuaryStationComponent::Interact() {
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
     auto* player = scene ? SceneContext::GetPlayer(*scene) : nullptr;
-    if (!scene || !player || Kind == SanctuaryStationKind::TitleOverlay) {
+    if (!scene || !player || Kind == SanctuaryStationKind::TitleOverlay || Kind == SanctuaryStationKind::StartMenu) {
         return false;
     }
     EnsureBehavior();
@@ -101,6 +124,13 @@ bool SanctuaryStationComponent::Interact() {
 }
 
 void SanctuaryStationComponent::Update(float /*deltaTime*/) {
+    if (Kind == SanctuaryStationKind::StartMenu) {
+        EnsureTitleOpened();
+        if (auto* go = GetGameObject(); go && go->GetScene()) {
+            m_MenuOverlayStack.Update(*go->GetScene());
+        }
+        return;
+    }
     if (Kind == SanctuaryStationKind::TitleOverlay) {
         EnsureTitleOpened();
         return;
@@ -127,6 +157,12 @@ void SanctuaryStationComponent::Update(float /*deltaTime*/) {
 void SanctuaryStationComponent::OnDestroy() {
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
+    if (Kind == SanctuaryStationKind::StartMenu) {
+        m_MenuOverlayStack.Clear(scene);
+        m_TitleBuilt = false;
+        Engine::Input::SetGameplayInputBlocked(false);
+        return;
+    }
     if (scene) {
         SceneContext::UnregisterStation(*scene, this);
     }
@@ -153,6 +189,7 @@ void SanctuaryStationComponent::EnsureBehavior() {
         m_Behavior = std::make_unique<Sandbox::UmbralGateBehavior>();
         break;
     case SanctuaryStationKind::TitleOverlay:
+    case SanctuaryStationKind::StartMenu:
         m_Behavior.reset();
         break;
     }
@@ -168,8 +205,31 @@ void SanctuaryStationComponent::EnsureTitleOpened() {
         return;
     }
     m_TitleBuilt = true;
-    m_TitleOverlay.OnQuitRequested = OnQuitRequested;
-    m_TitleOverlay.Open(*scene);
+    if (Kind == SanctuaryStationKind::StartMenu) {
+        m_TitleOverlay.OwnerStack = &m_MenuOverlayStack;
+        m_TitleOverlay.OnPlayRequested = []() {
+            auto& session = RunSessionManager::Get();
+            Engine::Input::SetGameplayInputBlocked(false);
+            if (session.CanContinue()) {
+                session.ContinueGame();
+            } else {
+                session.StartNewGame(0);
+            }
+        };
+        m_TitleOverlay.OnQuitRequested = OnQuitRequested ? OnQuitRequested : []() {
+            Engine::UserSettingsData userSettings;
+            Engine::SaveManager::LoadUserSettings(userSettings);
+            Engine::SaveManager::CaptureUserSettings(userSettings);
+            Engine::SaveManager::SaveUserSettingsAtomic(userSettings);
+            if (auto* app = Engine::Application::TryGet()) {
+                app->Close();
+            }
+        };
+        m_MenuOverlayStack.Push(&m_TitleOverlay, *scene, /*cancellable=*/false);
+    } else {
+        m_TitleOverlay.OnQuitRequested = OnQuitRequested;
+        m_TitleOverlay.Open(*scene);
+    }
 }
 
 } // namespace Sandbox

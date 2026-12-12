@@ -32,7 +32,7 @@ void GameObject::InitInlineTransform() noexcept {
     const uint16_t typeID = Detail::GetComponentTypeID<Transform>();
     m_Transform.m_GameObject = this;
     m_Transform.m_TypeID = typeID;
-    m_ComponentMask |= ComponentMask128::FromBit(typeID);
+    m_ComponentMask |= ComponentMask256::FromBit(typeID);
 }
 
 Transform* GameObject::GetTransform() noexcept {
@@ -51,7 +51,7 @@ bool GameObject::HasFixedUpdate() const noexcept {
     return m_FixedUpdateComponentCount > 0;
 }
 
-ComponentMask128 GameObject::GetComponentMask() const noexcept {
+ComponentMask256 GameObject::GetComponentMask() const noexcept {
     return m_ComponentMask;
 }
 
@@ -344,10 +344,10 @@ bool GameObject::RemoveComponent(Component* instance) {
     }
 
     if (!hasMoreOfExact && removedExactID != Component::kInvalidTypeID) {
-        m_ComponentMask &= ~ComponentMask128::FromBit(removedExactID);
+        m_ComponentMask &= ~ComponentMask256::FromBit(removedExactID);
     }
     if (!hasMoreOfBase && removedBaseID != Component::kInvalidTypeID) {
-        m_ComponentMask &= ~ComponentMask128::FromBit(removedBaseID);
+        m_ComponentMask &= ~ComponentMask256::FromBit(removedBaseID);
     }
 
     const uint16_t rigidbodyID = Detail::GetComponentTypeID<Rigidbody2D>();
