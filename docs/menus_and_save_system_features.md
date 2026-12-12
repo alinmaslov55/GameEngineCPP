@@ -87,7 +87,7 @@ A direct inspection of `Engine/` and `Sandbox/` shows a strong low-level foundat
 | **`SAV-03`** | **Global `user_settings.json` Split & `SaveSlotMetadata` API** | Save System | **P0** | `DONE` | `SaveManager.h/.cpp`, `RunSessionManager.cpp`, `RuntimeLayer.cpp`, `Input.h/.cpp` |
 | **`SAV-04`** | **Mid-Run `ActiveRunSnapshot` Serialization (Schema v2)** | Save System | **P0** | `DONE` | `SaveManager.h/.cpp`, `RunSessionManager.h/.cpp`, `RunProgressionComponent.cpp`, `WaveDirectorComponent.cpp`, `StructurePlacerComponent.cpp` |
 | **`SAV-05`** | **Slot Lifecycle API (`NewGame`, `Continue`, `Load`, `Save`, `Delete`)** | Save System | **P0** | `DONE` | `RunSessionManager.h/.cpp`, `RunTransitionService.h/.cpp`, `AlphaRunScene.cpp` |
-| **`SAV-06`** | **Multi-Slot Save/Load Browser UI (`SaveLoadMenuOverlay`)** | Save System | **P0** | `TODO` | `SaveLoadMenuOverlay.h/.cpp` *(new)*, `UIWidgetBuilder.h/.cpp` |
+| **`SAV-06`** | **Multi-Slot Save/Load Browser UI (`SaveLoadMenuOverlay`)** | Save System | **P0** | `DONE` | `SaveLoadMenuOverlay.h/.cpp`, `ConfirmModalOverlay.h/.cpp`, `ToastNotificationOverlay.h/.cpp` |
 | **`SAV-07`** | **Autosave Milestones & Clean Exit / PIE-Safe Shutdown** | Save System | **P1** | `PARTIAL` | `RunSessionManager.cpp`, `AlphaRunScene.cpp`, `EditorLayer.cpp`, `RuntimeLayer.cpp` |
 | **`MNU-01`** | **Standalone `StartMenuScene` & Distribution Boot Entrypoint** | Start Menu | **P0** | `PARTIAL` | `StartMenuScene.h/.cpp` *(new)*, `AlphaRunScene.cpp`, `RuntimeLayer.cpp`, `Sandbox/src/main.cpp` |
 | **`MNU-02`** | **Full `StartMenuOverlay` (*Continue*, *New Game*, *Load*, *Settings*, *Exit*)** | Start Menu | **P0** | `PARTIAL` | `TitleMenuOverlay.h/.cpp` *(refactored)*, `SanctuaryStationComponent.cpp` |
@@ -280,7 +280,7 @@ flowchart TD
   - All 5 flows (*New Game*, *Continue*, *Load*, *Save*, *Delete*) execute cleanly and deterministically with zero stale scene/session state.
 
 #### `SAV-06` — Multi-Slot Save/Load Browser UI (`SaveLoadMenuOverlay`)
-- **Status:** `TODO` | **Priority:** `P0` | **Dependencies:** `UIX-05`, `UIX-06`, `UIX-07`, `SAV-05`
+- **Status:** `DONE` | **Priority:** `P0` | **Dependencies:** `UIX-05`, `UIX-06`, `UIX-07`, `SAV-05`
 - **Current State:** Does not exist.
 - **Specification:**
   - Reusable overlay supporting 3 modes (`SaveLoadMode::NewGame`, `SaveLoadMode::Load`, `SaveLoadMode::Save`) over `3` save slots (`Slot 1`, `Slot 2`, `Slot 3`):

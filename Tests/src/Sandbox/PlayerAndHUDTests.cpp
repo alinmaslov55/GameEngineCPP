@@ -46,6 +46,7 @@
 #include "Scripts/UI/Overlays/BranchDraftOverlay.h"
 #include "Scripts/UI/Overlays/ConfirmModalOverlay.h"
 #include "Scripts/UI/Overlays/MenuOverlayStack.h"
+#include "Scripts/UI/Overlays/SaveLoadMenuOverlay.h"
 #include "Scripts/UI/Overlays/SettingsMenuOverlay.h"
 #include "Scripts/UI/Overlays/TitleMenuOverlay.h"
 #include "Scripts/UI/Overlays/ToastNotificationOverlay.h"
@@ -1236,6 +1237,172 @@ TEST(SandboxUnitTest, SlotLifecycleNewGameSaveContinueLoadDeleteAndReturnToMenu)
     session.SelectedRuneId = "rune_ignite";
     session.NextRunSeed = 42ULL;
     session.ResetRunTelemetry();
+    Engine::SaveManager::ClearSaveDirectoryOverride();
+    std::filesystem::remove_all(tempDir, ec);
+    Engine::Time::Reset();
+}
+
+TEST(SandboxUnitTest, SaveLoadMenuOverlayRendersSlotsAndHandlesNewGameOverwriteLoadAndDelete) {
+    Engine::Time::Reset();
+    Engine::Input::Init();
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Engine::SceneManager::Shutdown();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    if (!Engine::GameplayData::IsInitialized()) {
+        Engine::GameplayData::Init("Sandbox/assets/data");
+    }
+
+    const auto tempDir = std::filesystem::temp_directory_path() / "umbral_sav06_browser_test";
+    std::error_code ec;
+    std::filesystem::remove_all(tempDir, ec);
+    std::filesystem::create_directories(tempDir, ec);
+    Engine::SaveManager::SetSaveDirectoryOverride(tempDir);
+
+    // Prepare 3 distinct slot states:
+    // Slot 0 = Hub save (Ashes=120)
+    // Slot 1 = Active run (Wave 1 -> Wave 2 display, 105s = 01:45, Ashes=50)
+    // Slot 2 = Corrupt file on disk
+    {
+        Engine::PlayerProfileData s0;
+        s0.ProfileName = "LanternOne";
+        s0.BankedAshes = 120ULL;
+        s0.TotalRuns = 3u;
+        s0.BestSurvivalSeconds = 215u;
+        s0.TotalPlaytimeSec = 605ULL;
+        s0.LastSavedUnixSec = 1765380000ULL;
+        ASSERT_TRUE(Engine::SaveManager::SaveProfileAtomic(0, s0));
+
+        Engine::PlayerProfileData s1;
+        s1.ProfileName = "NightRunner";
+        s1.BankedAshes = 50ULL;
+        s1.LastSavedUnixSec = 1765380100ULL;
+        s1.ActiveRun.HasActiveRun = true;
+        s1.ActiveRun.RunSeed = 808ULL;
+        s1.ActiveRun.ElapsedSeconds = 105.0f;
+        s1.ActiveRun.WaveIndex = 1u;
+        ASSERT_TRUE(Engine::SaveManager::SaveProfileAtomic(1, s1));
+
+        std::ofstream corrupt(tempDir / "profile_2.json", std::ios::trunc | std::ios::binary);
+        corrupt << "{ corrupt_slot_bytes ";
+    }
+
+    auto hostScene = std::make_shared<Engine::Scene>("BrowserHostScene");
+    Engine::SceneManager::LoadScene(hostScene);
+    hostScene->OnRuntimeStart();
+
+    Sandbox::UI::MenuOverlayStack stack;
+    Sandbox::UI::SaveLoadMenuOverlay browser;
+    browser.OwnerStack = &stack;
+
+    // 1. Load Mode (Pause-style with ConfirmLoad = true)
+    browser.Mode = Sandbox::UI::SaveLoadMode::Load;
+    browser.ConfirmLoad = true;
+    ASSERT_TRUE(stack.Push(&browser, *hostScene));
+
+    EXPECT_EQ(browser.GetSlotStatusLabel(*hostScene, 0)->text, "Sanctuary Hub");
+    EXPECT_NE(browser.GetSlotStatusLabel(*hostScene, 1)->text.find("Active Run"), std::string::npos);
+    EXPECT_NE(browser.GetSlotStatusLabel(*hostScene, 1)->text.find("01:45"), std::string::npos);
+    EXPECT_EQ(browser.GetSlotStatusLabel(*hostScene, 2)->text, "Corrupt Save — Delete to Reuse");
+    EXPECT_EQ(browser.GetSlotTitleLabel(*hostScene, 0)->text, "Slot 1 — LanternOne");
+    EXPECT_NE(browser.GetSlotStatsLabel(*hostScene, 0)->text.find("120"), std::string::npos);
+
+    // Slot 2 card is disabled in Load mode, Delete stays interactable for cleanup
+    auto* card0 = browser.GetSlotCardButton(*hostScene, 0)->GetComponent<Engine::UIButtonComponent>();
+    auto* card1 = browser.GetSlotCardButton(*hostScene, 1)->GetComponent<Engine::UIButtonComponent>();
+    auto* card2 = browser.GetSlotCardButton(*hostScene, 2)->GetComponent<Engine::UIButtonComponent>();
+    auto* del2 = browser.GetDeleteButton(*hostScene, 2)->GetComponent<Engine::UIButtonComponent>();
+    auto* backBtn = browser.GetBackButton(*hostScene)->GetComponent<Engine::UIButtonComponent>();
+    EXPECT_TRUE(card0->Interactable);
+    EXPECT_TRUE(card1->Interactable);
+    EXPECT_FALSE(card2->Interactable);
+    EXPECT_TRUE(del2->Interactable);
+    EXPECT_TRUE(backBtn->Interactable);
+
+    // Focus navigation traverses Card0 -> Card1 -> Del2 -> Back -> Card0 cleanly
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), card0);
+    EXPECT_TRUE(Engine::UIButtonComponent::NavigateFocus(Engine::UIFocusDirection::Down, *hostScene));
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), card1);
+    EXPECT_TRUE(Engine::UIButtonComponent::NavigateFocus(Engine::UIFocusDirection::Down, *hostScene));
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), del2);
+    EXPECT_TRUE(Engine::UIButtonComponent::NavigateFocus(Engine::UIFocusDirection::Down, *hostScene));
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), backBtn);
+    EXPECT_TRUE(Engine::UIButtonComponent::NavigateFocus(Engine::UIFocusDirection::Down, *hostScene));
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(), card0);
+
+    // Delete corrupt Slot 2 via Delete button -> ConfirmModalOverlay defaults focus to Cancel -> confirm deletes Slot 2
+    del2->Click();
+    ASSERT_TRUE(browser.GetConfirmModal().IsOpen());
+    EXPECT_EQ(Engine::UIButtonComponent::GetFocusedButton(),
+              browser.GetConfirmModal().GetSecondaryButton(*hostScene)->GetComponent<Engine::UIButtonComponent>());
+    browser.GetConfirmModal().GetPrimaryButton(*hostScene)->GetComponent<Engine::UIButtonComponent>()->Click();
+    EXPECT_FALSE(browser.GetConfirmModal().IsOpen());
+    EXPECT_FALSE(Engine::SaveManager::HasProfile(2));
+    EXPECT_EQ(browser.GetSlotStatusLabel(*hostScene, 2)->text, "Empty Slot");
+    EXPECT_FALSE(del2->Interactable);
+
+    // Pause-menu Load prompts ConfirmModalOverlay ("Load Slot 1?") -> Esc aborts without loading
+    card0->Click();
+    ASSERT_TRUE(browser.GetConfirmModal().IsOpen());
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, true);
+    EXPECT_TRUE(stack.Update(*hostScene));
+    EXPECT_FALSE(browser.GetConfirmModal().IsOpen());
+    EXPECT_FALSE(Engine::SceneManager::IsTransitioning());
+
+    // Start-menu Load (ConfirmLoad = false) loads immediately without modal
+    browser.ConfirmLoad = false;
+    card0->Click();
+    EXPECT_FALSE(browser.IsOpen());
+    EXPECT_TRUE(Engine::SceneManager::IsTransitioning());
+    for (int i = 0; i < 24; ++i) {
+        Engine::SceneManager::UpdateTransition(1.0f / 60.0f);
+    }
+    auto loadedHub = Engine::SceneManager::GetActiveScene();
+    ASSERT_NE(loadedHub, nullptr);
+    EXPECT_EQ(loadedHub->GetName(), "SanctuaryHub");
+    EXPECT_EQ(RunSessionManager::Get().SlotIndex, 0u);
+    EXPECT_EQ(RunSessionManager::Get().Profile.BankedAshes, 120ULL);
+
+    // 2. Save Mode: saving to active Slot 0 saves immediately; saving over occupied Slot 1 opens Overwrite modal
+    browser.Mode = Sandbox::UI::SaveLoadMode::Save;
+    ASSERT_TRUE(stack.Push(&browser, *loadedHub));
+    RunSessionManager::Get().Profile.BankedAshes = 444ULL;
+    browser.GetSlotCardButton(*loadedHub, 0)->GetComponent<Engine::UIButtonComponent>()->Click();
+    EXPECT_FALSE(browser.GetConfirmModal().IsOpen());
+    EXPECT_EQ(Engine::SaveManager::ReadSlotMetadata(0).BankedAshes, 444ULL);
+
+    browser.GetSlotCardButton(*loadedHub, 1)->GetComponent<Engine::UIButtonComponent>()->Click();
+    ASSERT_TRUE(browser.GetConfirmModal().IsOpen());
+    browser.GetConfirmModal().GetPrimaryButton(*loadedHub)->GetComponent<Engine::UIButtonComponent>()->Click();
+    EXPECT_EQ(RunSessionManager::Get().SlotIndex, 1u);
+    EXPECT_EQ(Engine::SaveManager::ReadSlotMetadata(1).BankedAshes, 444ULL);
+    stack.Clear(loadedHub.get());
+
+    // 3. NewGame Mode: empty Slot 2 starts immediately; occupied Slot 0 opens Overwrite modal
+    browser.Mode = Sandbox::UI::SaveLoadMode::NewGame;
+    ASSERT_TRUE(stack.Push(&browser, *loadedHub));
+    browser.GetSlotCardButton(*loadedHub, 0)->GetComponent<Engine::UIButtonComponent>()->Click();
+    ASSERT_TRUE(browser.GetConfirmModal().IsOpen());
+    EXPECT_EQ(browser.GetConfirmModal().PrimaryLabel, "Overwrite");
+    browser.GetConfirmModal().GetPrimaryButton(*loadedHub)->GetComponent<Engine::UIButtonComponent>()->Click();
+    for (int i = 0; i < 24; ++i) {
+        Engine::SceneManager::UpdateTransition(1.0f / 60.0f);
+    }
+    EXPECT_EQ(RunSessionManager::Get().SlotIndex, 0u);
+    EXPECT_EQ(RunSessionManager::Get().Profile.BankedAshes, 0ULL);
+
+    auto& session = RunSessionManager::Get();
+    Engine::SceneManager::Shutdown();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    session.SlotIndex = 0;
+    session.Profile = Engine::PlayerProfileData{};
+    session.SelectedWeaponId = "weapon_maul_t1";
+    session.SelectedRuneId = "rune_ignite";
+    session.NextRunSeed = 42ULL;
+    session.ResetRunTelemetry();
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
     Engine::SaveManager::ClearSaveDirectoryOverride();
     std::filesystem::remove_all(tempDir, ec);
     Engine::Time::Reset();
