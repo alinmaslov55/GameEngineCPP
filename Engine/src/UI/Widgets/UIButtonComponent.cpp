@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace Engine {
 
@@ -69,15 +70,23 @@ UIButtonComponent* UIButtonComponent::GetFocusedButton() noexcept {
     return s_FocusedButton;
 }
 
+void UIButtonComponent::SetSoundHooks(SoundHooks hooks) {
+    s_SoundHooks = std::move(hooks);
+}
+
 void UIButtonComponent::SetFocusedButton(UIButtonComponent* button) noexcept {
     if (button && !button->CanInteract()) return;
     if (s_FocusedButton == button) return;
+    UIButtonComponent* previousFocus = s_FocusedButton;
     if (s_FocusedButton) {
         s_FocusedButton->SetFocused(false);
     }
     s_FocusedButton = button;
     if (s_FocusedButton) {
         s_FocusedButton->SetFocused(true);
+        if (previousFocus != nullptr && previousFocus != button && s_SoundHooks.OnFocusChanged) {
+            s_SoundHooks.OnFocusChanged();
+        }
     }
 }
 
@@ -125,7 +134,15 @@ void UIButtonComponent::ResetNavigationStateForTesting() noexcept {
 }
 
 void UIButtonComponent::Click() {
-    if (!CanInteract()) return;
+    if (!CanInteract()) {
+        if (s_SoundHooks.OnBlocked) {
+            s_SoundHooks.OnBlocked();
+        }
+        return;
+    }
+    if (s_SoundHooks.OnConfirm) {
+        s_SoundHooks.OnConfirm();
+    }
     if (OnClick) {
         OnClick();
     }

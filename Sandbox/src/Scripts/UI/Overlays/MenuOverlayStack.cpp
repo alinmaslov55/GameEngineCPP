@@ -1,4 +1,5 @@
 #include "Scripts/UI/Overlays/MenuOverlayStack.h"
+#include "Scripts/Utils/AudioCueHelper.h"
 
 #include <Engine/Core/Input/Input.h>
 #include <Engine/Scene/ECS/GameObject.h>
@@ -136,9 +137,14 @@ bool MenuOverlayStack::HandleCancel(Engine::Scene& scene) {
     }
     const Entry& top = m_Stack.back();
     if (!top.Cancellable || (top.Overlay && !top.Overlay->IsCancellable())) {
+        PlayUICue(UIFoleyCue::Blocked);
         return false;
     }
-    return Pop(scene);
+    const bool popped = Pop(scene);
+    if (popped) {
+        PlayUICue(UIFoleyCue::Cancel);
+    }
+    return popped;
 }
 
 bool MenuOverlayStack::Update(Engine::Scene& scene) {

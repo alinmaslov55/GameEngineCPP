@@ -70,6 +70,8 @@ private:
     Sandbox::UI::TitleMenuOverlay m_TitleOverlay;
     bool m_TitleBuilt = false;
     bool m_PlayerInRange = false;
+    float m_DioramaOrbitTime = 0.0f;
+    uint64_t m_MenuCameraUUID = 0;
 };
 
 using TitleOverlayComponent = SanctuaryStationComponent;

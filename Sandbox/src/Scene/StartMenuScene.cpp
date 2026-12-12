@@ -3,6 +3,8 @@
 #include "Scene/ScenePrefabs.h"
 #include "Scripts/Progression/RunTransitionService.h"
 #include "Scripts/UI/Overlays/SimulationPauseStack.h"
+#include "Scripts/UI/UIWidgetBuilder.h"
+#include "Scripts/Utils/AudioCueHelper.h"
 
 #include <Engine/Audio/AudioManager.h>
 #include <Engine/Audio/MusicDirector.h>
@@ -18,6 +20,7 @@
 #include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/ECS/Transform.h>
 #include <Engine/Terrain/Streaming/TerrainChunkManager.h>
+#include <Engine/UI/Widgets/UILabel.h>
 
 #include <array>
 #include <filesystem>
@@ -93,6 +96,7 @@ bool StartMenuScene::IsStartMenuScene(const Engine::Scene& scene) {
 std::shared_ptr<Engine::Scene> StartMenuScene::Create() {
     EnsureFactoryRegistered();
     UI::SimulationPauseStack::Reset();
+    Sandbox::RegisterUIButtonSounds();
 
     if (!Engine::GameplayData::IsInitialized()) {
         std::filesystem::path dataDir = Engine::ResourceManager::GetAssetRoot() / "assets" / "data";
@@ -257,6 +261,21 @@ std::shared_ptr<Engine::Scene> StartMenuScene::Create() {
     // 7. Start Menu UI overlay host (reusing SanctuaryStationComponent::Kind::StartMenu)
     Engine::GameObject* uiHost = scene->CreateGameObject("StartMenuHost");
     uiHost->AddComponent<StartMenuControllerComponent>(SanctuaryStationKind::StartMenu);
+
+    // 8. Corner version badge (bottom-right inside safe area)
+    Engine::GameObject* badgeGo = scene->CreateGameObject("MenuVersionBadge");
+    if (auto* badgeLbl = UI::WidgetBuilder::MakeLabel(
+            *badgeGo, "v0.1 Alpha", 0.60f, Engine::TextAlignH::Right, Engine::TextAlignV::Middle)) {
+        badgeLbl->rectTransform.Anchor = Engine::UIAnchor::BottomRight;
+        badgeLbl->rectTransform.PortraitAnchorOverride = Engine::UIAnchor::BottomRight;
+        badgeLbl->rectTransform.UsePortraitOverride = true;
+        badgeLbl->rectTransform.Pivot = { 1.0f, 0.0f };
+        badgeLbl->rectTransform.AnchoredOffset = { -18.0f, 14.0f };
+        badgeLbl->rectTransform.Size = { 180.0f, 28.0f };
+        badgeLbl->rectTransform.ZOrder = 225;
+        badgeLbl->dropShadow = true;
+        badgeLbl->color = { 0.78f, 0.76f, 0.84f, 0.85f };
+    }
 
     return scene;
 }

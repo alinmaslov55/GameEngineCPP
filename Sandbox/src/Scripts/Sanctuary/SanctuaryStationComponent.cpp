@@ -10,11 +10,16 @@
 
 #include <Engine/Core/Application.h>
 #include <Engine/Core/Input/Input.h>
+#include <Engine/Core/Time.h>
 #include <Engine/Data/SaveManager.h>
+#include <Engine/Scene/Components/CameraComponent.h>
 #include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/ECS/Transform.h>
 #include <glm/glm.hpp>
+
+#include <algorithm>
+#include <cmath>
 
 namespace Sandbox {
 
@@ -123,11 +128,50 @@ bool SanctuaryStationComponent::Interact() {
     return m_Behavior ? m_Behavior->Interact(*scene, *player) : false;
 }
 
-void SanctuaryStationComponent::Update(float /*deltaTime*/) {
+void SanctuaryStationComponent::Update(float deltaTime) {
     if (Kind == SanctuaryStationKind::StartMenu) {
+        const float unscaledDt = Engine::Time::GetUnscaledDeltaTime();
+        const float stepDt = (unscaledDt > 0.0f) ? unscaledDt : std::max(0.0f, deltaTime);
+        Engine::Input::AdvanceDeviceIdleTimers(stepDt);
+
         EnsureTitleOpened();
         if (auto* go = GetGameObject(); go && go->GetScene()) {
-            m_MenuOverlayStack.Update(*go->GetScene());
+            Engine::Scene& scene = *go->GetScene();
+            m_DioramaOrbitTime += stepDt;
+            const float orbitYaw = std::sin(m_DioramaOrbitTime * 0.22f) * 4.5f;
+            const glm::vec3 orbitFocal{
+                std::sin(m_DioramaOrbitTime * 0.17f) * 0.55f,
+                0.0f,
+                0.2f + std::sin(m_DioramaOrbitTime * 0.13f) * 0.30f
+            };
+            Engine::GameObject* menuCamGo = (m_MenuCameraUUID != 0)
+                ? scene.FindGameObjectByUUID(m_MenuCameraUUID)
+                : nullptr;
+            if (!menuCamGo) {
+                for (const auto& candidate : scene.GetGameObjects()) {
+                    if (candidate && candidate->GetName() == "MenuCamera") {
+                        menuCamGo = candidate.get();
+                        m_MenuCameraUUID = menuCamGo->GetUUID();
+                        break;
+                    }
+                }
+            }
+            if (menuCamGo) {
+                if (auto* camTransform = menuCamGo->GetTransform()) {
+                    camTransform->position = orbitFocal;
+                }
+                if (auto* camComp = menuCamGo->GetComponent<Engine::CameraComponent>()) {
+                    camComp->Yaw = orbitYaw;
+                    camComp->ApplySettings();
+                    camComp->ForceSyncFromTransform(menuCamGo->GetTransform());
+                }
+            }
+            auto& activeCam = scene.GetCamera();
+            activeCam.SetYawDegrees(orbitYaw);
+            activeCam.SetFocalPoint(orbitFocal);
+
+            m_MenuOverlayStack.Update(scene);
+            m_TitleOverlay.UpdateControlPrompts();
         }
         return;
     }

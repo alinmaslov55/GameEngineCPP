@@ -2,6 +2,7 @@
 #include "Scene/ScenePrefabs.h"
 #include "Scene/StartMenuScene.h"
 #include "Scripts/Progression/RunTransitionService.h"
+#include "Scripts/Utils/AudioCueHelper.h"
 
 #include "Engine/Audio/AudioClip.h"
 #include "Engine/Audio/AudioManager.h"
@@ -98,6 +99,7 @@ static AlphaTransitionRegistrar s_AlphaTransitionRegistrar;
 
 std::shared_ptr<Engine::Scene> AlphaRunScene::Create(uint64_t seed) {
     EnsureTransitionFactoriesRegistered();
+    RegisterUIButtonSounds();
     RunSessionManager::Get().ActiveRunSeed = seed;
     auto scene = std::make_shared<Engine::Scene>("AlphaRun");
 
@@ -309,6 +311,7 @@ void AlphaRunScene::BindRuntimeGameplayScripts(const std::shared_ptr<Engine::Sce
 
 std::shared_ptr<Engine::Scene> AlphaRunScene::CreateSanctuaryHubScene() {
     EnsureTransitionFactoriesRegistered();
+    RegisterUIButtonSounds();
     auto hub = std::make_shared<Engine::Scene>("SanctuaryHub");
     if (!Engine::GameplayData::IsInitialized()) {
         Engine::GameplayData::Init("Sandbox/assets/data");

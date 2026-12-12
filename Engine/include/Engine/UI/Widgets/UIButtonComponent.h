@@ -58,6 +58,13 @@ public:
 
     void Click();
 
+    struct SoundHooks {
+        std::function<void()> OnFocusChanged;
+        std::function<void()> OnConfirm;
+        std::function<void()> OnBlocked;
+    };
+    static void SetSoundHooks(SoundHooks hooks);
+
     // Focus graph navigation & active focus registry
     [[nodiscard]] static UIButtonComponent* GetFocusedButton() noexcept;
     static void SetFocusedButton(UIButtonComponent* button) noexcept;
@@ -102,6 +109,7 @@ private:
     inline static glm::vec2 s_TopmostEvalMousePos{ -1.0f, -1.0f };
     inline static uint32_t s_TopmostEvalVpW = 0;
     inline static uint32_t s_TopmostEvalVpH = 0;
+    inline static SoundHooks s_SoundHooks{};
 };
 
 } // namespace Engine

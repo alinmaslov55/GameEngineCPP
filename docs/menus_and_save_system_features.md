@@ -91,7 +91,7 @@ A direct inspection of `Engine/` and `Sandbox/` shows a strong low-level foundat
 | **`SAV-07`** | **Autosave Milestones & Clean Exit / PIE-Safe Shutdown** | Save System | **P1** | `DONE` | `RunSessionManager.cpp`, `RunTransitionService.cpp`, `AlphaRunScene.cpp`, `WaveDirectorComponent.cpp`, `EditorLayer.cpp`, `RuntimeLayer.cpp` |
 | **`MNU-01`** | **Standalone `StartMenuScene` & Distribution Boot Entrypoint** | Start Menu | **P0** | `DONE` | `StartMenuScene.h/.cpp`, `AlphaRunScene.cpp`, `RuntimeLayer.cpp`, `Sandbox/src/main.cpp` |
 | **`MNU-02`** | **Full `StartMenuOverlay` (*Continue*, *New Game*, *Load*, *Settings*, *Exit*)** | Start Menu | **P0** | `DONE` | `TitleMenuOverlay.h/.cpp`, `IUIOverlay.h`, `MenuOverlayStack.cpp`, `SanctuaryStationComponent.cpp` |
-| **`MNU-03`** | **Start Menu Diorama Drift, Dynamic Device Footer & UI Foley** | Start Menu | **P2** | `TODO` | `StartMenuScene.cpp`, `TitleMenuOverlay.cpp`, `AudioManager.h` |
+| **`MNU-03`** | **Start Menu Diorama Drift, Dynamic Device Footer & UI Foley** | Start Menu | **P2** | `DONE` | `StartMenuScene.cpp`, `SanctuaryStationComponent.h/.cpp`, `TitleMenuOverlay.h/.cpp`, `AudioCueHelper.h/.cpp`, `UIButtonComponent.h/.cpp`, `MenuOverlayStack.cpp` |
 | **`PAU-01`** | **Unified `PauseControllerComponent` & Time/Input/Audio Freeze** | Pause Menu | **P0** | `DONE` | `PauseControllerComponent.h/.cpp`, `PauseMenuOverlay.h/.cpp`, `SimulationPauseStack.h/.cpp`, `AlphaRunScene.cpp`, `UIRadialWheelComponent.cpp` |
 | **`PAU-02`** | **In-Game `PauseMenuOverlay` & Submenu Routing** | Pause Menu | **P0** | `DONE` | `PauseMenuOverlay.h/.cpp`, `PauseControllerComponent.h/.cpp`, `ConfirmModalOverlay.h/.cpp`, `SimulationPauseStack.cpp` |
 | **`PAU-03`** | **Focus-Loss Auto-Pause, Transition Safety & Menu/Save GTest Suite** | Pause / QA | **P1** | `TODO` | `Window.cpp`, `Tests/src/Data/SaveManagerTests.cpp`, `Tests/src/Sandbox/MenuAndSaveLifecycleTests.cpp` *(new)* |
@@ -344,8 +344,8 @@ flowchart TD
   - After saving a slot and returning to Start Menu, `Continue` appears at the top with accurate slot metadata and immediately resumes the slot on click/`Enter`/`A`.
 
 #### `MNU-03` — Start Menu Diorama Drift, Dynamic Device Footer & UI Foley
-- **Status:** `TODO` | **Priority:** `P2` | **Dependencies:** `MNU-02`
-- **Current State:** No dynamic control hints or UI navigation SFX exist.
+- **Status:** `DONE` | **Priority:** `P2` | **Dependencies:** `MNU-02`
+- **Current State:** `StartMenuScene` renders `"v0.1 Alpha"` in the bottom-right safe area and gently orbits `MenuCamera` via `SanctuaryStationComponent::Update()`; `TitleMenuOverlay` maintains a bottom-bar `ControlPromptFooter` synced live to `Input::GetActiveDeviceMode()`; and `AudioCueHelper` + `UIButtonComponent::SoundHooks` + `MenuOverlayStack` dispatch cached/override `AudioBus::UI` (priority `255`) foley on focus shifts, confirms, cancels, and blocked actions.
 - **Specification:**
   1. Add slow sinusoidal diorama camera drift (`PerspectiveCamera` yaw/focal micro-orbit) on `StartMenuScene` and a subtle version badge (`v0.1 Alpha`).
   2. Add a bottom-bar **Control Prompt Footer** querying `Input::GetActiveDeviceMode()` live:

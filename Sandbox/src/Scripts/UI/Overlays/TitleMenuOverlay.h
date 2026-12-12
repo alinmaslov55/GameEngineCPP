@@ -5,6 +5,8 @@
 #include "Scripts/UI/Overlays/SaveLoadMenuOverlay.h"
 #include "Scripts/UI/Overlays/SettingsMenuOverlay.h"
 
+#include <Engine/Core/Input/Input.h>
+
 #include <cstdint>
 #include <functional>
 
@@ -36,6 +38,7 @@ public:
     [[nodiscard]] bool IsSettingsOpen() const noexcept;
     [[nodiscard]] bool IsSaveLoadOpen() const noexcept;
     void RefreshSaveState();
+    void UpdateControlPrompts();
     void Dismiss();
     void OpenNewGame();
     void OpenLoadGame();
@@ -46,6 +49,7 @@ public:
     [[nodiscard]] Engine::UILabel* GetHeaderLabel(Engine::Scene& scene) const noexcept;
     [[nodiscard]] Engine::UILabel* GetSubtitleLabel(Engine::Scene& scene) const noexcept;
     [[nodiscard]] Engine::UILabel* GetContinueSubtitleLabel(Engine::Scene& scene) const noexcept;
+    [[nodiscard]] Engine::UILabel* GetControlPromptFooterLabel(Engine::Scene& scene) const noexcept;
     [[nodiscard]] Engine::GameObject* GetContinueButton(Engine::Scene& scene) const noexcept;
     [[nodiscard]] Engine::GameObject* GetNewGameButton(Engine::Scene& scene) const noexcept;
     [[nodiscard]] Engine::GameObject* GetLoadGameButton(Engine::Scene& scene) const noexcept;
@@ -74,6 +78,10 @@ private:
     uint64_t m_LoadGameButtonUUID = 0;
     uint64_t m_SettingsButtonUUID = 0;
     uint64_t m_QuitButtonUUID = 0;
+    uint64_t m_FooterPanelUUID = 0;
+    uint64_t m_FooterLabelUUID = 0;
+    Engine::InputDeviceMode m_LastFooterMode = Engine::InputDeviceMode::KeyboardMouse;
+    bool m_HasFooterMode = false;
     SettingsMenuOverlay m_SettingsOverlay;
     SaveLoadMenuOverlay m_SaveLoadOverlay;
 };

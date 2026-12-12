@@ -54,11 +54,24 @@ void ApplyPortraitOverrideToButton(Engine::GameObject* btnGo) {
     }
 }
 
+[[nodiscard]] const char* ControlPromptTextForMode(Engine::InputDeviceMode mode) noexcept {
+    switch (mode) {
+        case Engine::InputDeviceMode::KeyboardOnly:
+            return "W/S or Arrows Navigate | Enter Select | Esc Back";
+        case Engine::InputDeviceMode::Gamepad:
+            return "D-Pad / LS Navigate | [A] Select | [B] Back";
+        case Engine::InputDeviceMode::KeyboardMouse:
+        default:
+            return "Click Select | Esc Back";
+    }
+}
+
 } // namespace
 
 void TitleMenuOverlay::Open(Engine::Scene& scene) {
     if (m_Built) {
         RefreshSaveState();
+        UpdateControlPrompts();
         return;
     }
     m_Built = true;
@@ -154,6 +167,34 @@ void TitleMenuOverlay::Open(Engine::Scene& scene) {
     ApplyPortraitOverrideToButton(quitGo);
     m_QuitButtonUUID = quitGo ? quitGo->GetUUID() : 0;
 
+    auto* footerGo = scene.CreateGameObject("ControlPromptFooter");
+    m_FooterPanelUUID = footerGo ? footerGo->GetUUID() : 0;
+    footerGo->GetTransform()->SetParent(root->GetTransform(), false);
+    if (auto* footerPanel = WidgetBuilder::MakePanel(
+            *footerGo, Engine::UIAnchor::BottomCenter, { 0.0f, 18.0f }, { 740.0f, 32.0f }, 265,
+            { 0.06f, 0.05f, 0.10f, 0.72f })) {
+        footerPanel->rectTransform.Pivot = { 0.5f, 0.0f };
+        footerPanel->rectTransform.UsePortraitOverride = true;
+        footerPanel->rectTransform.PortraitAnchorOverride = Engine::UIAnchor::BottomCenter;
+    }
+    auto* footerLblGo = scene.CreateGameObject("ControlPromptFooterLabel");
+    m_FooterLabelUUID = footerLblGo ? footerLblGo->GetUUID() : 0;
+    footerLblGo->GetTransform()->SetParent(footerGo->GetTransform(), false);
+    if (auto* footerLbl = WidgetBuilder::MakeLabel(
+            *footerLblGo, "", 0.65f, Engine::TextAlignH::Center, Engine::TextAlignV::Middle)) {
+        footerLbl->rectTransform.Anchor = Engine::UIAnchor::BottomCenter;
+        footerLbl->rectTransform.PortraitAnchorOverride = Engine::UIAnchor::BottomCenter;
+        footerLbl->rectTransform.UsePortraitOverride = true;
+        footerLbl->rectTransform.Pivot = { 0.5f, 0.0f };
+        footerLbl->rectTransform.AnchoredOffset = { 0.0f, 18.0f };
+        footerLbl->rectTransform.Size = { 720.0f, 32.0f };
+        footerLbl->rectTransform.ZOrder = 266;
+        footerLbl->dropShadow = true;
+        footerLbl->color = { 0.90f, 0.87f, 0.95f, 0.94f };
+    }
+    m_HasFooterMode = false;
+    UpdateControlPrompts();
+
     RefreshSaveState();
 
     if (auto* initialGo = GetInitialFocusButton(scene)) {
@@ -186,11 +227,32 @@ void TitleMenuOverlay::Close(Engine::Scene* scene) {
     m_LoadGameButtonUUID = 0;
     m_SettingsButtonUUID = 0;
     m_QuitButtonUUID = 0;
+    m_FooterPanelUUID = 0;
+    m_FooterLabelUUID = 0;
+    m_HasFooterMode = false;
     m_Scene = nullptr;
 }
 
 void TitleMenuOverlay::OnResume(Engine::Scene& /*scene*/) {
     RefreshSaveState();
+    UpdateControlPrompts();
+}
+
+void TitleMenuOverlay::UpdateControlPrompts() {
+    if (!m_Scene || m_FooterLabelUUID == 0) {
+        return;
+    }
+    const Engine::InputDeviceMode mode = Engine::Input::GetActiveDeviceMode();
+    if (m_HasFooterMode && m_LastFooterMode == mode) {
+        return;
+    }
+    auto* footerLbl = GetControlPromptFooterLabel(*m_Scene);
+    if (!footerLbl) {
+        return;
+    }
+    footerLbl->text = ControlPromptTextForMode(mode);
+    m_LastFooterMode = mode;
+    m_HasFooterMode = true;
 }
 
 bool TitleMenuOverlay::IsOpen() const noexcept {
@@ -355,6 +417,11 @@ Engine::UILabel* TitleMenuOverlay::GetSubtitleLabel(Engine::Scene& scene) const 
 
 Engine::UILabel* TitleMenuOverlay::GetContinueSubtitleLabel(Engine::Scene& scene) const noexcept {
     auto* go = (m_ContinueSubtitleLabelUUID != 0) ? scene.FindGameObjectByUUID(m_ContinueSubtitleLabelUUID) : nullptr;
+    return go ? go->GetComponent<Engine::UILabel>() : nullptr;
+}
+
+Engine::UILabel* TitleMenuOverlay::GetControlPromptFooterLabel(Engine::Scene& scene) const noexcept {
+    auto* go = (m_FooterLabelUUID != 0) ? scene.FindGameObjectByUUID(m_FooterLabelUUID) : nullptr;
     return go ? go->GetComponent<Engine::UILabel>() : nullptr;
 }
 

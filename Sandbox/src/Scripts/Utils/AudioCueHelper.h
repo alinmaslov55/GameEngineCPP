@@ -5,6 +5,7 @@
 #include <glm/glm.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 
 namespace Engine {
@@ -12,6 +13,13 @@ class AudioClip;
 } // namespace Engine
 
 namespace Sandbox {
+
+enum class UIFoleyCue : uint8_t {
+    FocusChanged = 0,
+    Confirm,
+    Cancel,
+    Blocked
+};
 
 /// @brief Returns a cached AudioClip handle for assetRelPath, loading via ResourceManager at most once.
 [[nodiscard]] std::shared_ptr<Engine::AudioClip> GetCachedAudioClip(const char* assetRelPath);
@@ -29,6 +37,16 @@ void PlaySpatialSfx(const char* assetRelPath,
                     float volume = 1.0f,
                     float minDistance = 3.0f,
                     float maxDistance = 24.0f);
+
+/// @brief Plays a UI feedback cue on AudioBus::UI with priority 255 (disk override or cached procedural WAV).
+void PlayUICue(UIFoleyCue cue);
+
+/// @brief Connects Engine::UIButtonComponent focus/confirm/blocked hooks to Sandbox::PlayUICue.
+void RegisterUIButtonSounds();
+
+[[nodiscard]] uint32_t GetUIFoleyPlayCountForTesting() noexcept;
+[[nodiscard]] UIFoleyCue GetLastUIFoleyCueForTesting() noexcept;
+void ResetUIFoleyMetricsForTesting() noexcept;
 
 } // namespace Sandbox
 

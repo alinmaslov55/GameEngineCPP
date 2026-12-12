@@ -2827,4 +2827,234 @@ TEST(PlayerAndHUDTests, CleanExitAndPieQuitHandlerResetPauseAudioAndSpareEditorP
     Engine::Time::Reset();
 }
 
+TEST(PlayerAndHUDTests, StartMenuDioramaDriftVersionBadgeAndLiveDeviceFooter) {
+    Engine::Time::Reset();
+    Engine::Input::Init();
+    Engine::Input::SetControlSchemePreference(Engine::ControlSchemePreference::Auto);
+    Engine::Input::SetActiveDeviceModeForTesting(Engine::InputDeviceMode::KeyboardMouse);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    if (!Engine::GameplayData::IsInitialized()) {
+        Engine::GameplayData::Init("Sandbox/assets/data");
+    }
+
+    std::error_code ec;
+    const auto tempDir = std::filesystem::temp_directory_path() / "gameengine_mnu03_diorama_test";
+    std::filesystem::remove_all(tempDir, ec);
+    std::filesystem::create_directories(tempDir, ec);
+    Engine::SaveManager::SetSaveDirectoryOverride(tempDir);
+
+    auto menuScene = Sandbox::StartMenuScene::Create();
+    ASSERT_NE(menuScene, nullptr);
+    Engine::SceneManager::Shutdown();
+    Engine::SceneManager::LoadScene(menuScene);
+    menuScene->OnRuntimeStart();
+    menuScene->UpdateRuntime(1.0f / 60.0f);
+
+    auto findByName = [&](std::string_view name) -> Engine::GameObject* {
+        for (const auto& go : menuScene->GetGameObjects()) {
+            if (go && go->GetName() == name) {
+                return go.get();
+            }
+        }
+        return nullptr;
+    };
+
+    // 1. Version badge exists in bottom-right safe area with portrait override enabled
+    auto* badgeGo = findByName("MenuVersionBadge");
+    ASSERT_NE(badgeGo, nullptr);
+    auto* badgeLbl = badgeGo->GetComponent<Engine::UILabel>();
+    ASSERT_NE(badgeLbl, nullptr);
+    EXPECT_EQ(badgeLbl->text, "v0.1 Alpha");
+    EXPECT_EQ(badgeLbl->rectTransform.Anchor, Engine::UIAnchor::BottomRight);
+    EXPECT_EQ(badgeLbl->rectTransform.PortraitAnchorOverride, Engine::UIAnchor::BottomRight);
+    EXPECT_TRUE(badgeLbl->rectTransform.UsePortraitOverride);
+
+    // 2. Sinusoidal diorama camera drift advances MenuCamera & active scene camera smoothly
+    auto* menuCamGo = findByName("MenuCamera");
+    ASSERT_NE(menuCamGo, nullptr);
+    auto* menuCamComp = menuCamGo->GetComponent<Engine::CameraComponent>();
+    ASSERT_NE(menuCamComp, nullptr);
+    const float initialYaw = menuCamComp->Yaw;
+    const glm::vec3 initialFocal = menuCamGo->GetTransform()->position;
+
+    for (int i = 0; i < 6; ++i) {
+        menuScene->UpdateRuntime(0.25f);
+    }
+    EXPECT_GT(std::abs(menuCamComp->Yaw - initialYaw), 0.10f);
+    EXPECT_NEAR(menuScene->GetCamera().GetYawDegrees(), menuCamComp->Yaw, 1e-3f);
+    EXPECT_GT(glm::length(glm::vec2(menuCamGo->GetTransform()->position.x - initialFocal.x,
+                                    menuCamGo->GetTransform()->position.z - initialFocal.z)),
+              0.02f);
+
+    // 3. Bottom-bar Control Prompt Footer tracks ActiveDeviceMode live (including Auto mouse-idle fallback)
+    Sandbox::StartMenuControllerComponent* menuCtrl = nullptr;
+    for (const auto& go : menuScene->GetGameObjects()) {
+        if (go && go->GetName() == "StartMenuHost") {
+            menuCtrl = go->GetComponent<Sandbox::StartMenuControllerComponent>();
+            break;
+        }
+    }
+    ASSERT_NE(menuCtrl, nullptr);
+    auto* footerLbl = menuCtrl->GetTitleOverlay().GetControlPromptFooterLabel(*menuScene);
+    ASSERT_NE(footerLbl, nullptr);
+    EXPECT_EQ(footerLbl->rectTransform.Anchor, Engine::UIAnchor::BottomCenter);
+    EXPECT_TRUE(footerLbl->rectTransform.UsePortraitOverride);
+    EXPECT_EQ(footerLbl->text, "Click Select | Esc Back");
+
+    // Keyboard-only idle > 1.25s in Auto mode switches footer to KeyboardOnly hints
+    for (int i = 0; i < 4; ++i) {
+        Engine::Input::BeginFrame();
+        Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_S, (i % 2 == 0));
+        menuScene->UpdateRuntime(0.45f);
+    }
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_S, false);
+    EXPECT_EQ(Engine::Input::GetActiveDeviceMode(), Engine::InputDeviceMode::KeyboardOnly);
+    EXPECT_EQ(footerLbl->text, "W/S or Arrows Navigate | Enter Select | Esc Back");
+
+    // Gamepad mode switches footer to controller hints
+    Engine::Input::SetGamepadConnectedForTesting(true);
+    Engine::Input::SetActiveDeviceModeForTesting(Engine::InputDeviceMode::Gamepad);
+    menuScene->UpdateRuntime(1.0f / 60.0f);
+    EXPECT_EQ(footerLbl->text, "D-Pad / LS Navigate | [A] Select | [B] Back");
+
+    // Switching back to KeyboardMouse restores mouse prompts
+    Engine::Input::SetActiveDeviceModeForTesting(Engine::InputDeviceMode::KeyboardMouse);
+    menuScene->UpdateRuntime(1.0f / 60.0f);
+    EXPECT_EQ(footerLbl->text, "Click Select | Esc Back");
+
+    Engine::SceneManager::Shutdown();
+    Engine::Input::SetGamepadConnectedForTesting(false);
+    Engine::Input::SetControlSchemePreference(Engine::ControlSchemePreference::Auto);
+    Engine::Input::SetActiveDeviceModeForTesting(Engine::InputDeviceMode::KeyboardMouse);
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    Engine::SaveManager::ClearSaveDirectoryOverride();
+    std::filesystem::remove_all(tempDir, ec);
+    Engine::Time::Reset();
+}
+
+TEST(PlayerAndHUDTests, UIFoleyPlaysPriority255OnFocusConfirmCancelAndBlocked) {
+    Engine::Time::Reset();
+    Engine::Input::Init();
+    Sandbox::ClearAudioCueCache();
+    Sandbox::ResetUIFoleyMetricsForTesting();
+    Engine::AudioManager::Init(4); // Small 4-voice pool to verify priority-255 stealing
+    Sandbox::RegisterUIButtonSounds();
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+
+    Engine::Scene scene("UIFoleyTest");
+    auto* go1 = scene.CreateGameObject("FoleyBtn1");
+    auto* btn1 = go1->AddComponent<Engine::UIButtonComponent>();
+    auto* go2 = scene.CreateGameObject("FoleyBtn2");
+    auto* btn2 = go2->AddComponent<Engine::UIButtonComponent>();
+    auto* goDisabled = scene.CreateGameObject("FoleyBtnDisabled");
+    auto* btnDisabled = goDisabled->AddComponent<Engine::UIButtonComponent>();
+    btnDisabled->Interactable = false;
+
+    Sandbox::UI::WidgetBuilder::WireVerticalFocus({ go1, go2 }, true);
+
+    // Initial focus assignment does not fire focus shift foley; navigating to a distinct button does
+    Engine::UIButtonComponent::SetFocusedButton(btn1);
+    EXPECT_EQ(Sandbox::GetUIFoleyPlayCountForTesting(), 0u);
+
+    Engine::Input::BeginFrame();
+    EXPECT_TRUE(Engine::UIButtonComponent::NavigateFocus(Engine::UIFocusDirection::Down, scene));
+    EXPECT_EQ(Sandbox::GetUIFoleyPlayCountForTesting(), 1u);
+    EXPECT_EQ(Sandbox::GetLastUIFoleyCueForTesting(), Sandbox::UIFoleyCue::FocusChanged);
+    EXPECT_GE(Engine::AudioManager::GetActiveVoiceCount(), 1u);
+
+    // Confirm click on interactable button
+    btn2->Click();
+    EXPECT_EQ(Sandbox::GetUIFoleyPlayCountForTesting(), 2u);
+    EXPECT_EQ(Sandbox::GetLastUIFoleyCueForTesting(), Sandbox::UIFoleyCue::Confirm);
+
+    // Clicking disabled button emits Blocked cue
+    btnDisabled->Click();
+    EXPECT_EQ(Sandbox::GetUIFoleyPlayCountForTesting(), 3u);
+    EXPECT_EQ(Sandbox::GetLastUIFoleyCueForTesting(), Sandbox::UIFoleyCue::Blocked);
+
+    // MenuOverlayStack Esc / UICancel triggers Cancel on cancellable overlay and Blocked on root overlay
+    Sandbox::UI::MenuOverlayStack stack;
+    Sandbox::UI::TitleMenuOverlay titleRoot;
+    Sandbox::UI::SettingsMenuOverlay settingsChild;
+    ASSERT_TRUE(stack.Push(&titleRoot, scene, false));
+    ASSERT_TRUE(stack.Push(&settingsChild, scene, true));
+
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, true);
+    EXPECT_TRUE(stack.Update(scene));
+    EXPECT_EQ(Sandbox::GetLastUIFoleyCueForTesting(), Sandbox::UIFoleyCue::Cancel);
+
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, false);
+    Engine::Input::BeginFrame();
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, true);
+    EXPECT_FALSE(stack.Update(scene));
+    EXPECT_EQ(Sandbox::GetLastUIFoleyCueForTesting(), Sandbox::UIFoleyCue::Blocked);
+
+    Engine::Input::SetKeyStateForTesting(SDL_SCANCODE_ESCAPE, false);
+    stack.Clear(&scene);
+
+    // Priority 255 verification: saturate 4 voices with low-priority looping SFX, then play a UI cue
+    Engine::AudioManager::StopBus(Engine::AudioBus::UI);
+    std::vector<uint8_t> dummyWav(44u + 1024u * 2u, 0u);
+    auto writeU16 = [&](size_t off, uint16_t v) {
+        dummyWav[off + 0] = static_cast<uint8_t>(v & 0xFFu);
+        dummyWav[off + 1] = static_cast<uint8_t>((v >> 8) & 0xFFu);
+    };
+    auto writeU32 = [&](size_t off, uint32_t v) {
+        dummyWav[off + 0] = static_cast<uint8_t>(v & 0xFFu);
+        dummyWav[off + 1] = static_cast<uint8_t>((v >> 8) & 0xFFu);
+        dummyWav[off + 2] = static_cast<uint8_t>((v >> 16) & 0xFFu);
+        dummyWav[off + 3] = static_cast<uint8_t>((v >> 24) & 0xFFu);
+    };
+    std::memcpy(dummyWav.data() + 0, "RIFF", 4);
+    writeU32(4, 36u + 2048u);
+    std::memcpy(dummyWav.data() + 8, "WAVE", 4);
+    std::memcpy(dummyWav.data() + 12, "fmt ", 4);
+    writeU32(16, 16u);
+    writeU16(20, 1u);
+    writeU16(22, 1u);
+    writeU32(24, 44100u);
+    writeU32(28, 88200u);
+    writeU16(32, 2u);
+    writeU16(34, 16u);
+    std::memcpy(dummyWav.data() + 36, "data", 4);
+    writeU32(40, 2048u);
+    auto lowClip = Engine::AudioClip::CreateFromMemory(dummyWav, "low_prio_filler.wav");
+    ASSERT_NE(lowClip, nullptr);
+
+    Engine::SoundPlayParams fillerParams;
+    fillerParams.Bus = Engine::AudioBus::SFX;
+    fillerParams.Loop = true;
+    fillerParams.Priority = 10;
+    std::vector<Engine::VoiceHandle> fillerHandles;
+    for (int i = 0; i < 4; ++i) {
+        fillerHandles.push_back(Engine::AudioManager::PlayOneShot(lowClip, fillerParams));
+    }
+    ASSERT_EQ(Engine::AudioManager::GetActiveVoiceCount(), 4u);
+
+    Sandbox::PlayUICue(Sandbox::UIFoleyCue::Confirm);
+    EXPECT_EQ(Engine::AudioManager::GetActiveVoiceCount(), 4u);
+    int aliveFillers = 0;
+    for (auto h : fillerHandles) {
+        if (Engine::AudioManager::IsVoicePlaying(h)) {
+            ++aliveFillers;
+        }
+    }
+    EXPECT_EQ(aliveFillers, 3);
+
+    Engine::AudioManager::Shutdown();
+    Sandbox::ClearAudioCueCache();
+    Sandbox::ResetUIFoleyMetricsForTesting();
+    Engine::UIButtonComponent::ClearFocus();
+    Engine::UIButtonComponent::ResetNavigationStateForTesting();
+    Engine::Time::Reset();
+}
+
 } // namespace
