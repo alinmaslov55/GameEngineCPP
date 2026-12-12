@@ -14,8 +14,16 @@ void RunTransitionService::RegisterFactories(RunSceneFactory runFactory, HubScen
     GetHubFactory() = std::move(hubFactory);
 }
 
+void RunTransitionService::RegisterStartMenuFactory(StartMenuFactory startMenuFactory) {
+    GetStartMenuFactory() = std::move(startMenuFactory);
+}
+
 bool RunTransitionService::HasFactories() noexcept {
     return static_cast<bool>(GetRunFactory()) && static_cast<bool>(GetHubFactory());
+}
+
+bool RunTransitionService::HasStartMenuFactory() noexcept {
+    return static_cast<bool>(GetStartMenuFactory());
 }
 
 bool RunTransitionService::StartNewRun(float fadeSeconds) {
@@ -36,8 +44,34 @@ bool RunTransitionService::StartRunWithSeed(uint64_t seed, float fadeSeconds) {
     return true;
 }
 
+bool RunTransitionService::ResumeActiveRun(uint64_t seed, float fadeSeconds) {
+    const auto& factory = GetRunFactory();
+    if (!factory) {
+        return false;
+    }
+    Engine::SceneManager::TransitionToScene([factory, seed]() {
+        auto runScene = factory(seed);
+        if (runScene) {
+            RunSessionManager::Get().RestoreActiveRunSnapshot(*runScene);
+        }
+        return runScene;
+    }, fadeSeconds);
+    return true;
+}
+
 bool RunTransitionService::ReturnToSanctuary(float fadeSeconds) {
     const auto& factory = GetHubFactory();
+    if (!factory) {
+        return false;
+    }
+    Engine::SceneManager::TransitionToScene([factory]() {
+        return factory();
+    }, fadeSeconds);
+    return true;
+}
+
+bool RunTransitionService::ReturnToStartMenu(float fadeSeconds) {
+    const auto& factory = GetStartMenuFactory();
     if (!factory) {
         return false;
     }
@@ -54,6 +88,11 @@ RunTransitionService::RunSceneFactory& RunTransitionService::GetRunFactory() {
 
 RunTransitionService::HubSceneFactory& RunTransitionService::GetHubFactory() {
     static HubSceneFactory instance;
+    return instance;
+}
+
+RunTransitionService::StartMenuFactory& RunTransitionService::GetStartMenuFactory() {
+    static StartMenuFactory instance;
     return instance;
 }
 

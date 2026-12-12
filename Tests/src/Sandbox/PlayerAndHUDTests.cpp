@@ -1094,4 +1094,151 @@ TEST(SandboxUnitTest, ActiveRunSnapshotCaptureSaveAndRestorePreservesExactMidRun
     Engine::Time::Reset();
 }
 
+TEST(SandboxUnitTest, SlotLifecycleNewGameSaveContinueLoadDeleteAndReturnToMenu) {
+    Engine::Time::Reset();
+    Engine::Input::Init();
+    Engine::SceneManager::Shutdown();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    if (!Engine::GameplayData::IsInitialized()) {
+        Engine::GameplayData::Init("Sandbox/assets/data");
+    }
+
+    const auto tempDir = std::filesystem::temp_directory_path() / "umbral_sav05_lifecycle_test";
+    std::error_code ec;
+    std::filesystem::remove_all(tempDir, ec);
+    Engine::SaveManager::SetSaveDirectoryOverride(tempDir);
+
+    auto& session = RunSessionManager::Get();
+    session.SlotIndex = 0;
+    session.Profile = Engine::PlayerProfileData{};
+    session.ResetRunTelemetry();
+
+    // 1. Empty directory -> CanContinue == false
+    EXPECT_FALSE(session.CanContinue());
+    EXPECT_EQ(session.ResolveContinueSlot(), -1);
+    EXPECT_FALSE(session.ContinueGame(0.04f));
+
+    // Seed initial scene so SceneManager::UpdateTransition has an active scene
+    auto bootScene = std::make_shared<Engine::Scene>("BootTemp");
+    Engine::SceneManager::LoadScene(bootScene);
+    bootScene->OnRuntimeStart();
+
+    // Simulate paused/blocked state right before StartNewGame -> transition must clear pause & block
+    Sandbox::UI::SimulationPauseStack::Acquire();
+    Engine::Input::SetGameplayInputBlocked(true);
+    EXPECT_FLOAT_EQ(Engine::Time::GetTimeScale(), 0.0f);
+
+    // 2. New Game on Slot 1 ("NightWatch") -> transitions to SanctuaryHub cleanly
+    ASSERT_TRUE(session.StartNewGame(1, "NightWatch", 0.04f));
+    EXPECT_FLOAT_EQ(Engine::Time::GetTimeScale(), 1.0f);
+    EXPECT_FALSE(Engine::Input::IsGameplayInputBlocked());
+    for (int i = 0; i < 8; ++i) {
+        Engine::SceneManager::UpdateTransition(1.0f / 60.0f);
+    }
+    auto hubScene = Engine::SceneManager::GetActiveScene();
+    ASSERT_NE(hubScene, nullptr);
+    EXPECT_EQ(hubScene->GetName(), "SanctuaryHub");
+    EXPECT_EQ(session.SlotIndex, 1u);
+    EXPECT_EQ(session.Profile.ProfileName, "NightWatch");
+    EXPECT_EQ(session.Profile.BankedAshes, 0ULL);
+    EXPECT_FALSE(session.Profile.ActiveRun.HasActiveRun);
+    EXPECT_TRUE(session.CanContinue());
+    EXPECT_EQ(session.ResolveContinueSlot(), 1);
+
+    // 3. Transition to AlphaRun on Slot 1, advance run state, and SaveCurrentGame
+    ASSERT_TRUE(RunTransitionService::StartRunWithSeed(777ULL, 0.04f));
+    for (int i = 0; i < 8; ++i) {
+        Engine::SceneManager::UpdateTransition(1.0f / 60.0f);
+    }
+    auto runScene = Engine::SceneManager::GetActiveScene();
+    ASSERT_NE(runScene, nullptr);
+    EXPECT_EQ(runScene->GetName(), "AlphaRun");
+
+    auto* player = Sandbox::SceneContext::GetPlayer(*runScene);
+    ASSERT_NE(player, nullptr);
+    auto* stats = player->GetComponent<Sandbox::PlayerStatsComponent>();
+    ASSERT_NE(stats, nullptr);
+    stats->Wood = 17;
+    Sandbox::WaveDirectorComponent* director = nullptr;
+    for (const auto& go : runScene->GetGameObjects()) {
+        if (go) {
+            if (auto* d = go->GetComponent<Sandbox::WaveDirectorComponent>()) {
+                director = d;
+                break;
+            }
+        }
+    }
+    ASSERT_NE(director, nullptr);
+    director->AdvanceClockForTest(75.0f);
+
+    ASSERT_TRUE(session.SaveCurrentGame(runScene.get()));
+    EXPECT_TRUE(session.Profile.ActiveRun.HasActiveRun);
+    EXPECT_EQ(session.Profile.ActiveRun.Wood, 17);
+    EXPECT_NEAR(session.Profile.ActiveRun.ElapsedSeconds, 75.0f, 1e-3f);
+
+    // 4. Create Slot 0 (hub-only, Ashes = 333) and LoadSlotAndEnter(0) -> swaps to SanctuaryHub on Slot 0
+    {
+        Engine::PlayerProfileData slot0;
+        slot0.ProfileName = "AshenZero";
+        slot0.BankedAshes = 333ULL;
+        slot0.LastSavedUnixSec = 10ULL;
+        ASSERT_TRUE(Engine::SaveManager::SaveProfileAtomic(0, slot0));
+    }
+    ASSERT_TRUE(session.LoadSlotAndEnter(0, 0.04f));
+    for (int i = 0; i < 8; ++i) {
+        Engine::SceneManager::UpdateTransition(1.0f / 60.0f);
+    }
+    auto loadedHub = Engine::SceneManager::GetActiveScene();
+    ASSERT_NE(loadedHub, nullptr);
+    EXPECT_EQ(loadedHub->GetName(), "SanctuaryHub");
+    EXPECT_EQ(session.SlotIndex, 0u);
+    EXPECT_EQ(session.Profile.BankedAshes, 333ULL);
+    EXPECT_EQ(session.ResolveContinueSlot(), 0);
+
+    // 5. Delete active Slot 0 -> clears stale state and Continue falls back to valid Slot 1
+    ASSERT_TRUE(session.DeleteSlot(0));
+    EXPECT_FALSE(Engine::SaveManager::HasProfile(0));
+    EXPECT_EQ(session.Profile.BankedAshes, 0ULL);
+    EXPECT_TRUE(session.CanContinue());
+    EXPECT_EQ(session.ResolveContinueSlot(), 1);
+
+    // 6. ContinueGame() resumes Slot 1 mid-run with exact Wood=17 & ElapsedSeconds=75.0f
+    ASSERT_TRUE(session.ContinueGame(0.04f));
+    for (int i = 0; i < 8; ++i) {
+        Engine::SceneManager::UpdateTransition(1.0f / 60.0f);
+    }
+    auto continuedRun = Engine::SceneManager::GetActiveScene();
+    ASSERT_NE(continuedRun, nullptr);
+    EXPECT_EQ(continuedRun->GetName(), "AlphaRun");
+    EXPECT_EQ(session.SlotIndex, 1u);
+    auto* resumedPlayer = Sandbox::SceneContext::GetPlayer(*continuedRun);
+    ASSERT_NE(resumedPlayer, nullptr);
+    EXPECT_EQ(resumedPlayer->GetComponent<Sandbox::PlayerStatsComponent>()->Wood, 17);
+
+    // 7. RegisterStartMenuFactory & ReturnToStartMenu
+    Sandbox::RunTransitionService::RegisterStartMenuFactory([]() {
+        return std::make_shared<Engine::Scene>("StartMenuMock");
+    });
+    EXPECT_TRUE(Sandbox::RunTransitionService::HasStartMenuFactory());
+    ASSERT_TRUE(Sandbox::RunTransitionService::ReturnToStartMenu(0.04f));
+    for (int i = 0; i < 8; ++i) {
+        Engine::SceneManager::UpdateTransition(1.0f / 60.0f);
+    }
+    ASSERT_NE(Engine::SceneManager::GetActiveScene(), nullptr);
+    EXPECT_EQ(Engine::SceneManager::GetActiveScene()->GetName(), "StartMenuMock");
+
+    Sandbox::RunTransitionService::RegisterStartMenuFactory(nullptr);
+    Engine::SceneManager::Shutdown();
+    Sandbox::UI::SimulationPauseStack::Reset();
+    session.SlotIndex = 0;
+    session.Profile = Engine::PlayerProfileData{};
+    session.SelectedWeaponId = "weapon_maul_t1";
+    session.SelectedRuneId = "rune_ignite";
+    session.NextRunSeed = 42ULL;
+    session.ResetRunTelemetry();
+    Engine::SaveManager::ClearSaveDirectoryOverride();
+    std::filesystem::remove_all(tempDir, ec);
+    Engine::Time::Reset();
+}
+
 } // namespace

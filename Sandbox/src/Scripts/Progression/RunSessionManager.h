@@ -3,8 +3,10 @@
 
 #include <Engine/Data/SaveManager.h>
 
+#include <chrono>
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace Engine {
 class GameObject;
@@ -16,6 +18,8 @@ namespace Sandbox {
 
 class RunSessionManager {
 public:
+    static constexpr uint32_t kMaxSaveSlots = 3;
+
     static RunSessionManager& Get() noexcept;
 
     Engine::PlayerProfileData Profile;
@@ -36,6 +40,15 @@ public:
     bool LoadOrCreateProfile(uint32_t slot = 0);
     bool SaveProfile() const;
 
+    bool StartNewGame(uint32_t slotIndex, std::string_view profileName = "", float fadeSeconds = 0.35f);
+    [[nodiscard]] int32_t ResolveContinueSlot() const;
+    [[nodiscard]] bool CanContinue() const;
+    bool ContinueGame(float fadeSeconds = 0.35f);
+    bool LoadSlotAndEnter(uint32_t slotIndex, float fadeSeconds = 0.35f);
+    bool SaveCurrentGame(Engine::Scene* activeScene);
+    bool SaveCurrentGameToSlot(uint32_t slotIndex, Engine::Scene* activeScene);
+    bool DeleteSlot(uint32_t slotIndex);
+
     [[nodiscard]] uint32_t GetRootRank(const std::string& rootId) const noexcept;
     [[nodiscard]] static uint64_t ComputeRootNextRankCost(const Engine::RootDefinition& def, uint32_t currentRank) noexcept;
     bool PurchaseRootRank(const std::string& rootId);
@@ -47,7 +60,15 @@ public:
 private:
     RunSessionManager() = default;
 
+    void ResetPlaytimeAnchor() noexcept;
+    void SyncPlaytimeAndTimestamp() noexcept;
+    static void PersistLastPlayedSlotIndex(int32_t slotIndex);
+    static void ResetTransientMenusAndPauseState() noexcept;
+    [[nodiscard]] static bool IsActiveRunScene(const Engine::Scene* scene);
     static bool ResolveRootDef(const std::string& rootId, Engine::RootDefinition& outDef);
+
+    std::chrono::steady_clock::time_point m_PlaytimeAnchor{};
+    bool m_HasPlaytimeAnchor = false;
 };
 
 } // namespace Sandbox

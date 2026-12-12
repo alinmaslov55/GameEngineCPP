@@ -299,7 +299,8 @@ std::shared_ptr<Engine::Scene> AlphaRunScene::CreateSanctuaryHubScene() {
     if (!Engine::GameplayData::IsInitialized()) {
         Engine::GameplayData::Init("Sandbox/assets/data");
     }
-    RunSessionManager::Get().LoadOrCreateProfile(0);
+    auto& session = RunSessionManager::Get();
+    session.LoadOrCreateProfile(session.SlotIndex);
 
     auto& cam = hub->GetCamera();
     cam.SetFOVDegrees(32.0f);

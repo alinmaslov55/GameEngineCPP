@@ -7,11 +7,15 @@
 #include "Scripts/Player/PlayerStatsComponent.h"
 #include "Scripts/Player/StatModifierRegistry.h"
 #include "Scripts/Progression/RunProgressionComponent.h"
+#include "Scripts/Progression/RunTransitionService.h"
 #include "Scripts/Runes/RuneCasterComponent.h"
+#include "Scripts/Sanctuary/SanctuaryStationComponent.h"
+#include "Scripts/UI/Overlays/SimulationPauseStack.h"
 #include "Scripts/Utils/SceneContext.h"
 #include "Scripts/Weapons/WeaponController.h"
 #include "Scripts/World/TorchComponent.h"
 
+#include <Engine/Core/Input/Input.h>
 #include <Engine/Data/GameplayData.h>
 #include <Engine/Data/GameplayDefinitions.h>
 #include <Engine/Physics/Components/Rigidbody2D.h>
@@ -20,9 +24,11 @@
 #include <Engine/Scene/ECS/Transform.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Terrain/Streaming/TerrainChunkManager.h>
+#include <Engine/UI/Widgets/UIButtonComponent.h>
 
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 #include <utility>
 
 namespace Sandbox {
@@ -66,6 +72,7 @@ bool RunSessionManager::LoadOrCreateProfile(uint32_t slot) {
         } else {
             Engine::SaveManager::ApplyAudioAndVideoSettings(Profile);
         }
+        ResetPlaytimeAnchor();
         return true;
     }
 
@@ -78,11 +85,162 @@ bool RunSessionManager::LoadOrCreateProfile(uint32_t slot) {
         Engine::SaveManager::ApplyUserSettings(userSettings);
     }
     Engine::SaveManager::SaveProfileAtomic(slot, Profile);
+    ResetPlaytimeAnchor();
     return false;
 }
 
 bool RunSessionManager::SaveProfile() const {
     return Engine::SaveManager::SaveProfileAtomic(SlotIndex, Profile);
+}
+
+bool RunSessionManager::StartNewGame(uint32_t slotIndex, std::string_view profileName, float fadeSeconds) {
+    SlotIndex = slotIndex;
+    Profile = Engine::PlayerProfileData{};
+    Profile.SchemaVersion = 2;
+    Profile.ProfileName = profileName.empty()
+        ? ("Slot " + std::to_string(slotIndex + 1))
+        : std::string(profileName);
+    SelectedWeaponId = "weapon_maul_t1";
+    SelectedRuneId = "rune_ignite";
+    NextRunSeed = 42ULL;
+    ActiveRunSeed = NextRunSeed;
+    Profile.SelectedWeaponId = SelectedWeaponId;
+    Profile.SelectedRuneId = SelectedRuneId;
+    Profile.NextRunSeed = NextRunSeed;
+    Profile.ActiveRun = Engine::ActiveRunSnapshot{};
+    ResetRunTelemetry();
+
+    const auto nowUnix = static_cast<uint64_t>(std::max<std::time_t>(0, std::time(nullptr)));
+    Profile.LastSavedUnixSec = nowUnix;
+    Profile.TotalPlaytimeSec = 0;
+
+    if (!SaveProfile()) {
+        return false;
+    }
+
+    PersistLastPlayedSlotIndex(static_cast<int32_t>(slotIndex));
+    ResetPlaytimeAnchor();
+    ResetTransientMenusAndPauseState();
+    return RunTransitionService::ReturnToSanctuary(fadeSeconds);
+}
+
+int32_t RunSessionManager::ResolveContinueSlot() const {
+    const auto slots = Engine::SaveManager::ListSlots(kMaxSaveSlots);
+
+    Engine::UserSettingsData settings;
+    if (Engine::SaveManager::LoadUserSettings(settings) &&
+        settings.LastPlayedSlotIndex >= 0 &&
+        static_cast<size_t>(settings.LastPlayedSlotIndex) < slots.size()) {
+        const auto& candidate = slots[static_cast<size_t>(settings.LastPlayedSlotIndex)];
+        if (candidate.Exists && !candidate.Corrupt) {
+            return settings.LastPlayedSlotIndex;
+        }
+    }
+
+    int32_t bestSlot = -1;
+    uint64_t bestTimestamp = 0;
+    for (const auto& slot : slots) {
+        if (!slot.Exists || slot.Corrupt) {
+            continue;
+        }
+        if (bestSlot < 0 || slot.LastSavedUnixSec > bestTimestamp) {
+            bestSlot = static_cast<int32_t>(slot.SlotIndex);
+            bestTimestamp = slot.LastSavedUnixSec;
+        }
+    }
+    return bestSlot;
+}
+
+bool RunSessionManager::CanContinue() const {
+    return ResolveContinueSlot() >= 0;
+}
+
+bool RunSessionManager::ContinueGame(float fadeSeconds) {
+    const int32_t slot = ResolveContinueSlot();
+    if (slot < 0) {
+        return false;
+    }
+    return LoadSlotAndEnter(static_cast<uint32_t>(slot), fadeSeconds);
+}
+
+bool RunSessionManager::LoadSlotAndEnter(uint32_t slotIndex, float fadeSeconds) {
+    Engine::PlayerProfileData loaded;
+    if (!Engine::SaveManager::LoadProfile(slotIndex, loaded)) {
+        return false;
+    }
+
+    SlotIndex = slotIndex;
+    Profile = std::move(loaded);
+    if (Profile.ProfileName.empty()) {
+        Profile.ProfileName = "Slot " + std::to_string(slotIndex + 1);
+    }
+    SelectedWeaponId = Profile.SelectedWeaponId.empty() ? "weapon_maul_t1" : Profile.SelectedWeaponId;
+    SelectedRuneId = Profile.SelectedRuneId.empty() ? "rune_ignite" : Profile.SelectedRuneId;
+    NextRunSeed = Profile.NextRunSeed > 0ULL ? Profile.NextRunSeed : 42ULL;
+    ResetRunTelemetry();
+
+    Engine::UserSettingsData settings;
+    if (Engine::SaveManager::LoadUserSettings(settings)) {
+        Engine::SaveManager::ApplyUserSettings(settings);
+    }
+    PersistLastPlayedSlotIndex(static_cast<int32_t>(slotIndex));
+    ResetPlaytimeAnchor();
+    ResetTransientMenusAndPauseState();
+
+    if (Profile.ActiveRun.HasActiveRun) {
+        return RunTransitionService::ResumeActiveRun(Profile.ActiveRun.RunSeed, fadeSeconds);
+    }
+    return RunTransitionService::ReturnToSanctuary(fadeSeconds);
+}
+
+bool RunSessionManager::SaveCurrentGame(Engine::Scene* activeScene) {
+    return SaveCurrentGameToSlot(SlotIndex, activeScene);
+}
+
+bool RunSessionManager::SaveCurrentGameToSlot(uint32_t slotIndex, Engine::Scene* activeScene) {
+    SlotIndex = slotIndex;
+    if (Profile.ProfileName.empty()) {
+        Profile.ProfileName = "Slot " + std::to_string(slotIndex + 1);
+    }
+    Profile.SelectedWeaponId = SelectedWeaponId;
+    Profile.SelectedRuneId = SelectedRuneId;
+    Profile.NextRunSeed = NextRunSeed;
+    SyncPlaytimeAndTimestamp();
+
+    if (IsActiveRunScene(activeScene)) {
+        CaptureActiveRunSnapshot(*activeScene);
+    } else {
+        Profile.ActiveRun = Engine::ActiveRunSnapshot{};
+    }
+
+    if (!SaveProfile()) {
+        return false;
+    }
+    PersistLastPlayedSlotIndex(static_cast<int32_t>(slotIndex));
+    return true;
+}
+
+bool RunSessionManager::DeleteSlot(uint32_t slotIndex) {
+    const bool deleted = Engine::SaveManager::DeleteProfile(slotIndex);
+
+    Engine::UserSettingsData settings;
+    if (Engine::SaveManager::LoadUserSettings(settings) &&
+        settings.LastPlayedSlotIndex == static_cast<int32_t>(slotIndex)) {
+        settings.LastPlayedSlotIndex = ResolveContinueSlot();
+        Engine::SaveManager::SaveUserSettingsAtomic(settings);
+    }
+
+    if (slotIndex == SlotIndex) {
+        Profile = Engine::PlayerProfileData{};
+        Profile.ProfileName = "Slot " + std::to_string(slotIndex + 1);
+        SelectedWeaponId = Profile.SelectedWeaponId;
+        SelectedRuneId = Profile.SelectedRuneId;
+        NextRunSeed = Profile.NextRunSeed;
+        ActiveRunSeed = NextRunSeed;
+        ResetRunTelemetry();
+        m_HasPlaytimeAnchor = false;
+    }
+    return deleted;
 }
 
 uint32_t RunSessionManager::GetRootRank(const std::string& rootId) const noexcept {
@@ -343,6 +501,65 @@ void RunSessionManager::BankRunSummary(float survivalSeconds, uint32_t enemiesSl
     Profile.BestSurvivalSeconds = std::max(Profile.BestSurvivalSeconds, secInt);
     Profile.ActiveRun = Engine::ActiveRunSnapshot{};
     SaveProfile();
+}
+
+void RunSessionManager::ResetPlaytimeAnchor() noexcept {
+    m_PlaytimeAnchor = std::chrono::steady_clock::now();
+    m_HasPlaytimeAnchor = true;
+}
+
+void RunSessionManager::SyncPlaytimeAndTimestamp() noexcept {
+    const auto now = std::chrono::steady_clock::now();
+    if (m_HasPlaytimeAnchor) {
+        const auto elapsedSec = std::chrono::duration_cast<std::chrono::seconds>(now - m_PlaytimeAnchor).count();
+        if (elapsedSec > 0) {
+            Profile.TotalPlaytimeSec += static_cast<uint64_t>(elapsedSec);
+            m_PlaytimeAnchor += std::chrono::seconds(elapsedSec);
+        }
+    } else {
+        m_PlaytimeAnchor = now;
+        m_HasPlaytimeAnchor = true;
+    }
+    const auto nowUnix = static_cast<uint64_t>(std::max<std::time_t>(0, std::time(nullptr)));
+    if (nowUnix > 0ULL) {
+        Profile.LastSavedUnixSec = nowUnix;
+    }
+}
+
+void RunSessionManager::PersistLastPlayedSlotIndex(int32_t slotIndex) {
+    Engine::UserSettingsData settings;
+    if (!Engine::SaveManager::LoadUserSettings(settings)) {
+        Engine::SaveManager::CaptureUserSettings(settings);
+    }
+    settings.LastPlayedSlotIndex = slotIndex;
+    Engine::SaveManager::SaveUserSettingsAtomic(settings);
+}
+
+void RunSessionManager::ResetTransientMenusAndPauseState() noexcept {
+    UI::SimulationPauseStack::Reset();
+    Engine::Input::SetGameplayInputBlocked(false);
+    Engine::UIButtonComponent::ClearFocus();
+}
+
+bool RunSessionManager::IsActiveRunScene(const Engine::Scene* scene) {
+    if (!scene) {
+        return false;
+    }
+    bool hasWaveDirector = false;
+    bool hasSanctuaryStation = false;
+    for (const auto& go : scene->GetGameObjects()) {
+        if (!go || go->IsPendingDestroy()) {
+            continue;
+        }
+        if (go->GetComponent<SanctuaryStationComponent>()) {
+            hasSanctuaryStation = true;
+            break;
+        }
+        if (go->GetComponent<WaveDirectorComponent>()) {
+            hasWaveDirector = true;
+        }
+    }
+    return hasWaveDirector && !hasSanctuaryStation;
 }
 
 bool RunSessionManager::ResolveRootDef(const std::string& rootId, Engine::RootDefinition& outDef) {

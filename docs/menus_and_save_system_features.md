@@ -86,7 +86,7 @@ A direct inspection of `Engine/` and `Sandbox/` shows a strong low-level foundat
 | **`UIX-07`** | **Confirmation Modal, Save Toast & Shared `SettingsMenuOverlay`** | Shared UI | **P1** | `DONE` | `ConfirmModalOverlay.h/.cpp`, `ToastNotificationOverlay.h/.cpp`, `SettingsMenuOverlay.h/.cpp`, `SaveManager.h/.cpp` |
 | **`SAV-03`** | **Global `user_settings.json` Split & `SaveSlotMetadata` API** | Save System | **P0** | `DONE` | `SaveManager.h/.cpp`, `RunSessionManager.cpp`, `RuntimeLayer.cpp`, `Input.h/.cpp` |
 | **`SAV-04`** | **Mid-Run `ActiveRunSnapshot` Serialization (Schema v2)** | Save System | **P0** | `DONE` | `SaveManager.h/.cpp`, `RunSessionManager.h/.cpp`, `RunProgressionComponent.cpp`, `WaveDirectorComponent.cpp`, `StructurePlacerComponent.cpp` |
-| **`SAV-05`** | **Slot Lifecycle API (`NewGame`, `Continue`, `Load`, `Save`, `Delete`)** | Save System | **P0** | `PARTIAL` | `RunSessionManager.h/.cpp`, `RunTransitionService.h/.cpp` |
+| **`SAV-05`** | **Slot Lifecycle API (`NewGame`, `Continue`, `Load`, `Save`, `Delete`)** | Save System | **P0** | `DONE` | `RunSessionManager.h/.cpp`, `RunTransitionService.h/.cpp`, `AlphaRunScene.cpp` |
 | **`SAV-06`** | **Multi-Slot Save/Load Browser UI (`SaveLoadMenuOverlay`)** | Save System | **P0** | `TODO` | `SaveLoadMenuOverlay.h/.cpp` *(new)*, `UIWidgetBuilder.h/.cpp` |
 | **`SAV-07`** | **Autosave Milestones & Clean Exit / PIE-Safe Shutdown** | Save System | **P1** | `PARTIAL` | `RunSessionManager.cpp`, `AlphaRunScene.cpp`, `EditorLayer.cpp`, `RuntimeLayer.cpp` |
 | **`MNU-01`** | **Standalone `StartMenuScene` & Distribution Boot Entrypoint** | Start Menu | **P0** | `PARTIAL` | `StartMenuScene.h/.cpp` *(new)*, `AlphaRunScene.cpp`, `RuntimeLayer.cpp`, `Sandbox/src/main.cpp` |
@@ -265,7 +265,7 @@ flowchart TD
   - Finishing or dying in a run clears `HasActiveRun` so the next **Continue** loads into `SanctuaryHub`.
 
 #### `SAV-05` — Slot Lifecycle API (`NewGame`, `Continue`, `Load`, `Save`, `Delete`)
-- **Status:** `PARTIAL` | **Priority:** `P0` | **Dependencies:** `SAV-04`
+- **Status:** `DONE` | **Priority:** `P0` | **Dependencies:** `SAV-04`
 - **Current State:** `RunSessionManager` has `LoadOrCreateProfile(slot)` and `SaveProfile()`; `RunTransitionService` has `StartNewRun()` and `ReturnToSanctuary()` ([RunTransitionService.cpp](../Sandbox/src/Scripts/Progression/RunTransitionService.cpp)). Missing: clean slot reset, `ContinueMostRecent()`, `LoadSlotAndTransition()`, `SaveCurrentState(scene)`, and `ReturnToStartMenu()`.
 - **Specification:**
   1. Extend `RunSessionManager`:
