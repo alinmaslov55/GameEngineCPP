@@ -35,6 +35,7 @@ bool IsImageExtension(const std::filesystem::path& path) {
 } // namespace
 
 void ContentBrowserPanel::SetRootDirectory(const std::filesystem::path& rootDirectory) {
+    ENGINE_TRACE_FUNC();
     m_BaseDirectory = rootDirectory;
     if (!std::filesystem::exists(m_BaseDirectory)) {
         ENGINE_INFO("Creating missing asset directory: '{}'", m_BaseDirectory.string());
@@ -42,6 +43,7 @@ void ContentBrowserPanel::SetRootDirectory(const std::filesystem::path& rootDire
     }
     m_CurrentDirectory = m_BaseDirectory;
     m_NeedsRefresh = true;
+    ENGINE_DEBUG("Asset Browser: Root directory set to '{}'", m_BaseDirectory.string());
 }
 
 void ContentBrowserPanel::Refresh() {
@@ -53,10 +55,14 @@ DioramaDropArchetype ContentBrowserPanel::GetDropArchetype() const {
 }
 
 void ContentBrowserPanel::SetDropArchetype(DioramaDropArchetype archetype) {
-    m_DropArchetype = archetype;
+    if (m_DropArchetype != archetype) {
+        m_DropArchetype = archetype;
+        ENGINE_DEBUG("Asset Browser: Drop archetype set to {}", static_cast<int>(m_DropArchetype));
+    }
 }
 
 void ContentBrowserPanel::RefreshEntries() {
+    ENGINE_TRACE_FUNC();
     m_CachedEntries.clear();
     m_LastScannedDirectory = m_CurrentDirectory;
     m_NeedsRefresh = false;
@@ -68,11 +74,13 @@ void ContentBrowserPanel::RefreshEntries() {
         : "assets";
 
     if (m_CurrentDirectory.empty()) {
+        ENGINE_WARN("Asset Browser: RefreshEntries skipped (empty directory)");
         return;
     }
 
     std::error_code ec;
     if (!std::filesystem::exists(m_CurrentDirectory, ec)) {
+        ENGINE_WARN("Asset Browser: Directory does not exist: '{}'", m_CurrentDirectory.string());
         return;
     }
 
@@ -87,8 +95,14 @@ void ContentBrowserPanel::RefreshEntries() {
         item.IsPrefab = (ToLowerASCII(item.Path.extension().string()) == ".prefab");
         if (item.IsImage) {
             item.Thumbnail = Engine::ResourceManager::Load<Engine::Texture>(item.ItemPath);
+            if (!item.Thumbnail || !item.Thumbnail->IsLoaded()) {
+                ENGINE_WARN("Asset Browser: Failed to load thumbnail texture '{}'", item.ItemPath);
+            }
         }
         m_CachedEntries.push_back(std::move(item));
+    }
+    if (ec) {
+        ENGINE_ERROR("Asset Browser: Directory iteration error in '{}': {}", m_CurrentDirectory.string(), ec.message());
     }
 
     std::sort(m_CachedEntries.begin(), m_CachedEntries.end(), [](const CachedAssetEntry& a, const CachedAssetEntry& b) {
@@ -97,6 +111,7 @@ void ContentBrowserPanel::RefreshEntries() {
         }
         return a.FilenameLower < b.FilenameLower;
     });
+    ENGINE_DEBUG("Asset Browser: Refreshed '{}' ({} entries)", m_CurrentDirectory.string(), m_CachedEntries.size());
 }
 
 void ContentBrowserPanel::OnImGuiRender(const std::shared_ptr<Engine::Scene>& activeScene, bool* pOpen) {
@@ -126,6 +141,7 @@ void ContentBrowserPanel::OnImGuiRender(const std::shared_ptr<Engine::Scene>& ac
     ImGui::SetNextItemWidth(160.0f);
     if (ImGui::InputTextWithHint("##AssetSearch", "Filter assets...", m_SearchFilter, sizeof(m_SearchFilter))) {
         m_CachedFilterLower = ToLowerASCII(m_SearchFilter);
+        ENGINE_TRACE("Asset Browser: Search filter updated to '{}'", m_SearchFilter);
     }
 
     ImGui::SameLine();
@@ -356,7 +372,12 @@ void ContentBrowserPanel::OnImGuiRender(const std::shared_ptr<Engine::Scene>& ac
                             m_LastStatusMessage = "Failed to save prefab: " + filename;
                             ENGINE_ERROR("Asset Browser: Failed to save prefab to '{}'", targetPath.string());
                         }
+                    } else {
+                        m_LastStatusMessage = "Failed to create prefab from " + go->GetName();
+                        ENGINE_ERROR("Asset Browser: Failed to create valid prefab from GameObject '{}'", go->GetName());
                     }
+                } else {
+                    ENGINE_WARN("Asset Browser: Dropped entity UUID {} no longer exists in active scene", droppedUUID);
                 }
             }
         }

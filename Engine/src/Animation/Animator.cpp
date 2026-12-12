@@ -29,6 +29,10 @@ bool Animator::IsPreviewPlaying() const noexcept {
 }
 
 void Animator::SetDirectionalScheme(DirectionalScheme scheme) noexcept {
+    if (m_DirectionalScheme != scheme) {
+        ENGINE_CORE_DEBUG("Animator: DirectionalScheme changed {} -> {}",
+                          static_cast<int>(m_DirectionalScheme), static_cast<int>(scheme));
+    }
     m_DirectionalScheme = scheme;
 }
 
@@ -37,6 +41,9 @@ DirectionalScheme Animator::GetDirectionalScheme() const noexcept {
 }
 
 void Animator::SetPlaybackSpeed(float speedMultiplier) noexcept {
+    if (speedMultiplier < 0.0f) {
+        ENGINE_CORE_WARN("Animator: Clamped negative playback speed {} -> 0.0", speedMultiplier);
+    }
     m_PlaybackSpeed = std::max(0.0f, speedMultiplier);
 }
 
@@ -45,6 +52,9 @@ float Animator::GetPlaybackSpeed() const noexcept {
 }
 
 void Animator::SetHysteresisDegrees(float degrees) noexcept {
+    if (degrees < 0.0f || degrees > 45.0f) {
+        ENGINE_CORE_WARN("Animator: Clamped hysteresis {} deg to [0.0, 45.0]", degrees);
+    }
     m_HysteresisDegrees = std::clamp(degrees, 0.0f, 45.0f);
 }
 
@@ -93,14 +103,17 @@ glm::vec2 Animator::GetEventSocketOffset(const AnimationEvent& ev) const noexcep
 }
 
 void Animator::OnPoolAcquire() {
+    ENGINE_CORE_TRACE_FUNC();
     ResetState();
 }
 
 void Animator::OnPoolRelease() {
+    ENGINE_CORE_TRACE_FUNC();
     ResetState();
 }
 
 void Animator::AddClip(const std::shared_ptr<AnimationClip>& clip) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!clip) {
         ENGINE_CORE_WARN("Animator: Attempted to add null AnimationClip");
         return;
@@ -222,6 +235,10 @@ void Animator::Play(std::string_view clipName) {
 }
 
 void Animator::Stop() noexcept {
+    ENGINE_CORE_TRACE_FUNC();
+    if (m_CurrentClip) {
+        ENGINE_CORE_DEBUG("Animator: Stopping clip '{}'", m_CurrentClipName);
+    }
     ResetState();
 }
 
@@ -230,25 +247,41 @@ void Animator::SetCurrentFrameIndex(uint32_t frameIndex) {
 }
 
 void Animator::SetPreviewPlaying(bool playing) {
-    if (playing && !m_CurrentClip && !m_Clips.empty()) {
-        Play(m_Clips.begin()->first);
+    if (playing && !m_CurrentClip) {
+        if (!m_Clips.empty()) {
+            Play(m_Clips.begin()->first);
+        } else {
+            ENGINE_CORE_WARN("Animator::SetPreviewPlaying(true) called with no clips registered");
+        }
+    }
+    if (m_IsPreviewPlaying != playing) {
+        ENGINE_CORE_DEBUG("Animator: Preview playing set to {}", playing);
     }
     m_IsPreviewPlaying = playing;
 }
 
 void Animator::ScrubToFrame(uint32_t frameIndex, bool triggerEvents) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!m_CurrentClip) {
+        ENGINE_CORE_WARN("Animator::ScrubToFrame called with no active clip");
         return;
     }
     const size_t frameCount = m_CurrentClip->GetFrameCount();
     if (frameCount == 0) {
+        ENGINE_CORE_WARN("Animator::ScrubToFrame: Active clip '{}' has 0 frames", m_CurrentClipName);
         return;
     }
 
+    if (frameIndex >= frameCount) {
+        ENGINE_CORE_WARN("Animator::ScrubToFrame: frameIndex {} clamped to {} for clip '{}'",
+                         frameIndex, frameCount - 1, m_CurrentClipName);
+    }
     m_IsPreviewPlaying = false;
     m_CurrentFrameIndex = std::min(frameIndex, static_cast<uint32_t>(frameCount - 1));
     m_CurrentTime = 0.0f;
     m_LastAppliedFrame = ~0u;
+    ENGINE_CORE_DEBUG("Animator: Scrubbed '{}' to frame {} (triggerEvents={})",
+                      m_CurrentClipName, m_CurrentFrameIndex, triggerEvents);
 
     if (triggerEvents) {
         TriggerFrameEvents(m_CurrentFrameIndex);
@@ -260,6 +293,7 @@ void Animator::SetCurrentFlipX(bool flipX) {
     if (m_CurrentFlipX == flipX) {
         return;
     }
+    ENGINE_CORE_TRACE("Animator: FlipX changed {} -> {}", m_CurrentFlipX, flipX);
     m_CurrentFlipX = flipX;
     if (auto* sr = ResolveSpriteRenderer()) {
         sr->SetFlipX(m_CurrentFlipX);
@@ -267,7 +301,9 @@ void Animator::SetCurrentFlipX(bool flipX) {
 }
 
 uint32_t Animator::AddEventListener(AnimEventCallback callback) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!callback) {
+        ENGINE_CORE_WARN("Animator::AddEventListener ignored null callback");
         return 0;
     }
     const uint32_t handle = m_NextListenerHandle++;
@@ -276,45 +312,55 @@ uint32_t Animator::AddEventListener(AnimEventCallback callback) {
     } else {
         m_EventListeners.push_back({ handle, std::move(callback), false });
     }
+    ENGINE_CORE_DEBUG("Animator: Added event listener handle {} (deferred={})", handle, m_EventDispatchDepth > 0);
     return handle;
 }
 
 bool Animator::RemoveEventListener(uint32_t handle) {
+    ENGINE_CORE_TRACE_FUNC();
     if (m_EventDispatchDepth > 0) {
         for (auto& entry : m_EventListeners) {
             if (entry.Handle == handle && !entry.PendingRemoval) {
                 entry.PendingRemoval = true;
                 m_EventListenersHavePendingRemovals = true;
+                ENGINE_CORE_DEBUG("Animator: Scheduled removal of event listener handle {}", handle);
                 return true;
             }
         }
         for (size_t i = 0; i < m_PendingAddListeners.size(); ++i) {
             if (m_PendingAddListeners[i].Handle == handle) {
                 m_PendingAddListeners.erase(m_PendingAddListeners.begin() + static_cast<ptrdiff_t>(i));
+                ENGINE_CORE_DEBUG("Animator: Removed pending event listener handle {}", handle);
                 return true;
             }
         }
+        ENGINE_CORE_WARN("Animator::RemoveEventListener: Handle {} not found", handle);
         return false;
     }
 
     for (size_t i = 0; i < m_EventListeners.size(); ++i) {
         if (m_EventListeners[i].Handle == handle) {
             m_EventListeners.erase(m_EventListeners.begin() + static_cast<ptrdiff_t>(i));
+            ENGINE_CORE_DEBUG("Animator: Removed event listener handle {}", handle);
             return true;
         }
     }
+    ENGINE_CORE_WARN("Animator::RemoveEventListener: Handle {} not found", handle);
     return false;
 }
 
 void Animator::ClearEventListeners() noexcept {
+    ENGINE_CORE_TRACE_FUNC();
     if (m_EventDispatchDepth > 0) {
         for (auto& entry : m_EventListeners) {
             entry.PendingRemoval = true;
         }
         m_PendingAddListeners.clear();
         m_EventListenersHavePendingRemovals = !m_EventListeners.empty();
+        ENGINE_CORE_DEBUG("Animator: Scheduled deferred clear of {} event listeners", m_EventListeners.size());
         return;
     }
+    ENGINE_CORE_DEBUG("Animator: Cleared {} event listeners", m_EventListeners.size());
     m_EventListeners.clear();
 }
 
@@ -425,6 +471,8 @@ void Animator::DispatchEvent(const AnimationEvent& ev) {
 
     const uint64_t startGen = m_PlayGeneration;
     const size_t initialCount = m_EventListeners.size();
+    ENGINE_CORE_DEBUG("Animator: Dispatching event '{}' on frame {} ({} listeners)",
+                      ev.EventID, ev.FrameIndex, initialCount);
     for (size_t i = 0; i < initialCount; ++i) {
         if (m_PlayGeneration != startGen) {
             break;
@@ -639,6 +687,8 @@ void Animator::ApplyResolvedState(std::string_view stateName,
     }
 
     if (resolvedClip.get() != m_CurrentClip.get() || forceRestart) {
+        ENGINE_CORE_DEBUG("Animator: Applying state '{}' -> clip '{}' (dir={}, flipX={}, forceRestart={})",
+                          stateName, resolvedClip->name, static_cast<int>(newDir), flipX, forceRestart);
         m_PlayGeneration++;
         m_CurrentClip = resolvedClip;
         m_CurrentClipName = resolvedClip->name;
@@ -657,6 +707,7 @@ void Animator::ApplyResolvedState(std::string_view stateName,
 void Animator::PlayState(std::string_view stateName, const glm::vec2& facingXZ, bool forceRestart) {
     if (m_IsOneShotPlaying && !forceRestart) {
         if (m_QueuedLoopState != stateName) {
+            ENGINE_CORE_TRACE("Animator: Queued loop state '{}' while OneShot '{}' plays", stateName, m_CurrentClipName);
             m_QueuedLoopState.assign(stateName.data(), stateName.size());
         }
         m_LastFacingXZ = facingXZ;
@@ -701,7 +752,10 @@ void Animator::PlayState(std::string_view stateName, const glm::vec2& facingXZ, 
 
 void Animator::PlayOneShot(std::string_view stateName, const glm::vec2& facingXZ,
                            std::string_view fallbackLoopState, int priority) {
+    ENGINE_CORE_TRACE_FUNC();
     if (m_IsOneShotPlaying && priority < m_OneShotPriority) {
+        ENGINE_CORE_DEBUG("Animator: Ignored OneShot '{}' (priority {} < active priority {})",
+                          stateName, priority, m_OneShotPriority);
         return;
     }
 
@@ -719,6 +773,8 @@ void Animator::PlayOneShot(std::string_view stateName, const glm::vec2& facingXZ
         return;
     }
 
+    ENGINE_CORE_DEBUG("Animator: Playing OneShot '{}' -> clip '{}' (dir={}, flipX={}, priority={}, fallback='{}')",
+                      stateName, resolvedClip->name, static_cast<int>(newDir), flipX, priority, fallbackLoopState);
     m_PlayGeneration++;
     m_IsOneShotPlaying = true;
     m_OneShotPriority = priority;
@@ -740,7 +796,11 @@ void Animator::PlayOneShot(std::string_view stateName, const glm::vec2& facingXZ
 }
 
 void Animator::Update(float deltaTime) {
-    if (!m_CurrentClip || !std::isfinite(deltaTime) || deltaTime <= 0.0f || !std::isfinite(m_PlaybackSpeed) || m_PlaybackSpeed <= 0.0f) {
+    if (!std::isfinite(deltaTime)) {
+        ENGINE_CORE_WARN("Animator::Update ignored non-finite deltaTime");
+        return;
+    }
+    if (!m_CurrentClip || deltaTime <= 0.0f || !std::isfinite(m_PlaybackSpeed) || m_PlaybackSpeed <= 0.0f) {
         return;
     }
 
@@ -811,6 +871,7 @@ void Animator::Update(float deltaTime) {
                 }
 
                 if (!returnState.empty()) {
+                    ENGINE_CORE_DEBUG("Animator: OneShot finished; returning to state '{}'", returnState);
                     ApplyResolvedState(returnState, m_LastFacingXZ, dir, flipX, nextClip, /*forceRestart=*/true);
                     return;
                 }
@@ -842,6 +903,8 @@ void Animator::Update(float deltaTime) {
     }
 
     if (iterations >= kMaxIterations && currentDuration > 0.0f) {
+        ENGINE_CORE_WARN("Animator::Update: Frame iteration cap ({}) reached on clip '{}'; clamping excess time",
+                         kMaxIterations, m_CurrentClipName);
         m_CurrentTime = std::fmod(m_CurrentTime, currentDuration);
     }
 
@@ -851,7 +914,11 @@ void Animator::Update(float deltaTime) {
 }
 
 bool Animator::UpdateTimeStepParallel(float deltaTime) {
-    if (!m_CurrentClip || !std::isfinite(deltaTime) || deltaTime <= 0.0f ||
+    if (!std::isfinite(deltaTime)) {
+        ENGINE_CORE_WARN("Animator::UpdateTimeStepParallel ignored non-finite deltaTime");
+        return true;
+    }
+    if (!m_CurrentClip || deltaTime <= 0.0f ||
         !std::isfinite(m_PlaybackSpeed) || m_PlaybackSpeed <= 0.0f) {
         return true;
     }
@@ -900,6 +967,8 @@ bool Animator::UpdateTimeStepParallel(float deltaTime) {
     }
 
     if (iterations >= kMaxIterations && currentDuration > 0.0f) {
+        ENGINE_CORE_WARN("Animator::UpdateTimeStepParallel: Frame iteration cap ({}) reached on clip '{}'; clamping excess time",
+                         kMaxIterations, m_CurrentClipName);
         m_CurrentTime = std::fmod(m_CurrentTime, currentDuration);
     }
 

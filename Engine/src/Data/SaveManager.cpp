@@ -63,6 +63,7 @@ static nlohmann::json ActiveRunToJson(const ActiveRunSnapshot& run) {
 static void ActiveRunFromJson(const nlohmann::json& j, ActiveRunSnapshot& out) {
     out = ActiveRunSnapshot{};
     if (!j.is_object()) {
+        ENGINE_CORE_WARN("SaveManager: ActiveRun JSON is not an object; using defaults");
         return;
     }
     out.HasActiveRun = JsonHelper::Get(j, "HasActiveRun", false);
@@ -153,10 +154,12 @@ static nlohmann::json ProfileToJson(const PlayerProfileData& p) {
 
 static bool ProfileFromJson(const nlohmann::json& j, PlayerProfileData& out) {
     if (!j.is_object()) {
+        ENGINE_CORE_WARN("SaveManager: Profile JSON is not an object");
         return false;
     }
     out.SchemaVersion = JsonHelper::Get(j, "SchemaVersion", 1u);
     if (j.contains("SchemaVersion") && j["SchemaVersion"].is_number_integer() && !j["SchemaVersion"].is_number_unsigned() && j["SchemaVersion"].get<int64_t>() < 0) {
+        ENGINE_CORE_WARN("SaveManager: Negative SchemaVersion clamped to 1");
         out.SchemaVersion = 1u;
     }
     if (j.contains("ProfileName") && j["ProfileName"].is_string() && !j["ProfileName"].get_ref<const std::string&>().empty()) {
@@ -250,6 +253,7 @@ static nlohmann::json UserSettingsToJson(const UserSettingsData& s) {
 
 static bool UserSettingsFromJson(const nlohmann::json& j, UserSettingsData& out) {
     if (!j.is_object()) {
+        ENGINE_CORE_WARN("SaveManager: UserSettings JSON is not an object");
         return false;
     }
     out.SchemaVersion = JsonHelper::Get(j, "SchemaVersion", 1u);
@@ -292,31 +296,38 @@ static bool UserSettingsFromJson(const nlohmann::json& j, UserSettingsData& out)
 }
 
 static bool TryLoadPayload(const std::filesystem::path& path, nlohmann::json& outPayload) {
+    ENGINE_CORE_TRACE_FUNC();
     namespace fs = std::filesystem;
     std::error_code ec;
     if (!fs::exists(path, ec) || !fs::is_regular_file(path, ec)) {
+        ENGINE_CORE_DEBUG("SaveManager::TryLoadPayload: Save file not found '{}'", path.string());
         return false;
     }
 
     std::ifstream inFile(path, std::ios::in | std::ios::binary);
     if (!inFile.is_open()) {
+        ENGINE_CORE_ERROR("SaveManager::TryLoadPayload: Failed to open '{}'", path.string());
         return false;
     }
 
     std::string content((std::istreambuf_iterator<char>(inFile)), std::istreambuf_iterator<char>());
     if (content.empty()) {
+        ENGINE_CORE_WARN("SaveManager::TryLoadPayload: Empty save file '{}'", path.string());
         return false;
     }
 
     nlohmann::json envelope = nlohmann::json::parse(content, nullptr, false);
     if (envelope.is_discarded() || !envelope.is_object()) {
+        ENGINE_CORE_WARN("SaveManager::TryLoadPayload: Corrupt JSON in '{}'", path.string());
         return false;
     }
 
     if (!envelope.contains("CRC32") || !envelope["CRC32"].is_number_unsigned()) {
+        ENGINE_CORE_WARN("SaveManager::TryLoadPayload: Missing unsigned 'CRC32' in '{}'", path.string());
         return false;
     }
     if (!envelope.contains("Payload") || !envelope["Payload"].is_object()) {
+        ENGINE_CORE_WARN("SaveManager::TryLoadPayload: Missing object 'Payload' in '{}'", path.string());
         return false;
     }
 
@@ -330,6 +341,7 @@ static bool TryLoadPayload(const std::filesystem::path& path, nlohmann::json& ou
         return false;
     }
 
+    ENGINE_CORE_DEBUG("SaveManager::TryLoadPayload: Verified '{}' (CRC32: 0x{:08X})", path.string(), actualCrc);
     outPayload = std::move(envelope["Payload"]);
     return true;
 }
@@ -337,11 +349,16 @@ static bool TryLoadPayload(const std::filesystem::path& path, nlohmann::json& ou
 static bool WritePayloadAtomicWithBackup(const std::string& baseName,
                                          const nlohmann::json& payloadJson,
                                          bool backupCurrentPrimary) {
+    ENGINE_CORE_TRACE_FUNC();
     namespace fs = std::filesystem;
     std::error_code ec;
     const fs::path saveDir = SaveManager::GetSaveDirectory();
     if (!fs::exists(saveDir, ec)) {
         fs::create_directories(saveDir, ec);
+        if (ec) {
+            ENGINE_CORE_ERROR("SaveManager: Failed to create save directory '{}': {}", saveDir.string(), ec.message());
+            return false;
+        }
     }
 
     const fs::path primaryPath = saveDir / (baseName + ".json");
@@ -428,6 +445,7 @@ template <typename DataT, typename FromJsonFn>
 static bool LoadWithBackupRecovery(const std::string& baseName,
                                    DataT& outData,
                                    FromJsonFn&& fromJson) {
+    ENGINE_CORE_TRACE_FUNC();
     namespace fs = std::filesystem;
     const fs::path saveDir = SaveManager::GetSaveDirectory();
     const fs::path primaryPath = saveDir / (baseName + ".json");
@@ -445,6 +463,7 @@ static bool LoadWithBackupRecovery(const std::string& baseName,
         WritePayloadAtomicWithBackup(baseName, payload, /*backupCurrentPrimary=*/false);
         return true;
     }
+    ENGINE_CORE_ERROR("SaveManager: Failed to load '{}' from both primary and backup", baseName);
     return false;
 }
 
@@ -462,22 +481,29 @@ std::filesystem::path SaveManager::GetSaveDirectory(std::string_view appName) {
         return p;
     }
 
+    ENGINE_CORE_WARN("SaveManager::GetSaveDirectory: SDL_GetPrefPath returned null; falling back to CWD/saves");
     return std::filesystem::current_path() / "saves";
 }
 
 void SaveManager::SetSaveDirectoryOverride(const std::filesystem::path& dir) {
+    ENGINE_CORE_TRACE_FUNC();
     s_DirectoryOverride = dir;
+    ENGINE_CORE_DEBUG("SaveManager: Directory override set to '{}'", dir.string());
 }
 
 void SaveManager::ClearSaveDirectoryOverride() {
+    ENGINE_CORE_TRACE_FUNC();
     s_DirectoryOverride.clear();
+    ENGINE_CORE_DEBUG("SaveManager: Directory override cleared");
 }
 
 bool SaveManager::SaveProfileAtomic(uint32_t slotIndex, const PlayerProfileData& data) {
+    ENGINE_CORE_TRACE_FUNC();
     return WritePayloadAtomicWithBackup("profile_" + std::to_string(slotIndex), ProfileToJson(data), /*backupCurrentPrimary=*/true);
 }
 
 bool SaveManager::LoadProfile(uint32_t slotIndex, PlayerProfileData& outData) {
+    ENGINE_CORE_TRACE_FUNC();
     return LoadWithBackupRecovery("profile_" + std::to_string(slotIndex), outData, ProfileFromJson);
 }
 
@@ -490,6 +516,7 @@ bool SaveManager::HasProfile(uint32_t slotIndex) {
 }
 
 bool SaveManager::DeleteProfile(uint32_t slotIndex) {
+    ENGINE_CORE_TRACE_FUNC();
     namespace fs = std::filesystem;
     std::error_code ec;
     const fs::path saveDir = GetSaveDirectory();
@@ -498,10 +525,12 @@ bool SaveManager::DeleteProfile(uint32_t slotIndex) {
     removedAny |= fs::remove(saveDir / (baseName + ".json"), ec);
     removedAny |= fs::remove(saveDir / (baseName + ".json.bak"), ec);
     removedAny |= fs::remove(saveDir / (baseName + ".json.tmp"), ec);
+    ENGINE_CORE_INFO("SaveManager: DeleteProfile slot {} (removedAny={})", slotIndex, removedAny);
     return removedAny;
 }
 
 SaveSlotMetadata SaveManager::ReadSlotMetadata(uint32_t slotIndex) {
+    ENGINE_CORE_TRACE_FUNC();
     namespace fs = std::filesystem;
     std::error_code ec;
     const fs::path saveDir = GetSaveDirectory();
@@ -554,16 +583,19 @@ SaveSlotMetadata SaveManager::ReadSlotMetadata(uint32_t slotIndex) {
     }
     payload.clear();
     if (hasBackup && TryLoadPayload(backupPath, payload) && populateFromPayload(payload, true)) {
+        ENGINE_CORE_WARN("SaveManager::ReadSlotMetadata: Loaded slot {} metadata from backup", slotIndex);
         return meta;
     }
 
     meta.Exists = true;
     meta.Corrupt = true;
     meta.RecoveredFromBackup = false;
+    ENGINE_CORE_ERROR("SaveManager::ReadSlotMetadata: Slot {} primary and backup are both corrupt", slotIndex);
     return meta;
 }
 
 std::vector<SaveSlotMetadata> SaveManager::ListSlots(uint32_t maxSlots) {
+    ENGINE_CORE_TRACE_FUNC();
     std::vector<SaveSlotMetadata> result;
     result.reserve(maxSlots);
     for (uint32_t i = 0; i < maxSlots; ++i) {
@@ -573,10 +605,12 @@ std::vector<SaveSlotMetadata> SaveManager::ListSlots(uint32_t maxSlots) {
 }
 
 bool SaveManager::SaveUserSettingsAtomic(const UserSettingsData& data) {
+    ENGINE_CORE_TRACE_FUNC();
     return WritePayloadAtomicWithBackup("user_settings", UserSettingsToJson(data), /*backupCurrentPrimary=*/true);
 }
 
 bool SaveManager::LoadUserSettings(UserSettingsData& outData) {
+    ENGINE_CORE_TRACE_FUNC();
     return LoadWithBackupRecovery("user_settings", outData, UserSettingsFromJson);
 }
 
@@ -588,6 +622,7 @@ bool SaveManager::HasUserSettings() {
 }
 
 bool SaveManager::DeleteUserSettings() {
+    ENGINE_CORE_TRACE_FUNC();
     namespace fs = std::filesystem;
     std::error_code ec;
     const fs::path saveDir = GetSaveDirectory();
@@ -595,10 +630,12 @@ bool SaveManager::DeleteUserSettings() {
     removedAny |= fs::remove(saveDir / "user_settings.json", ec);
     removedAny |= fs::remove(saveDir / "user_settings.json.bak", ec);
     removedAny |= fs::remove(saveDir / "user_settings.json.tmp", ec);
+    ENGINE_CORE_INFO("SaveManager: DeleteUserSettings (removedAny={})", removedAny);
     return removedAny;
 }
 
 void SaveManager::ApplyAudioAndVideoSettings(const PlayerProfileData& data) {
+    ENGINE_CORE_TRACE_FUNC();
     for (size_t i = 0; i < data.BusVolumes.size() && i < static_cast<size_t>(AudioBus::Count); ++i) {
         AudioManager::SetBusVolume(static_cast<AudioBus>(i), data.BusVolumes[i]);
     }
@@ -611,9 +648,12 @@ void SaveManager::ApplyAudioAndVideoSettings(const PlayerProfileData& data) {
     if (!data.CustomActionBindings.is_null() && !data.CustomActionBindings.empty()) {
         Input::DeserializeBindingsFromString(data.CustomActionBindings.dump());
     }
+    ENGINE_CORE_DEBUG("SaveManager: Applied profile audio/video settings (fullscreen={}, vsync={})",
+                      data.Fullscreen, data.VSync);
 }
 
 void SaveManager::CaptureAudioAndVideoSettings(PlayerProfileData& outData) {
+    ENGINE_CORE_TRACE_FUNC();
     for (size_t i = 0; i < outData.BusVolumes.size() && i < static_cast<size_t>(AudioBus::Count); ++i) {
         outData.BusVolumes[i] = AudioManager::GetBusVolume(static_cast<AudioBus>(i));
     }
@@ -631,9 +671,11 @@ void SaveManager::CaptureAudioAndVideoSettings(PlayerProfileData& outData) {
             ENGINE_CORE_WARN("SaveManager: Failed to parse serialized action bindings: {}", e.what());
         }
     }
+    ENGINE_CORE_DEBUG("SaveManager: Captured profile audio/video settings");
 }
 
 void SaveManager::ApplyUserSettings(const UserSettingsData& data) {
+    ENGINE_CORE_TRACE_FUNC();
     for (size_t i = 0; i < data.BusVolumes.size() && i < static_cast<size_t>(AudioBus::Count); ++i) {
         AudioManager::SetBusVolume(static_cast<AudioBus>(i), std::clamp(data.BusVolumes[i], 0.0f, 1.0f));
     }
@@ -658,9 +700,13 @@ void SaveManager::ApplyUserSettings(const UserSettingsData& data) {
             .PadButton = SDL_GAMEPAD_BUTTON_EAST
         });
     }
+    ENGINE_CORE_DEBUG("SaveManager: Applied user settings (scheme={}, preset={}, fullscreen={}, vsync={})",
+                      static_cast<int>(data.ControlScheme), static_cast<int>(data.KeyboardPreset),
+                      data.Fullscreen, data.VSync);
 }
 
 void SaveManager::CaptureUserSettings(UserSettingsData& outData) {
+    ENGINE_CORE_TRACE_FUNC();
     for (size_t i = 0; i < outData.BusVolumes.size() && i < static_cast<size_t>(AudioBus::Count); ++i) {
         outData.BusVolumes[i] = AudioManager::GetBusVolume(static_cast<AudioBus>(i));
     }
@@ -681,6 +727,8 @@ void SaveManager::CaptureUserSettings(UserSettingsData& outData) {
             ENGINE_CORE_WARN("SaveManager: Failed to parse serialized action bindings: {}", e.what());
         }
     }
+    ENGINE_CORE_DEBUG("SaveManager: Captured user settings (scheme={}, fullscreen={}, vsync={})",
+                      static_cast<int>(outData.ControlScheme), outData.Fullscreen, outData.VSync);
 }
 
 } // namespace Engine

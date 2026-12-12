@@ -2,6 +2,7 @@
 #include "Engine/Core/Jobs/JobSystem.h"
 #include "Engine/Audio/AudioClip.h"
 #include "Engine/Renderer/Textures/Texture.h"
+#include "Engine/Utils/Logger.h"
 
 #include <stb_image.h>
 #include <SDL3/SDL.h>
@@ -48,6 +49,7 @@ struct PendingTextureUpload {
 };
 
 std::string ResolveTextureDiskPath(const std::string& resolvedPath) {
+    ENGINE_CORE_TRACE_FUNC();
     if (resolvedPath.empty()) {
         return resolvedPath;
     }
@@ -99,9 +101,12 @@ std::atomic<bool> s_AsyncTextureLoadingEnabled{ true };
 
 static void QueueTextureGarbage(std::shared_ptr<Texture> tex) {
     if (!tex) return;
-    std::lock_guard lock(s_DeferredGarbageMutex);
-    s_DeferredTextureGarbage.push_back(std::move(tex));
-    s_DeferredGarbageCount.fetch_add(1, std::memory_order_release);
+    {
+        std::lock_guard lock(s_DeferredGarbageMutex);
+        s_DeferredTextureGarbage.push_back(std::move(tex));
+        s_DeferredGarbageCount.fetch_add(1, std::memory_order_release);
+    }
+    ENGINE_CORE_TRACE("ResourceManager: Queued failed placeholder texture for main-thread disposal");
 }
 
 static void DrainDeferredTextureGarbage() {
@@ -116,6 +121,7 @@ static void DrainDeferredTextureGarbage() {
         toDestroy = std::move(s_DeferredTextureGarbage);
         s_DeferredGarbageCount.store(0, std::memory_order_release);
     }
+    ENGINE_CORE_DEBUG("ResourceManager: Disposing {} deferred texture(s) on main thread", toDestroy.size());
     toDestroy.clear();
 }
 
@@ -228,6 +234,7 @@ std::string ToRelativePathWithRoot(const std::string& filepath, const std::files
 } // namespace
 
 void ResourceManager::SetAssetRoot(const std::filesystem::path& rootPath) {
+    ENGINE_CORE_TRACE_FUNC();
     std::error_code ec;
     std::filesystem::path canonicalPath = std::filesystem::weakly_canonical(rootPath, ec);
     std::filesystem::path normalizedRoot = ec ? rootPath.lexically_normal() : canonicalPath;
@@ -246,6 +253,7 @@ std::filesystem::path ResourceManager::GetAssetRoot() {
 }
 
 std::filesystem::path ResourceManager::DiscoverAssetRoot(const std::string& projectSubdir) {
+    ENGINE_CORE_TRACE_FUNC();
     std::error_code ec;
     std::filesystem::path cwd = std::filesystem::current_path(ec);
 
@@ -361,11 +369,15 @@ ResourceManager::ResolvedPathInfo ResourceManager::ResolvePathInfo(std::string_v
         if (existsOnDisk) {
             ENGINE_CORE_TRACE("ResourceManager: Cached path '{}' -> '{}' (key '{}')", filepath, resolved, key);
         }
+    } else {
+        ENGINE_CORE_WARN("ResourceManager: Path resolution cache reached 4096-entry limit; skipping non-existent path '{}'",
+                         filepath);
     }
     return info;
 }
 
 void ResourceManager::ClearPathCache() {
+    ENGINE_CORE_TRACE_FUNC();
     size_t prevCount = 0;
     {
         std::unique_lock lock(s_PathMutex);
@@ -381,6 +393,7 @@ uint64_t ResourceManager::GetPathCacheEpoch() noexcept {
 }
 
 void ResourceManager::SetAsyncTextureLoading(bool enabled) noexcept {
+    ENGINE_CORE_TRACE_FUNC();
     s_AsyncTextureLoadingEnabled.store(enabled, std::memory_order_release);
     ENGINE_CORE_INFO("ResourceManager: Async texture loading {}", enabled ? "enabled" : "disabled");
 }
@@ -390,6 +403,7 @@ bool ResourceManager::IsAsyncTextureLoadingEnabled() noexcept {
 }
 
 std::shared_ptr<Texture> ResourceManager::LoadTexture(std::string_view filepath) {
+    ENGINE_CORE_TRACE_FUNC();
     if (filepath.empty()) {
         ENGINE_CORE_WARN("ResourceManager::LoadTexture called with empty filepath");
         return nullptr;
@@ -428,6 +442,7 @@ std::shared_ptr<Texture> ResourceManager::LoadTexture(std::string_view filepath)
 }
 
 std::shared_ptr<Texture> ResourceManager::LoadTextureAsync(std::string_view filepath) {
+    ENGINE_CORE_TRACE_FUNC();
     if (filepath.empty()) {
         ENGINE_CORE_WARN("ResourceManager::LoadTextureAsync called with empty filepath");
         return nullptr;
@@ -523,6 +538,8 @@ std::shared_ptr<Texture> ResourceManager::LoadTextureAsync(std::string_view file
 
             if (ddsSucceeded) {
                 if (placeholderWeak.expired()) {
+                    ENGINE_CORE_DEBUG("ResourceManager::LoadTextureAsync: Placeholder expired before DDS upload for '{}'",
+                                      cacheKey);
                     return;
                 }
                 ENGINE_CORE_DEBUG("ResourceManager::LoadTextureAsync decoded DDS '{}' ({}x{}, mips={})", actualDiskPath, dds.Width, dds.Height, dds.MipCount);
@@ -567,6 +584,7 @@ std::shared_ptr<Texture> ResourceManager::LoadTextureAsync(std::string_view file
         }
 
         if (placeholderWeak.expired()) {
+            ENGINE_CORE_DEBUG("ResourceManager::LoadTextureAsync: Placeholder expired before upload for '{}'", cacheKey);
             return;
         }
 
@@ -625,6 +643,8 @@ size_t ResourceManager::ProcessPendingUploads(uint32_t maxUploads) {
             } else if (upload.PixelData) {
                 target->PopulateFromData(upload.Width, upload.Height, upload.BPP, upload.PixelData.get());
             }
+        } else {
+            ENGINE_CORE_TRACE("ResourceManager::ProcessPendingUploads: Skipped expired texture target");
         }
         upload.PixelData.reset();
         upload.CompressedPayload.clear();
@@ -634,6 +654,7 @@ size_t ResourceManager::ProcessPendingUploads(uint32_t maxUploads) {
 }
 
 void ResourceManager::WaitForPendingUploads() {
+    ENGINE_CORE_TRACE_FUNC();
     const uint32_t initialActive = s_ActiveAsyncLoads.load(std::memory_order_acquire);
     if (initialActive > 0) {
         ENGINE_CORE_INFO("ResourceManager: Waiting for {} active async texture loads to finish...", initialActive);
@@ -685,6 +706,7 @@ std::shared_ptr<Texture> ResourceManager::Load<Texture>(std::string_view filepat
 
 template<>
 void ResourceManager::ClearType<Texture>() {
+    ENGINE_CORE_TRACE_FUNC();
     WaitForPendingUploads();
     std::unique_lock lock(AssetCache<Texture>::mutex);
     auto& cache = AssetCache<Texture>::data;

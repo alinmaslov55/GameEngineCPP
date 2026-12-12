@@ -7,7 +7,10 @@
 namespace Engine {
 
 UIPanel::UIPanel(const UIRectTransform& rect, const glm::vec4& col, const std::shared_ptr<Texture>& tex)
-    : rectTransform(rect), useRectTransform(true), color(col), texture(tex) {}
+    : rectTransform(rect), useRectTransform(true), color(col), texture(tex) {
+    ENGINE_CORE_DEBUG("UIPanel created (rect) size=({:.1f}, {:.1f}) (hasTexture={})",
+                      rect.Size.x, rect.Size.y, static_cast<bool>(tex));
+}
 
 UIPanel::UIPanel(const glm::vec2& pos, const glm::vec2& sz, const glm::vec4& col)
     : position(pos), size(sz), color(col), useRectTransform(false) {
@@ -35,6 +38,13 @@ float UIPanel::BorderBottom() const noexcept {
 }
 
 void UIPanel::GenerateQuads(const glm::vec2& resolvedPos, const glm::vec2& resolvedSize, float borderScale, std::vector<UIQuad>& outQuads) const {
+    if (!std::isfinite(resolvedPos.x) || !std::isfinite(resolvedPos.y) ||
+        !std::isfinite(resolvedSize.x) || !std::isfinite(resolvedSize.y) ||
+        !std::isfinite(borderScale)) {
+        ENGINE_CORE_WARN("UIPanel::GenerateQuads ignored non-finite layout (pos=({}, {}), size=({}, {}), borderScale={})",
+                         resolvedPos.x, resolvedPos.y, resolvedSize.x, resolvedSize.y, borderScale);
+        return;
+    }
     if (resolvedSize.x <= 0.0f || resolvedSize.y <= 0.0f) {
         return;
     }
@@ -297,6 +307,7 @@ void UIPanel::GenerateQuads(const glm::vec2& resolvedPos, const glm::vec2& resol
         return;
     }
 
+    ENGINE_CORE_WARN("UIPanel::GenerateQuads: Unknown UIRenderMode ({})", static_cast<int>(renderMode));
     return;
 }
 

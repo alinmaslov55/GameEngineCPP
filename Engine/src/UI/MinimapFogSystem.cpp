@@ -2,6 +2,7 @@
 #include "Engine/Scene/Scene.h"
 #include "Engine/Scene/Components/LightComponents.h"
 #include "Engine/Scene/ECS/GameObject.h"
+#include "Engine/Utils/Logger.h"
 #include <algorithm>
 #include <cmath>
 
@@ -23,15 +24,19 @@ namespace {
 } // namespace
 
 MinimapFogSystem::MinimapFogSystem() {
+    ENGINE_CORE_TRACE_FUNC();
     m_ToroidalGrid.resize(TextureSize * TextureSize);
     m_DisplayBuffer.resize(TextureSize * TextureSize * 4, 0);
 
     // Create GPU texture (safe even in headless mode without GL context)
     m_FogTexture = std::make_shared<Texture>(TextureSize, TextureSize, m_DisplayBuffer.data(), /*linearFilter=*/true, /*repeatWrap=*/false);
     Reset();
+    ENGINE_CORE_DEBUG("MinimapFogSystem initialized ({}x{} toroidal grid, texel={}m)",
+                      TextureSize, TextureSize, TexelWorldSize);
 }
 
 void MinimapFogSystem::Reset() {
+    ENGINE_CORE_TRACE_FUNC();
     for (auto& cell : m_ToroidalGrid) {
         cell.BiomeColorID = BiomeToColorID(BiomeType::BlackwoodThickets);
         cell.Discovered = 0;
@@ -47,6 +52,7 @@ void MinimapFogSystem::Reset() {
     m_HasUpdatedOnce = false;
     m_LastTorchRadius = -1.0f;
     m_LastLightsHash = 0;
+    ENGINE_CORE_DEBUG("MinimapFogSystem::Reset: Cleared fog discovery grid and active POI pins");
 }
 
 uint8_t MinimapFogSystem::BiomeToColorID(BiomeType biome) noexcept {
@@ -75,6 +81,11 @@ void MinimapFogSystem::Update(const glm::vec2& viewerWorldXZ,
                              float heroTorchRadius,
                              const std::vector<glm::vec3>& lightSources,
                              const WorldBiomeGenerator* biomeGen) {
+    if (!std::isfinite(viewerWorldXZ.x) || !std::isfinite(viewerWorldXZ.y) || !std::isfinite(heroTorchRadius)) {
+        ENGINE_CORE_WARN("MinimapFogSystem::Update ignored non-finite input (viewer=({}, {}), torchRadius={})",
+                         viewerWorldXZ.x, viewerWorldXZ.y, heroTorchRadius);
+        return;
+    }
     const glm::ivec2 newCenter = WorldToGridCoord(viewerWorldXZ);
     const glm::ivec2 oldCenter = m_CurrentGridCenter;
     const uint64_t lightsHash = HashLightSources(lightSources);
@@ -105,6 +116,8 @@ void MinimapFogSystem::Update(const glm::vec2& viewerWorldXZ,
 
         // If moved more than the full window, reset all cells
         if (std::abs(deltaX) >= static_cast<int>(TextureSize) || std::abs(deltaZ) >= static_cast<int>(TextureSize)) {
+            ENGINE_CORE_DEBUG("MinimapFogSystem: Viewer jumped ({}, {}) texels; resetting toroidal fog window to ({}, {})",
+                              deltaX, deltaZ, newCenter.x, newCenter.y);
             for (int rz = -128; rz < 128; ++rz) {
                 for (int rx = -128; rx < 128; ++rx) {
                     const glm::ivec2 gCoord(newCenter.x + rx, newCenter.y + rz);
@@ -214,6 +227,11 @@ void MinimapFogSystem::Update(const glm::vec2& viewerWorldXZ,
 }
 
 void MinimapFogSystem::StampExploration(const glm::vec2& worldXZ, float radiusMeters, bool isLiveLit) {
+    if (!std::isfinite(worldXZ.x) || !std::isfinite(worldXZ.y) || !std::isfinite(radiusMeters)) {
+        ENGINE_CORE_WARN("MinimapFogSystem::StampExploration ignored non-finite input (pos=({}, {}), radius={})",
+                         worldXZ.x, worldXZ.y, radiusMeters);
+        return;
+    }
     if (radiusMeters <= 0.0f) return;
 
     const float radSq = radiusMeters * radiusMeters;
@@ -260,6 +278,11 @@ bool MinimapFogSystem::IsInActiveWindow(const glm::ivec2& gridCoord) const noexc
 }
 
 void MinimapFogSystem::SetBiomeAtWorld(const glm::vec2& worldXZ, BiomeType biome) {
+    if (!std::isfinite(worldXZ.x) || !std::isfinite(worldXZ.y)) {
+        ENGINE_CORE_WARN("MinimapFogSystem::SetBiomeAtWorld ignored non-finite worldXZ ({}, {})",
+                         worldXZ.x, worldXZ.y);
+        return;
+    }
     const glm::ivec2 gCoord = WorldToGridCoord(worldXZ);
     if (!IsInActiveWindow(gCoord)) return;
     const glm::ivec2 tCoord = GridToToroidalTexel(gCoord);
@@ -304,6 +327,13 @@ glm::vec2 MinimapFogSystem::ProjectAndClampPOIPin(const glm::vec2& poiWorldXZ,
                                                   const glm::vec2& viewerWorldXZ,
                                                   float maxWorldRadius,
                                                   bool& outIsClamped) noexcept {
+    if (!std::isfinite(poiWorldXZ.x) || !std::isfinite(poiWorldXZ.y) ||
+        !std::isfinite(viewerWorldXZ.x) || !std::isfinite(viewerWorldXZ.y) ||
+        !std::isfinite(maxWorldRadius) || maxWorldRadius <= 0.0f) {
+        ENGINE_CORE_WARN("MinimapFogSystem::ProjectAndClampPOIPin ignored invalid input (maxWorldRadius={})", maxWorldRadius);
+        outIsClamped = false;
+        return glm::vec2(0.0f);
+    }
     // -Z in 3D world (North) maps to +Y (upper half) on the minimap
     const glm::vec2 delta(poiWorldXZ.x - viewerWorldXZ.x, viewerWorldXZ.y - poiWorldXZ.y);
     const float dist = glm::length(delta);

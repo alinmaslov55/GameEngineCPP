@@ -154,6 +154,7 @@ void ApplyBaselineGLState() noexcept {
 } // namespace
 
 void Renderer::Init() {
+    ENGINE_CORE_TRACE_FUNC();
     ENGINE_CORE_INFO("Initializing Renderer (3D Depth Buffering + CPU GL State Cache)...");
     s_State.Reset();
 
@@ -171,6 +172,9 @@ void Renderer::Init() {
             s_SupportedTextureUnits = std::clamp<uint32_t>(
                 static_cast<uint32_t>(maxCombinedUnits), 1u, MaxTextureUnits);
         }
+    } else {
+        ENGINE_CORE_WARN("Renderer::Init: glGetIntegerv unavailable; using default viewport and {} texture units",
+                         s_SupportedTextureUnits);
     }
     if (glad_glGetFloatv != nullptr) {
         GLfloat range[2] = { 1.0f, 1.0f };
@@ -181,6 +185,13 @@ void Renderer::Init() {
     }
 
     ApplyBaselineGLState();
+
+    ENGINE_CORE_DEBUG("Renderer::Init: SupportedTextureUnits={}, LineWidthRange=[{:.2f}, {:.2f}], PointLightUBO={}B, SceneUBO={}B",
+                      s_SupportedTextureUnits,
+                      s_State.AliasedLineWidthRange[0],
+                      s_State.AliasedLineWidthRange[1],
+                      sizeof(PointLightUBOBlock),
+                      sizeof(SceneUBOBlock));
 
     s_HasUploadedPointLights = false;
     s_PointLightUploadCount = 0;
@@ -204,6 +215,9 @@ void Renderer::Init() {
 }
 
 void Renderer::Shutdown() {
+    ENGINE_CORE_TRACE_FUNC();
+    ENGINE_CORE_DEBUG("Renderer::Shutdown: Session UBO uploads (PointLight={}, Scene={})",
+                      s_PointLightUploadCount, s_SceneUBOUploadCount);
     s_SceneUBO.reset();
     s_HasUploadedSceneUBO = false;
     s_SceneUBOUploadCount = 0;

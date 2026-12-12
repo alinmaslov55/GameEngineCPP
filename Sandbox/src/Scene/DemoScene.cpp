@@ -53,6 +53,8 @@ static DemoBootstrapperRegistrar s_DemoBootstrapperRegistrar;
 } // namespace
 
 std::shared_ptr<Engine::Scene> DemoScene::CreateVillageScene() {
+    ENGINE_TRACE_FUNC();
+    ENGINE_DEBUG("DemoScene: Creating Cult Diorama Clearing village scene");
     auto editorScene = std::make_shared<Engine::Scene>("Cult Diorama Clearing");
     auto& cam = editorScene->GetCamera();
     cam.SetFOVDegrees(32.0f);
@@ -133,6 +135,9 @@ std::shared_ptr<Engine::Scene> DemoScene::CreateVillageScene() {
     Engine::GameObject* mapObject = editorScene->CreateGameObject("Map");
     auto* tilemap = mapObject->AddComponent<Engine::Tilemap>(14, 14);
     auto groundAtlas = Engine::ResourceManager::Load<Engine::Texture>("assets/diorama/ground_atlas.png");
+    if (!groundAtlas || !groundAtlas->IsLoaded()) {
+        ENGINE_WARN("DemoScene: Failed to load ground atlas 'assets/diorama/ground_atlas.png'");
+    }
 
     tilemap->tileSet->AddTile(1, MakeQuadrantTile(groundAtlas, 0, 1));
     tilemap->tileSet->AddTile(2, MakeQuadrantTile(groundAtlas, 1, 1));
@@ -350,6 +355,9 @@ std::shared_ptr<Engine::Scene> DemoScene::CreateVillageScene() {
     );
 
     auto fontTexture = Engine::ResourceManager::Load<Engine::Texture>("font_atlas.png");
+    if (!fontTexture || !fontTexture->IsLoaded()) {
+        ENGINE_WARN("DemoScene: Failed to load HUD font atlas 'font_atlas.png'");
+    }
     auto mainFont = std::make_shared<Engine::Font>();
     mainFont->atlasTexture = fontTexture;
 
@@ -379,25 +387,34 @@ std::shared_ptr<Engine::Scene> DemoScene::CreateVillageScene() {
     std::error_code villageEc;
     if (!std::filesystem::exists(resolvedVillagePath, villageEc)) {
         Engine::SceneSerializer serializer(editorScene);
-        serializer.Serialize("Village.scene");
+        if (serializer.Serialize("Village.scene")) {
+            ENGINE_INFO("DemoScene: Saved initial 'Village.scene' to disk");
+        } else {
+            ENGINE_ERROR("DemoScene: Failed to serialize initial 'Village.scene'");
+        }
     }
 
     return editorScene;
 }
 
 void DemoScene::BindRuntimeGameplayScripts(const std::shared_ptr<Engine::Scene>& runtimeScene) {
+    ENGINE_TRACE_FUNC();
     if (!runtimeScene) {
+        ENGINE_WARN("DemoScene::BindRuntimeGameplayScripts called with null scene");
         return;
     }
 
     if (!Engine::GameplayData::IsInitialized()) {
+        ENGINE_INFO("DemoScene: Initializing GameplayData from 'Sandbox/assets/data'");
         Engine::GameplayData::Init("Sandbox/assets/data");
     }
 
+    bool boundPlayer = false;
     {
         Engine::Scene::ScopedIterationGuard iterGuard(*runtimeScene);
         for (const auto& goPtr : runtimeScene->GetGameObjects()) {
             if (goPtr->GetName() == "Player") {
+                boundPlayer = true;
                 if (auto* rb = goPtr->GetComponent<Engine::Rigidbody2D>()) {
                     rb->UseTerrainFriction = true;
                 }
@@ -427,8 +444,13 @@ void DemoScene::BindRuntimeGameplayScripts(const std::shared_ptr<Engine::Scene>&
                 };
                 ensureChildSocket("TorchSocket");
                 ensureChildSocket("WeaponSocket");
+                ENGINE_DEBUG("DemoScene: Bound PlayerController, WeaponController, Camera, and sockets on Player");
             }
         }
+    }
+    if (!boundPlayer) {
+        ENGINE_WARN("DemoScene: No 'Player' entity found in '{}' while binding runtime scripts",
+                    runtimeScene->GetName());
     }
 }
 

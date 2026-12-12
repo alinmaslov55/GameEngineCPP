@@ -12,6 +12,7 @@
 namespace Engine {
 
 SpriteAtlas::SpriteAtlas(const std::string& jsonPath) {
+    ENGINE_CORE_TRACE_FUNC();
     const auto info = ResourceManager::ResolvePathInfo(jsonPath);
     m_Filepath = info.ResolvedPath;
 
@@ -27,11 +28,14 @@ SpriteAtlas::SpriteAtlas(const std::string& jsonPath) {
 }
 
 std::shared_ptr<SpriteAtlas> SpriteAtlas::LoadFromJSON(const std::string& jsonPath) {
+    ENGINE_CORE_TRACE_FUNC();
     return ResourceManager::Load<SpriteAtlas>(jsonPath);
 }
 
 std::shared_ptr<SpriteAtlas> SpriteAtlas::LoadFromJSON(const std::string& jsonPath, const std::shared_ptr<Texture>& customTexture) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!customTexture) {
+        ENGINE_CORE_DEBUG("SpriteAtlas::LoadFromJSON: No custom texture for '{}'; delegating to ResourceManager", jsonPath);
         return LoadFromJSON(jsonPath);
     }
 
@@ -50,12 +54,14 @@ std::shared_ptr<SpriteAtlas> SpriteAtlas::LoadFromJSON(const std::string& jsonPa
     if (atlas->ParseJSON(buffer.str(), info.ResolvedPath, customTexture)) {
         return atlas;
     }
+    ENGINE_CORE_WARN("SpriteAtlas::LoadFromJSON: Failed to parse '{}'", info.ResolvedPath);
     return nullptr;
 }
 
 std::shared_ptr<SpriteAtlas> SpriteAtlas::CreateFromJSONString(const std::string& jsonString,
                                                              const std::shared_ptr<Texture>& customTexture,
                                                              const std::string& basePath) {
+    ENGINE_CORE_TRACE_FUNC();
     auto atlas = std::make_shared<SpriteAtlas>();
     atlas->m_Filepath = basePath;
     if (atlas->ParseJSON(jsonString, basePath, customTexture)) {
@@ -67,6 +73,7 @@ std::shared_ptr<SpriteAtlas> SpriteAtlas::CreateFromJSONString(const std::string
 bool SpriteAtlas::ParseJSON(const std::string& jsonString,
                             const std::string& basePath,
                             const std::shared_ptr<Texture>& customTexture) {
+    ENGINE_CORE_TRACE_FUNC();
     nlohmann::json root;
     try {
         root = nlohmann::json::parse(jsonString);
@@ -93,6 +100,9 @@ bool SpriteAtlas::ParseJSON(const std::string& jsonString,
             imagePath = imageRel;
         }
         m_AtlasTexture = ResourceManager::Load<Texture>(imagePath.string());
+        if (!m_AtlasTexture) {
+            ENGINE_CORE_WARN("SpriteAtlas: Failed to load backing texture '{}' for '{}'", imagePath.string(), basePath);
+        }
     }
 
     // 2. Resolve texture dimensions (W, H)
@@ -140,8 +150,14 @@ bool SpriteAtlas::ParseJSON(const std::string& jsonString,
         }
     }
 
-    if (texWidth <= 0.0f) texWidth = 1024.0f;
-    if (texHeight <= 0.0f) texHeight = 1024.0f;
+    if (texWidth <= 0.0f) {
+        ENGINE_CORE_WARN("SpriteAtlas: Could not resolve atlas width for '{}'; defaulting to 1024", basePath);
+        texWidth = 1024.0f;
+    }
+    if (texHeight <= 0.0f) {
+        ENGINE_CORE_WARN("SpriteAtlas: Could not resolve atlas height for '{}'; defaulting to 1024", basePath);
+        texHeight = 1024.0f;
+    }
 
     m_Frames.clear();
     m_FrameNames.clear();
@@ -231,6 +247,9 @@ bool SpriteAtlas::ParseJSON(const std::string& jsonString,
     }
 
     std::sort(m_FrameNames.begin(), m_FrameNames.end());
+    if (m_Frames.empty()) {
+        ENGINE_CORE_WARN("SpriteAtlas: Loaded '{}' with 0 frames", basePath);
+    }
     ENGINE_CORE_INFO("SpriteAtlas: Successfully loaded '{}' ({} frames, texture: {}x{})",
                      basePath, m_Frames.size(), static_cast<int>(texWidth), static_cast<int>(texHeight));
     return true;

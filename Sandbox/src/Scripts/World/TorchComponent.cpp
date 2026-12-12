@@ -21,6 +21,7 @@
 #include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/ECS/Transform.h>
+#include <Engine/Utils/Logger.h>
 
 #include <algorithm>
 #include <cmath>
@@ -47,6 +48,7 @@ TorchComponent* TorchComponent::FindOnEntityOrChildren(Engine::GameObject* entit
 }
 
 void TorchComponent::Awake() {
+    ENGINE_TRACE_FUNC();
     Engine::Input::BindActionIfUnbound("StokeTorch", {
         .PrimaryKey = SDL_SCANCODE_F,
         .SecondaryKey = SDL_SCANCODE_UNKNOWN,
@@ -54,18 +56,30 @@ void TorchComponent::Awake() {
         .PadButton = SDL_GAMEPAD_BUTTON_NORTH,
         .PadTriggerAxis = SDL_GAMEPAD_AXIS_INVALID
     });
+    ENGINE_DEBUG("TorchComponent::Awake: Bound StokeTorch action (fuel={:.1f}/{:.1f})", Fuel, MaxFuel);
 }
 
 bool TorchComponent::StokeTorch() {
+    ENGINE_TRACE_FUNC();
     auto* player = ResolvePlayer();
     auto* stats = player ? player->GetComponent<PlayerStatsComponent>() : nullptr;
     if (!stats || stats->Wood < StokeWoodCost) {
+        ENGINE_DEBUG("TorchComponent::StokeTorch denied (hasStats={}, wood={}, cost={})",
+                     stats != nullptr, stats ? stats->Wood : 0, StokeWoodCost);
         return false;
     }
 
+    const bool wasExtinguished = (Fuel <= 0.0f);
     stats->Wood -= StokeWoodCost;
     Fuel = std::min(MaxFuel, Fuel + StokeFuelRestore);
     m_FlarePulse = 1.0f;
+    if (wasExtinguished && Fuel > 0.0f) {
+        ENGINE_INFO("TorchComponent: Torch RELIT by stoking (spent {} wood, remaining={}, fuel={:.1f}/{:.1f})",
+                    StokeWoodCost, stats->Wood, Fuel, MaxFuel);
+    } else {
+        ENGINE_INFO("TorchComponent: Stoked torch (spent {} wood, remaining={}, fuel={:.1f}/{:.1f})",
+                    StokeWoodCost, stats->Wood, Fuel, MaxFuel);
+    }
 
     if (auto* go = GetGameObject()) {
         if (auto* scene = go->GetScene()) {
@@ -121,9 +135,12 @@ void TorchComponent::Update(float deltaTime) {
     }
 
     if (Engine::Input::IsActionJustPressed("StokeTorch")) {
+        ENGINE_DEBUG("TorchComponent: StokeTorch input triggered");
         StokeTorch();
     }
 
+    const float prevFuel = Fuel;
+    const bool prevFrenzy = IsAshFrenzy();
     const float burnMult = std::max(0.0f, std::isfinite(BurnRateMultiplier) ? BurnRateMultiplier : 1.0f);
     float passiveRegen = 0.0f;
     if (auto* p = ResolvePlayer()) {
@@ -132,6 +149,21 @@ void TorchComponent::Update(float deltaTime) {
         }
     }
     Fuel = std::clamp(Fuel + (passiveRegen - BaseBurnRate * burnMult) * deltaTime, 0.0f, MaxFuel);
+
+    if (prevFuel > 0.0f && Fuel <= 0.0f) {
+        ENGINE_WARN("TorchComponent: Torch EXTINGUISHED — Darkness Dread active (dreadRadius={:.2f})", DreadRadius);
+    } else if (prevFuel <= 0.0f && Fuel > 0.0f) {
+        ENGINE_INFO("TorchComponent: Torch relit (fuel={:.1f}/{:.1f})", Fuel, MaxFuel);
+    }
+    const bool nowFrenzy = IsAshFrenzy();
+    if (nowFrenzy != prevFrenzy) {
+        if (nowFrenzy) {
+            ENGINE_INFO("TorchComponent: Entered Ash Frenzy (fuel={:.1f}/{:.1f}, speedBonus=+{:.0f}%)",
+                        Fuel, MaxFuel, AshFrenzySpeedBonus * 100.0f);
+        } else {
+            ENGINE_INFO("TorchComponent: Exited Ash Frenzy (fuel={:.1f}/{:.1f})", Fuel, MaxFuel);
+        }
+    }
 
     if (m_FlarePulse > 0.0f) {
         m_FlarePulse = std::max(0.0f, m_FlarePulse - deltaTime * 2.2f);
@@ -194,6 +226,7 @@ void TorchComponent::Update(float deltaTime) {
 }
 
 void TorchComponent::OnDestroy() {
+    ENGINE_TRACE_FUNC();
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
     if (auto* player = ResolvePlayer()) {
@@ -205,6 +238,7 @@ void TorchComponent::OnDestroy() {
     if (scene && m_SavedBaselineVignette) {
         UpdateAshFrenzyVignette(*scene, false, 0.0f);
     }
+    ENGINE_DEBUG("TorchComponent: OnDestroy cleaned up transient multipliers and vignette");
 }
 
 Engine::GameObject* TorchComponent::ResolvePlayer() const noexcept {
@@ -305,6 +339,7 @@ void TorchComponent::UpdateAshFrenzyVignette(Engine::Scene& scene, bool frenzyAc
             m_BaselineVignetteColor = pp->VignetteColor;
             m_BaselineVignetteIntensity = pp->VignetteIntensity;
             m_SavedBaselineVignette = true;
+            ENGINE_DEBUG("TorchComponent: Activated Ash Frenzy vignette");
         }
         m_FrenzyPulseTime += deltaTime * 6.0f;
         const float pulse = 0.5f + 0.5f * std::sin(m_FrenzyPulseTime);
@@ -317,6 +352,7 @@ void TorchComponent::UpdateAshFrenzyVignette(Engine::Scene& scene, bool frenzyAc
         pp->VignetteIntensity = m_BaselineVignetteIntensity;
         m_SavedBaselineVignette = false;
         m_FrenzyPulseTime = 0.0f;
+        ENGINE_DEBUG("TorchComponent: Restored baseline vignette");
     }
 }
 

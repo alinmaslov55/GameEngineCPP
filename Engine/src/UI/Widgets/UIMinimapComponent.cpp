@@ -1,20 +1,35 @@
 #include "Engine/UI/Widgets/UIMinimapComponent.h"
+#include "Engine/Utils/Logger.h"
 #include <algorithm>
+#include <cmath>
 
 namespace Engine {
 
 UIMinimapComponent::UIMinimapComponent() {
+    ENGINE_CORE_TRACE_FUNC();
     rectTransform.Anchor = UIAnchor::TopRight;
     rectTransform.Pivot = { 1.0f, 1.0f };
     rectTransform.AnchoredOffset = { -20.0f, -20.0f };
     rectTransform.Size = { 220.0f, 220.0f };
     rectTransform.ZOrder = 20;
+    ENGINE_CORE_DEBUG("UIMinimapComponent initialized (size=({:.0f}, {:.0f}))",
+                      rectTransform.Size.x, rectTransform.Size.y);
 }
 
 void UIMinimapComponent::GenerateQuads(const glm::vec2& resolvedPos,
                                        const glm::vec2& resolvedSize,
                                        float borderScale,
                                        std::vector<UIQuad>& outQuads) const {
+    if (!std::isfinite(resolvedPos.x) || !std::isfinite(resolvedPos.y) ||
+        !std::isfinite(resolvedSize.x) || !std::isfinite(resolvedSize.y) ||
+        !std::isfinite(borderScale)) {
+        ENGINE_CORE_WARN("UIMinimapComponent::GenerateQuads ignored non-finite layout (pos=({}, {}), size=({}, {}), scale={})",
+                         resolvedPos.x, resolvedPos.y, resolvedSize.x, resolvedSize.y, borderScale);
+        return;
+    }
+    if (resolvedSize.x <= 0.0f || resolvedSize.y <= 0.0f) {
+        return;
+    }
     const glm::vec2 center = resolvedPos + resolvedSize * 0.5f;
     const float radius = std::min(resolvedSize.x, resolvedSize.y) * 0.5f;
 

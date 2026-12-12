@@ -48,6 +48,8 @@ void DrawTerrainLayerSlots(TerrainOwnerT& owner) {
                     filepath.find(".dds") != std::string::npos) {
                     owner.SetLayerTexturePath(i, filepath);
                     ENGINE_INFO("Inspector: Assigned terrain layer {} texture '{}'", i, filepath);
+                } else {
+                    ENGINE_WARN("Inspector: Ignored non-image file '{}' dropped onto terrain layer {}", filepath, i);
                 }
             }
             ImGui::EndDragDropTarget();
@@ -84,14 +86,17 @@ void InspectorPanel::DrawTerrain(Engine::TerrainComponent& terrain, Engine::Game
     ImGui::Text("Splatmap Resolution: %u x %u", terrain.GetSplatWidth(), terrain.GetSplatHeight());
     if (ImGui::SmallButton("64x64")) {
         terrain.ResizeSplatmap(64, 64);
+        ENGINE_INFO("Inspector: Resized terrain splatmap to 64x64");
     }
     ImGui::SameLine();
     if (ImGui::SmallButton("128x128")) {
         terrain.ResizeSplatmap(128, 128);
+        ENGINE_INFO("Inspector: Resized terrain splatmap to 128x128");
     }
     ImGui::SameLine();
     if (ImGui::SmallButton("256x256")) {
         terrain.ResizeSplatmap(256, 256);
+        ENGINE_INFO("Inspector: Resized terrain splatmap to 256x256");
     }
 
     float sharpness = terrain.GetBlendSharpness();
@@ -117,7 +122,9 @@ void InspectorPanel::DrawTerrainChunkManager(Engine::TerrainChunkManager& chunkM
     if (ImGui::SliderInt("Max GPU Uploads / Frame", &uploadsPerFrame, 1, 8)) {
         chunkMgr.MaxGpuUploadsPerFrame = static_cast<uint32_t>(uploadsPerFrame);
     }
-    ImGui::Checkbox("Auto-Stream With Camera", &chunkMgr.AutoStreamWithCamera);
+    if (ImGui::Checkbox("Auto-Stream With Camera", &chunkMgr.AutoStreamWithCamera)) {
+        ENGINE_DEBUG("Inspector: TerrainChunkManager AutoStreamWithCamera={}", chunkMgr.AutoStreamWithCamera);
+    }
     ImGui::Text("Splat Resolution: %u x %u (C0 stitched)", chunkMgr.SplatResolution, chunkMgr.SplatResolution);
     ImGui::TextDisabled("Active: %zu | RAM Cache: %zu | Upload Queue: %zu",
                         chunkMgr.GetActiveChunkCount(),
@@ -159,6 +166,7 @@ void InspectorPanel::DrawTerrainChunkManager(Engine::TerrainChunkManager& chunkM
         }
     }
     if (regenRequested) {
+        ENGINE_INFO("Inspector: Reconfiguring procedural world (enabled={}, seed={})", wg.Enabled, wg.Seed);
         chunkMgr.ConfigureProceduralWorld(wg);
     }
 
@@ -167,10 +175,12 @@ void InspectorPanel::DrawTerrainChunkManager(Engine::TerrainChunkManager& chunkM
     ImGui::Text("Active Fire Cells: %zu", chunkMgr.GetFireGrid().GetActiveFireCount());
     if (ImGui::Button("Ignite at Origin (r=2.5m)")) {
         chunkMgr.IgniteAtXZ(glm::vec2(0.0f, 0.0f), 2.5f);
+        ENGINE_INFO("Inspector: Ignited terrain fire at origin (r=2.5m)");
     }
     ImGui::SameLine();
     if (ImGui::Button("Extinguish All")) {
         chunkMgr.GetFireGrid().Clear();
+        ENGINE_INFO("Inspector: Extinguished all terrain fire cells");
     }
 
     DrawTerrainLayerSlots(chunkMgr);

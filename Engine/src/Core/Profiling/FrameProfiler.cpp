@@ -1,6 +1,8 @@
 #include "Engine/Core/Profiling/FrameProfiler.h"
+#include "Engine/Utils/Logger.h"
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <iomanip>
 
@@ -32,8 +34,11 @@ void FrameProfiler::BeginFrame() noexcept {
 
 void FrameProfiler::RecordMs(ProfileCategory cat, float ms) noexcept {
     const size_t idx = static_cast<size_t>(cat);
-    if (idx < kCategoryCount && ms >= 0.0f) {
+    if (idx < kCategoryCount && std::isfinite(ms) && ms >= 0.0f) {
         m_CurrentFrameMs[idx] += ms;
+    } else {
+        ENGINE_CORE_WARN("FrameProfiler::RecordMs ignored invalid sample (cat={}, ms={})",
+                         static_cast<int>(cat), ms);
     }
 }
 
@@ -53,6 +58,10 @@ void FrameProfiler::EndFrame() noexcept {
 }
 
 void FrameProfiler::Reset() noexcept {
+    ENGINE_CORE_TRACE_FUNC();
+#ifndef NDEBUG
+    const uint64_t prevRecorded = m_RecordedFrames;
+#endif
     m_CurrentFrameMs.fill(0.0f);
     for (auto& ring : m_HistoryMs) {
         ring.fill(0.0f);
@@ -60,6 +69,7 @@ void FrameProfiler::Reset() noexcept {
     m_WriteIndex = 0;
     m_RecordedFrames = 0;
     m_FrameActive = false;
+    ENGINE_CORE_DEBUG("FrameProfiler: Reset history ({} frames cleared)", prevRecorded);
 }
 
 void FrameProfiler::SetCounters(const ProfileCounters& counters) noexcept {
@@ -114,7 +124,11 @@ ProfileSummary FrameProfiler::GetSummary(ProfileCategory cat) const noexcept {
 
 size_t FrameProfiler::CopyChronologicalHistory(ProfileCategory cat, float* outDst, size_t maxCount) const noexcept {
     const size_t cIdx = static_cast<size_t>(cat);
-    if (!outDst || maxCount == 0 || cIdx >= kCategoryCount || m_RecordedFrames == 0) {
+    if (cIdx >= kCategoryCount) {
+        ENGINE_CORE_WARN("FrameProfiler::CopyChronologicalHistory: Invalid category {}", static_cast<int>(cat));
+        return 0;
+    }
+    if (!outDst || maxCount == 0 || m_RecordedFrames == 0) {
         return 0;
     }
     const size_t available = static_cast<size_t>(std::min<uint64_t>(m_RecordedFrames, kHistoryFrames));
@@ -130,11 +144,14 @@ size_t FrameProfiler::CopyChronologicalHistory(ProfileCategory cat, float* outDs
 }
 
 bool FrameProfiler::WriteCsv(const std::string& filePath) const {
+    ENGINE_CORE_TRACE_FUNC();
     if (filePath.empty()) {
+        ENGINE_CORE_ERROR("FrameProfiler::WriteCsv: Empty file path");
         return false;
     }
     std::ofstream out(filePath, std::ios::trunc);
     if (!out.is_open()) {
+        ENGINE_CORE_ERROR("FrameProfiler::WriteCsv: Failed to open '{}' for writing", filePath);
         return false;
     }
 
@@ -157,6 +174,11 @@ bool FrameProfiler::WriteCsv(const std::string& filePath) const {
         }
         out << '\n';
     }
+    if (!out.good()) {
+        ENGINE_CORE_ERROR("FrameProfiler::WriteCsv: Stream write error on '{}'", filePath);
+        return false;
+    }
+    ENGINE_CORE_INFO("FrameProfiler: Wrote {} frame rows to '{}'", count, filePath);
     return true;
 }
 

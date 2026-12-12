@@ -52,16 +52,23 @@ std::unique_ptr<TorchShadowMapStorage> s_TorchShadowData = nullptr;
 } // namespace
 
 void TorchShadowMap::Init(uint32_t quadrantResolution) {
+    ENGINE_CORE_TRACE_FUNC();
     if (s_TorchShadowData) {
+        ENGINE_CORE_DEBUG("TorchShadowMap::Init: Already initialized");
         return;
     }
 
     s_TorchShadowData = std::make_unique<TorchShadowMapStorage>();
     s_TorchShadowData->QuadrantResolution = std::clamp(quadrantResolution, 128u, 1024u);
+    if (s_TorchShadowData->QuadrantResolution != quadrantResolution) {
+        ENGINE_CORE_WARN("TorchShadowMap::Init: Clamped quadrant resolution {} to {}",
+                         quadrantResolution, s_TorchShadowData->QuadrantResolution);
+    }
     s_TorchShadowData->AtlasWidth = QuadrantCount * s_TorchShadowData->QuadrantResolution;
     s_TorchShadowData->AtlasHeight = s_TorchShadowData->QuadrantResolution;
 
     if (!HasGLFramebufferSupport()) {
+        ENGINE_CORE_WARN("TorchShadowMap::Init: OpenGL FBO functions unavailable; running in headless mode");
         return;
     }
 
@@ -70,6 +77,10 @@ void TorchShadowMap::Init(uint32_t quadrantResolution) {
 
     glGenFramebuffers(1, &s_TorchShadowData->FramebufferID);
     glGenTextures(1, &s_TorchShadowData->DepthTextureID);
+    if (s_TorchShadowData->FramebufferID == 0 || s_TorchShadowData->DepthTextureID == 0) {
+        ENGINE_CORE_ERROR("TorchShadowMap::Init: Failed to allocate GL objects (FBO={}, DepthTex={})",
+                          s_TorchShadowData->FramebufferID, s_TorchShadowData->DepthTextureID);
+    }
 
     Renderer::BindTexture2D(s_TorchShadowData->DepthTextureID);
     glTexImage2D(GL_TEXTURE_2D,
@@ -96,13 +107,18 @@ void TorchShadowMap::Init(uint32_t quadrantResolution) {
     glDrawBuffer(GL_NONE);
     glReadBuffer(GL_NONE);
 
-    CheckFramebufferComplete("TorchShadowMap");
+    if (CheckFramebufferComplete("TorchShadowMap")) {
+        ENGINE_CORE_INFO("TorchShadowMap initialized successfully (FBO: {}, DepthTex: {}, {}x{})",
+                         s_TorchShadowData->FramebufferID, s_TorchShadowData->DepthTextureID,
+                         s_TorchShadowData->AtlasWidth, s_TorchShadowData->AtlasHeight);
+    }
 
     Renderer::BindFramebuffer(prevFBO);
     Renderer::BindTexture2D(0);
 }
 
 void TorchShadowMap::Shutdown() {
+    ENGINE_CORE_TRACE_FUNC();
     if (!s_TorchShadowData) {
         return;
     }

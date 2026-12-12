@@ -10,6 +10,7 @@
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/SceneManager.h>
 #include <Engine/UI/Widgets/UIRadialWheelComponent.h>
+#include <Engine/Utils/Logger.h>
 
 namespace Sandbox {
 
@@ -57,20 +58,29 @@ void PauseControllerComponent::Update(float /*deltaTime*/) {
             return;
         }
         if (Engine::Input::IsActionJustPressed("Pause") && m_OverlayStack.Top() == &m_PauseOverlay) {
+            ENGINE_DEBUG("PauseControllerComponent: Pause input closing pause menu");
             ClosePause();
         }
         return;
     }
 
-    if (Engine::Input::IsActionJustPressed("Pause") ||
-        (s_AutoPauseOnFocusLossAllowed &&
-         Engine::Input::IsPauseOnFocusLossEnabled() &&
-         Engine::Input::WasWindowFocusLostThisFrame())) {
+    const bool pausePressed = Engine::Input::IsActionJustPressed("Pause");
+    const bool focusLost = !pausePressed &&
+        s_AutoPauseOnFocusLossAllowed &&
+        Engine::Input::IsPauseOnFocusLossEnabled() &&
+        Engine::Input::WasWindowFocusLostThisFrame();
+    if (pausePressed || focusLost) {
+        if (focusLost) {
+            ENGINE_INFO("PauseControllerComponent: Window focus lost — triggering auto-pause");
+        } else {
+            ENGINE_DEBUG("PauseControllerComponent: Pause input opening pause menu");
+        }
         OpenPause();
     }
 }
 
 void PauseControllerComponent::OnDisable() {
+    ENGINE_TRACE_FUNC();
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
     const bool hadOverlays = !m_OverlayStack.IsEmpty();
@@ -78,10 +88,12 @@ void PauseControllerComponent::OnDisable() {
     if (hadOverlays) {
         UI::SimulationPauseStack::Reset();
         Engine::Input::SetGameplayInputBlocked(false);
+        ENGINE_INFO("PauseControllerComponent: OnDisable cleared active overlay stack and unblocked gameplay input");
     }
 }
 
 void PauseControllerComponent::OnDestroy() {
+    ENGINE_TRACE_FUNC();
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
     const bool hadOverlays = !m_OverlayStack.IsEmpty();
@@ -89,33 +101,50 @@ void PauseControllerComponent::OnDestroy() {
     if (hadOverlays) {
         UI::SimulationPauseStack::Reset();
         Engine::Input::SetGameplayInputBlocked(false);
+        ENGINE_INFO("PauseControllerComponent: OnDestroy cleared active overlay stack and unblocked gameplay input");
     }
 }
 
 bool PauseControllerComponent::OpenPause() {
+    ENGINE_TRACE_FUNC();
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
     if (!scene || HasBlockingGameplayOverlayOrWheel(*scene) || !m_OverlayStack.IsEmpty()) {
+        ENGINE_DEBUG("PauseControllerComponent::OpenPause blocked (hasScene={}, stackEmpty={})",
+                     scene != nullptr, m_OverlayStack.IsEmpty());
         return false;
     }
 
     m_PauseOverlay.OwnerStack = &m_OverlayStack;
     m_PauseOverlay.OnResumeRequested = [this]() { ClosePause(); };
     m_PauseOverlay.OnQuitRequested = OnQuitRequested;
-    return m_OverlayStack.Push(&m_PauseOverlay, *scene, /*cancellable=*/true);
+    const bool pushed = m_OverlayStack.Push(&m_PauseOverlay, *scene, /*cancellable=*/true);
+    if (pushed) {
+        ENGINE_INFO("PauseControllerComponent: Opened pause menu");
+    } else {
+        ENGINE_WARN("PauseControllerComponent: Failed to push PauseMenuOverlay");
+    }
+    return pushed;
 }
 
 bool PauseControllerComponent::ClosePause() {
+    ENGINE_TRACE_FUNC();
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
     if (!scene) {
+        ENGINE_WARN("PauseControllerComponent::ClosePause skipped: no active scene");
         return false;
     }
 
     if (m_OverlayStack.Top() == &m_PauseOverlay) {
-        return m_OverlayStack.Pop(*scene);
+        const bool popped = m_OverlayStack.Pop(*scene);
+        if (popped) {
+            ENGINE_INFO("PauseControllerComponent: Closed pause menu");
+        }
+        return popped;
     }
     if (m_OverlayStack.Contains(&m_PauseOverlay)) {
+        ENGINE_WARN("PauseControllerComponent::ClosePause clearing stack because PauseMenuOverlay was not top");
         m_OverlayStack.Clear(scene);
         return true;
     }
@@ -127,6 +156,7 @@ bool PauseControllerComponent::IsPaused() const noexcept {
 }
 
 void PauseControllerComponent::SetAutoPauseOnFocusLossAllowed(bool allowed) noexcept {
+    ENGINE_DEBUG("PauseControllerComponent: AutoPauseOnFocusLossAllowed set to {}", allowed);
     s_AutoPauseOnFocusLossAllowed = allowed;
 }
 

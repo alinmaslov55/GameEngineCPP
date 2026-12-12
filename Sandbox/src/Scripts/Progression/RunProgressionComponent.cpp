@@ -11,6 +11,7 @@
 #include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/UI/Widgets/UIButtonComponent.h>
+#include <Engine/Utils/Logger.h>
 
 namespace Sandbox {
 
@@ -58,7 +59,10 @@ const std::vector<std::string>& RunProgressionComponent::GetAcquiredBranchIds() 
 }
 
 void RunProgressionComponent::Awake() {
-    m_Rng.Seed(RunSessionManager::Get().ActiveRunSeed ^ 0x51C8A231ULL);
+    ENGINE_TRACE_FUNC();
+    const uint64_t seed = RunSessionManager::Get().ActiveRunSeed ^ 0x51C8A231ULL;
+    m_Rng.Seed(seed);
+    ENGINE_DEBUG("RunProgression: Initialized RNG (seed={})", seed);
 }
 
 void RunProgressionComponent::Update(float /*deltaTime*/) {
@@ -70,6 +74,8 @@ void RunProgressionComponent::Update(float /*deltaTime*/) {
     }
 
     if (!m_DraftOverlay.IsOpen() && stats->XP >= GetNextLevelThreshold()) {
+        ENGINE_INFO("RunProgression: XP threshold reached ({}/{}); triggering draft",
+            stats->XP, GetNextLevelThreshold());
         OpenDraft(*scene);
         return;
     }
@@ -95,12 +101,17 @@ void RunProgressionComponent::Update(float /*deltaTime*/) {
 }
 
 bool RunProgressionComponent::SelectCard(size_t cardIndex) {
+    ENGINE_TRACE_FUNC();
     if (!m_DraftOverlay.IsOpen() || cardIndex >= m_CurrentCards.size()) {
+        ENGINE_WARN("RunProgression::SelectCard: Rejected cardIndex={} (draftOpen={}, cardCount={})",
+            cardIndex, m_DraftOverlay.IsOpen(), m_CurrentCards.size());
         return false;
     }
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
     const Engine::BranchDefinition chosen = m_CurrentCards[cardIndex];
+    ENGINE_INFO("RunProgression: Selected branch card [{}] '{}' ({}, {}={:.3f})",
+        cardIndex, chosen.Id, chosen.Rarity, chosen.StatModifier, chosen.Value);
     ApplyBranchCard(chosen);
     CloseDraft();
     RunSessionManager::Get().AutosaveMilestone(scene);
@@ -108,23 +119,33 @@ bool RunProgressionComponent::SelectCard(size_t cardIndex) {
 }
 
 void RunProgressionComponent::ApplyBranchCard(const Engine::BranchDefinition& card) {
+    ENGINE_TRACE_FUNC();
     auto* go = GetGameObject();
     if (!go) {
+        ENGINE_ERROR("RunProgression::ApplyBranchCard: Missing GameObject for branch '{}'", card.Id);
         return;
     }
     if (!go->GetComponent<PlayerStatsComponent>()) {
+        ENGINE_DEBUG("RunProgression: Adding missing PlayerStatsComponent to '{}'", go->GetName());
         go->AddComponent<PlayerStatsComponent>();
     }
-    Sandbox::StatModifierRegistry::Apply(*go, card.StatModifier, card.Value, StatLayer::Run);
+    if (!Sandbox::StatModifierRegistry::Apply(*go, card.StatModifier, card.Value, StatLayer::Run)) {
+        ENGINE_WARN("RunProgression: Failed to apply branch '{}' stat modifier '{}' (value={:.3f})",
+            card.Id, card.StatModifier, card.Value);
+    }
     if (!card.Id.empty()) {
         m_AcquiredBranchIds.push_back(card.Id);
+        ENGINE_DEBUG("RunProgression: Recorded acquired branch '{}' (total={})",
+            card.Id, m_AcquiredBranchIds.size());
     }
 }
 
 void RunProgressionComponent::RestoreProgress(int level, const std::vector<std::string>& acquiredBranchIds) {
+    ENGINE_TRACE_FUNC();
     m_Level = std::max(0, level);
     m_AcquiredBranchIds.clear();
     m_Rng.Seed((RunSessionManager::Get().ActiveRunSeed ^ 0x51C8A231ULL) + static_cast<uint64_t>(m_Level) * 0x9E3779B97F4A7C15ULL);
+    ENGINE_INFO("RunProgression: Restoring progress (level={}, branches={})", m_Level, acquiredBranchIds.size());
 
     const std::vector<Engine::BranchDefinition> fallbackPool = BuildCandidatePool();
     for (const auto& branchId : acquiredBranchIds) {
@@ -148,18 +169,22 @@ void RunProgressionComponent::RestoreProgress(int level, const std::vector<std::
             }
         }
         if (!applied) {
+            ENGINE_WARN("RunProgression::RestoreProgress: Unknown branch '{}'; preserving ID without modifier", branchId);
             m_AcquiredBranchIds.push_back(branchId);
         }
     }
 }
 
 void RunProgressionComponent::OnDestroy() {
+    ENGINE_TRACE_FUNC();
     if (m_DraftOverlay.IsOpen()) {
+        ENGINE_DEBUG("RunProgression::OnDestroy: Closing active draft overlay");
         CloseDraft();
     }
 }
 
 void RunProgressionComponent::OpenDraft(Engine::Scene& scene) {
+    ENGINE_TRACE_FUNC();
     ++m_Level;
     RollThreeDistinctCards();
     m_DraftOverlay.Cards = m_CurrentCards;
@@ -167,6 +192,8 @@ void RunProgressionComponent::OpenDraft(Engine::Scene& scene) {
         SelectCard(cardIdx);
     };
     m_DraftOverlay.Open(scene);
+    ENGINE_INFO("RunProgression: Leveled up to {}! Opened draft overlay with {} cards",
+        m_Level, m_CurrentCards.size());
 
     Engine::SoundPlayParams levelParams;
     levelParams.Bus = Engine::AudioBus::UI;
@@ -176,13 +203,19 @@ void RunProgressionComponent::OpenDraft(Engine::Scene& scene) {
 }
 
 void RunProgressionComponent::CloseDraft() {
+    ENGINE_TRACE_FUNC();
     auto* go = GetGameObject();
     m_DraftOverlay.Close(go ? go->GetScene() : nullptr);
+    ENGINE_DEBUG("RunProgression: Closed draft overlay");
 }
 
 void RunProgressionComponent::RollThreeDistinctCards() {
+    ENGINE_TRACE_FUNC();
     m_CurrentCards.clear();
     std::vector<Engine::BranchDefinition> pool = BuildCandidatePool();
+    if (pool.empty()) {
+        ENGINE_WARN("RunProgression::RollThreeDistinctCards: Candidate branch pool is empty");
+    }
 
     for (int pick = 0; pick < 3 && !pool.empty(); ++pick) {
         float totalWeight = 0.0f;
@@ -201,15 +234,19 @@ void RunProgressionComponent::RollThreeDistinctCards() {
         m_CurrentCards.push_back(pool[chosenIdx]);
         pool.erase(pool.begin() + static_cast<ptrdiff_t>(chosenIdx));
     }
+    ENGINE_DEBUG("RunProgression: Rolled {} distinct branch cards", m_CurrentCards.size());
 }
 
 std::vector<Engine::BranchDefinition> RunProgressionComponent::BuildCandidatePool() {
+    ENGINE_TRACE_FUNC();
     if (Engine::GameplayData::IsInitialized()) {
         const auto& all = Engine::GameplayData::Branches().GetAll();
         if (all.size() >= 3u) {
+            ENGINE_DEBUG("RunProgression: Using {} branch definitions from GameplayData", all.size());
             return all;
         }
     }
+    ENGINE_WARN("RunProgression: GameplayData branches unavailable/insufficient; using built-in fallback pool");
     return {
         { "branch_blade_dance", "Blade Dance", "Faster weapon swings.", "Common", {}, "AttackRate", 0.15f, "" },
         { "branch_thick_bark", "Thick Bark", "+25 Max Health.", "Common", {}, "MaxHealth", 25.0f, "" },

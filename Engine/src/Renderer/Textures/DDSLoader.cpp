@@ -135,8 +135,11 @@ bool DDSLoader::IsDDS(const void* data, size_t sizeBytes) noexcept {
 }
 
 DDSInfo DDSLoader::ParseDDS(const void* data, size_t sizeBytes) {
+    ENGINE_CORE_TRACE_FUNC();
     DDSInfo result{};
     if (!data || sizeBytes < sizeof(uint32_t) + sizeof(DDS_HEADER)) {
+        ENGINE_CORE_ERROR("DDSLoader::ParseDDS: Invalid or truncated DDS buffer (data={}, size={})",
+                          data ? "valid" : "null", sizeBytes);
         return result;
     }
 
@@ -144,6 +147,7 @@ DDSInfo DDSLoader::ParseDDS(const void* data, size_t sizeBytes) {
     uint32_t magic = 0;
     std::memcpy(&magic, buffer, sizeof(uint32_t));
     if (magic != DDS_MAGIC) {
+        ENGINE_CORE_ERROR("DDSLoader::ParseDDS: Invalid DDS magic 0x{:08X}", magic);
         return result;
     }
 
@@ -177,6 +181,8 @@ DDSInfo DDSLoader::ParseDDS(const void* data, size_t sizeBytes) {
     if ((header.ddspf.dwFlags & 0x4 /* DDPF_FOURCC */) != 0) {
         if (header.ddspf.dwFourCC == FOURCC_DX10) {
             if (sizeBytes < offset + sizeof(DDS_HEADER_DXT10)) {
+                ENGINE_CORE_ERROR("DDSLoader::ParseDDS: Truncated DX10 header (size={}, needed={})",
+                                  sizeBytes, offset + sizeof(DDS_HEADER_DXT10));
                 return result;
             }
             DDS_HEADER_DXT10 dxt10{};
@@ -293,6 +299,8 @@ DDSInfo DDSLoader::ParseDDS(const void* data, size_t sizeBytes) {
     }
 
     result.Valid = true;
+    ENGINE_CORE_DEBUG("DDSLoader::ParseDDS: Valid DDS {}x{} ({} mips, GLFormat=0x{:X}, {}B/block)",
+                      result.Width, result.Height, result.MipCount, result.GLFormat, result.BytesPerBlock);
     return result;
 }
 

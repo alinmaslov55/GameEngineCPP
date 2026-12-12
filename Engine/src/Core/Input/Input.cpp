@@ -108,6 +108,7 @@ struct InputState {
         LastRumbleHigh01 = 0.0f;
         LastRumbleDurationMs = 0;
         RumbleCallCount = 0;
+        ENGINE_CORE_TRACE("InputState: Buffers reset");
     }
 };
 
@@ -185,6 +186,7 @@ bool EvaluateBinding(const ActionBinding& binding, bool usePrevious) noexcept {
 SDL_Gamepad* Input::s_Gamepad{nullptr};
 
 void Input::Init() {
+    ENGINE_CORE_TRACE_FUNC();
     ENGINE_CORE_INFO("Initializing Input system...");
     s_State.ResetBuffers();
     s_State.Actions.Clear();
@@ -198,6 +200,7 @@ void Input::Init() {
 }
 
 void Input::Shutdown() {
+    ENGINE_CORE_TRACE_FUNC();
     ENGINE_CORE_INFO("Shutting down Input system...");
     if (s_Gamepad) {
         SDL_CloseGamepad(s_Gamepad);
@@ -298,7 +301,16 @@ void Input::OnMouseWheel(float wheelX, float wheelY) {
     s_State.ScrollDeltaX += wheelX;
     s_State.ScrollDeltaY += wheelY;
     if (wheelX != 0.0f || wheelY != 0.0f) {
+#ifndef NDEBUG
+        const InputDeviceMode prevMode = s_State.ActiveDeviceMode;
+#endif
         s_State.ActiveDeviceMode = InputDeviceMode::KeyboardMouse;
+#ifndef NDEBUG
+        if (prevMode != s_State.ActiveDeviceMode) {
+            ENGINE_CORE_DEBUG("Input: ActiveDeviceMode switched {} -> {} (mouse wheel)",
+                              static_cast<int>(prevMode), static_cast<int>(s_State.ActiveDeviceMode));
+        }
+#endif
     }
 }
 
@@ -307,9 +319,16 @@ void Input::OnKeyEvent(bool pressed) {
         s_State.KeyboardActivityThisFrame = true;
         if (s_State.SchemePreference == ControlSchemePreference::Auto &&
             s_State.ActiveDeviceMode == InputDeviceMode::Gamepad) {
+#ifndef NDEBUG
+            const InputDeviceMode prevMode = s_State.ActiveDeviceMode;
+#endif
             s_State.ActiveDeviceMode = (s_State.MouseIdleTimer >= kMouseIdleToKeyboardOnlySec)
                 ? InputDeviceMode::KeyboardOnly
                 : InputDeviceMode::KeyboardMouse;
+#ifndef NDEBUG
+            ENGINE_CORE_DEBUG("Input: ActiveDeviceMode switched {} -> {} (keyboard activity)",
+                              static_cast<int>(prevMode), static_cast<int>(s_State.ActiveDeviceMode));
+#endif
         }
     }
 }
@@ -323,9 +342,17 @@ void Input::OnKeyEvent(SDL_Scancode key, bool pressed) {
         s_State.KeyboardActivityThisFrame = true;
         if (s_State.SchemePreference == ControlSchemePreference::Auto &&
             s_State.ActiveDeviceMode == InputDeviceMode::Gamepad) {
+#ifndef NDEBUG
+            const InputDeviceMode prevMode = s_State.ActiveDeviceMode;
+#endif
             s_State.ActiveDeviceMode = (s_State.MouseIdleTimer >= kMouseIdleToKeyboardOnlySec)
                 ? InputDeviceMode::KeyboardOnly
                 : InputDeviceMode::KeyboardMouse;
+#ifndef NDEBUG
+            ENGINE_CORE_DEBUG("Input: ActiveDeviceMode switched {} -> {} (key scancode={})",
+                              static_cast<int>(prevMode), static_cast<int>(s_State.ActiveDeviceMode),
+                              static_cast<int>(key));
+#endif
         }
         s_State.LatchedKeysDown[idx] = true;
         if (!s_State.CurrKeys[idx] && s_State.KeyPressOrder[idx] == 0) {
@@ -341,7 +368,16 @@ void Input::OnMouseButtonEvent(bool pressed) {
         s_State.MouseIdleTimer = 0.0f;
         s_State.AccumulatedMouseTravelPx = 0.0f;
         if (s_State.SchemePreference == ControlSchemePreference::Auto) {
+#ifndef NDEBUG
+            const InputDeviceMode prevMode = s_State.ActiveDeviceMode;
+#endif
             s_State.ActiveDeviceMode = InputDeviceMode::KeyboardMouse;
+#ifndef NDEBUG
+            if (prevMode != s_State.ActiveDeviceMode) {
+                ENGINE_CORE_DEBUG("Input: ActiveDeviceMode switched {} -> {} (mouse button)",
+                                  static_cast<int>(prevMode), static_cast<int>(s_State.ActiveDeviceMode));
+            }
+#endif
         }
     }
 }
@@ -351,7 +387,16 @@ void Input::OnMouseButtonEvent(int button, bool pressed) {
         s_State.MouseIdleTimer = 0.0f;
         s_State.AccumulatedMouseTravelPx = 0.0f;
         if (s_State.SchemePreference == ControlSchemePreference::Auto) {
+#ifndef NDEBUG
+            const InputDeviceMode prevMode = s_State.ActiveDeviceMode;
+#endif
             s_State.ActiveDeviceMode = InputDeviceMode::KeyboardMouse;
+#ifndef NDEBUG
+            if (prevMode != s_State.ActiveDeviceMode) {
+                ENGINE_CORE_DEBUG("Input: ActiveDeviceMode switched {} -> {} (mouse button {})",
+                                  static_cast<int>(prevMode), static_cast<int>(s_State.ActiveDeviceMode), button);
+            }
+#endif
         }
         if (button >= 1 && static_cast<size_t>(button) < kMaxMouseButtons) {
             s_State.LatchedMouseButtonsDown[static_cast<size_t>(button)] = true;
@@ -369,7 +414,16 @@ void Input::OnMouseMotionEvent(float relX, float relY) {
             s_State.AccumulatedMouseTravelPx = 0.0f;
             s_State.MouseTravelWindowTimer = 0.0f;
             if (s_State.SchemePreference == ControlSchemePreference::Auto) {
+#ifndef NDEBUG
+                const InputDeviceMode prevMode = s_State.ActiveDeviceMode;
+#endif
                 s_State.ActiveDeviceMode = InputDeviceMode::KeyboardMouse;
+#ifndef NDEBUG
+                if (prevMode != s_State.ActiveDeviceMode) {
+                    ENGINE_CORE_DEBUG("Input: ActiveDeviceMode switched {} -> {} (mouse motion)",
+                                      static_cast<int>(prevMode), static_cast<int>(s_State.ActiveDeviceMode));
+                }
+#endif
             }
         }
     }
@@ -377,13 +431,32 @@ void Input::OnMouseMotionEvent(float relX, float relY) {
 
 void Input::OnGamepadButtonEvent(bool pressed) {
     if (pressed) {
+#ifndef NDEBUG
+        const InputDeviceMode prevMode = s_State.ActiveDeviceMode;
+#endif
         s_State.ActiveDeviceMode = InputDeviceMode::Gamepad;
+#ifndef NDEBUG
+        if (prevMode != s_State.ActiveDeviceMode) {
+            ENGINE_CORE_DEBUG("Input: ActiveDeviceMode switched {} -> {} (gamepad button)",
+                              static_cast<int>(prevMode), static_cast<int>(s_State.ActiveDeviceMode));
+        }
+#endif
     }
 }
 
 void Input::OnGamepadButtonEvent(SDL_GamepadButton button, bool pressed) {
     if (pressed) {
+#ifndef NDEBUG
+        const InputDeviceMode prevMode = s_State.ActiveDeviceMode;
+#endif
         s_State.ActiveDeviceMode = InputDeviceMode::Gamepad;
+#ifndef NDEBUG
+        if (prevMode != s_State.ActiveDeviceMode) {
+            ENGINE_CORE_DEBUG("Input: ActiveDeviceMode switched {} -> {} (gamepad button {})",
+                              static_cast<int>(prevMode), static_cast<int>(s_State.ActiveDeviceMode),
+                              static_cast<int>(button));
+        }
+#endif
         if (IsValidGamepadButton(button)) {
             s_State.LatchedPadButtonsDown[static_cast<size_t>(button)] = true;
         }
@@ -394,21 +467,33 @@ void Input::OnGamepadAxisEvent(SDL_GamepadAxis axis, float normalizedValue) {
     if (!IsValidGamepadAxis(axis)) {
         return;
     }
-    if (axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) {
-        if (normalizedValue > kDeviceSwitchAxisThreshold) {
-            s_State.ActiveDeviceMode = InputDeviceMode::Gamepad;
-        }
-    } else if (std::abs(normalizedValue) > kDeviceSwitchAxisThreshold) {
+    const bool activeAxis = (axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)
+        ? (normalizedValue > kDeviceSwitchAxisThreshold)
+        : (std::abs(normalizedValue) > kDeviceSwitchAxisThreshold);
+    if (activeAxis) {
+#ifndef NDEBUG
+        const InputDeviceMode prevMode = s_State.ActiveDeviceMode;
+#endif
         s_State.ActiveDeviceMode = InputDeviceMode::Gamepad;
+#ifndef NDEBUG
+        if (prevMode != s_State.ActiveDeviceMode) {
+            ENGINE_CORE_DEBUG("Input: ActiveDeviceMode switched {} -> {} (gamepad axis {})",
+                              static_cast<int>(prevMode), static_cast<int>(s_State.ActiveDeviceMode),
+                              static_cast<int>(axis));
+        }
+#endif
     }
 }
 
 void Input::OnGamepadAdded(SDL_JoystickID which) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!s_Gamepad) {
         s_Gamepad = SDL_OpenGamepad(which);
         if (s_Gamepad) {
             const char* name = SDL_GetGamepadName(s_Gamepad);
             ENGINE_CORE_INFO("Connected gamepad: {}", name ? name : "Unknown Gamepad");
+        } else {
+            ENGINE_CORE_WARN("Input::OnGamepadAdded: Failed to open gamepad {}: {}", which, SDL_GetError());
         }
     }
 }
@@ -424,6 +509,7 @@ bool Input::IsActiveGamepad(SDL_JoystickID which) noexcept {
 }
 
 void Input::OnGamepadRemoved(SDL_JoystickID which) {
+    ENGINE_CORE_TRACE_FUNC();
     if (s_Gamepad && SDL_GetGamepadID(s_Gamepad) == which) {
         const char* name = SDL_GetGamepadName(s_Gamepad);
         ENGINE_CORE_INFO("Disconnected gamepad: {}", name ? name : "Unknown Gamepad");
@@ -446,6 +532,7 @@ void Input::OnGamepadRemoved(SDL_JoystickID which) {
 }
 
 void Input::ConnectFirstGamepad() {
+    ENGINE_CORE_TRACE_FUNC();
     int count = 0;
     SDL_JoystickID* joysticks = SDL_GetGamepads(&count);
     if (joysticks && count > 0) {
@@ -453,6 +540,8 @@ void Input::ConnectFirstGamepad() {
         if (s_Gamepad) {
             const char* name = SDL_GetGamepadName(s_Gamepad);
             ENGINE_CORE_INFO("Connected gamepad: {}", name ? name : "Unknown Gamepad");
+        } else {
+            ENGINE_CORE_WARN("Input::ConnectFirstGamepad: Failed to open gamepad {}: {}", joysticks[0], SDL_GetError());
         }
     }
     SDL_free(joysticks);
@@ -521,6 +610,7 @@ InputDeviceMode Input::GetActiveDeviceMode() noexcept {
 }
 
 void Input::SetControlSchemePreference(ControlSchemePreference pref) noexcept {
+    ENGINE_CORE_TRACE_FUNC();
     s_State.SchemePreference = pref;
     switch (pref) {
     case ControlSchemePreference::KeyboardMouse:
@@ -536,6 +626,8 @@ void Input::SetControlSchemePreference(ControlSchemePreference pref) noexcept {
     default:
         break;
     }
+    ENGINE_CORE_DEBUG("Input: Control scheme preference set to {} (activeMode={})",
+                      static_cast<int>(pref), static_cast<int>(s_State.ActiveDeviceMode));
 }
 
 ControlSchemePreference Input::GetControlSchemePreference() noexcept {
@@ -543,6 +635,9 @@ ControlSchemePreference Input::GetControlSchemePreference() noexcept {
 }
 
 void Input::NotifyWindowFocusLost() noexcept {
+    if (!s_State.WindowFocusLostThisFrame) {
+        ENGINE_CORE_DEBUG("Input: Window focus lost notification recorded");
+    }
     s_State.WindowFocusLostThisFrame = true;
 }
 
@@ -551,6 +646,9 @@ bool Input::WasWindowFocusLostThisFrame() noexcept {
 }
 
 void Input::SetPauseOnFocusLossEnabled(bool enabled) noexcept {
+    if (s_State.PauseOnFocusLossEnabled != enabled) {
+        ENGINE_CORE_DEBUG("Input: PauseOnFocusLoss set to {}", enabled);
+    }
     s_State.PauseOnFocusLossEnabled = enabled;
 }
 
@@ -579,12 +677,16 @@ void Input::AdvanceDeviceIdleTimers(float deltaTime) noexcept {
             s_State.KeyboardActivityThisFrame &&
             s_State.MouseIdleTimer >= kMouseIdleToKeyboardOnlySec) {
             s_State.ActiveDeviceMode = InputDeviceMode::KeyboardOnly;
+            ENGINE_CORE_DEBUG("Input: ActiveDeviceMode switched to KeyboardOnly after {:.2f}s mouse idle",
+                              s_State.MouseIdleTimer);
         }
     }
     s_State.KeyboardActivityThisFrame = false;
 }
 
 void Input::ApplyKeyboardLayoutPreset(KeyboardLayoutPreset preset) {
+    ENGINE_CORE_TRACE_FUNC();
+    ENGINE_CORE_INFO("Input: Applying keyboard layout preset {}", static_cast<int>(preset));
     if (preset == KeyboardLayoutPreset::TwinStick) {
         BindAction("MoveUp",    { .PrimaryKey = SDL_SCANCODE_W });
         BindAction("MoveDown",  { .PrimaryKey = SDL_SCANCODE_S });
@@ -655,16 +757,21 @@ float Input::GetGamepadAxis(SDL_GamepadAxis axis) {
 }
 
 void Input::BindAction(std::string_view actionName, const ActionBinding& binding) {
+    ENGINE_CORE_TRACE_FUNC();
     s_State.Actions.BindAction(actionName, binding);
 }
 
 void Input::BindActionIfUnbound(std::string_view actionName, const ActionBinding& binding) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!s_State.Actions.GetBinding(actionName)) {
         s_State.Actions.BindAction(actionName, binding);
     }
 }
 
 void Input::SetGameplayInputBlocked(bool blocked) noexcept {
+    if (s_State.GameplayInputBlocked != blocked) {
+        ENGINE_CORE_DEBUG("Input: Gameplay input {}", blocked ? "blocked" : "unblocked");
+    }
     s_State.GameplayInputBlocked = blocked;
 }
 
@@ -674,7 +781,13 @@ bool Input::IsGameplayInputBlocked() noexcept {
 
 void Input::ConsumeMouseButton(int button) noexcept {
     if (IsValidMouseButton(button)) {
-        s_State.ConsumedMouseButtons[static_cast<size_t>(button)] = true;
+        const size_t idx = static_cast<size_t>(button);
+        if (!s_State.ConsumedMouseButtons[idx]) {
+            ENGINE_CORE_TRACE("Input: Consumed mouse button {}", button);
+            s_State.ConsumedMouseButtons[idx] = true;
+        }
+    } else {
+        ENGINE_CORE_WARN("Input::ConsumeMouseButton ignored invalid mouse button {}", button);
     }
 }
 
@@ -686,6 +799,7 @@ bool Input::IsMouseButtonConsumed(int button) noexcept {
 }
 
 void Input::ConsumePendingActionTriggersThisFrame() noexcept {
+    ENGINE_CORE_DEBUG("Input: Consumed all pending action triggers for current frame");
     s_State.PrevKeys = s_State.CurrKeys;
     s_State.PrevMouseButtons = s_State.CurrMouseButtons;
     s_State.PrevPadButtons = s_State.CurrPadButtons;
@@ -697,14 +811,17 @@ void Input::ConsumePendingActionTriggersThisFrame() noexcept {
 }
 
 void Input::UnbindAction(std::string_view actionName) {
+    ENGINE_CORE_TRACE_FUNC();
     s_State.Actions.UnbindAction(actionName);
 }
 
 void Input::ClearActions() {
+    ENGINE_CORE_TRACE_FUNC();
     s_State.Actions.Clear();
 }
 
 void Input::ResetDefaultBindings() {
+    ENGINE_CORE_TRACE_FUNC();
     s_State.Actions.Clear();
     s_State.Actions.RegisterDefaults();
 }
@@ -734,6 +851,7 @@ glm::vec2 Input::ApplyRadialDeadzone(glm::vec2 rawStick,
                                      float responseExponent) noexcept {
     if (!std::isfinite(rawStick.x) || !std::isfinite(rawStick.y) ||
         !std::isfinite(innerDeadzone) || !std::isfinite(outerDeadzone) || !std::isfinite(responseExponent)) {
+        ENGINE_CORE_WARN("Input::ApplyRadialDeadzone received non-finite parameters");
         return glm::vec2(0.0f);
     }
     if (innerDeadzone >= 1.0f) {
@@ -831,8 +949,11 @@ glm::vec2 Input::GetViewportSize() noexcept {
 }
 
 bool Input::ScreenToViewportNDC(const glm::vec2& screenPx, glm::vec2& outNDC) noexcept {
-    if (s_State.ViewportSize.x <= 0.0f || s_State.ViewportSize.y <= 0.0f ||
-        !std::isfinite(screenPx.x) || !std::isfinite(screenPx.y)) {
+    if (!std::isfinite(screenPx.x) || !std::isfinite(screenPx.y)) {
+        ENGINE_CORE_WARN("Input::ScreenToViewportNDC received non-finite screen position");
+        return false;
+    }
+    if (s_State.ViewportSize.x <= 0.0f || s_State.ViewportSize.y <= 0.0f) {
         return false;
     }
 
@@ -920,7 +1041,9 @@ glm::vec2 Input::ResolveAimDirectionXZ(const PerspectiveCamera& camera,
 }
 
 void Input::TriggerGamepadRumble(float lowFreq01, float highFreq01, uint32_t durationMs) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!IsGamepadConnected()) {
+        ENGINE_CORE_TRACE("Input::TriggerGamepadRumble ignored: no gamepad connected");
         return;
     }
 
@@ -931,6 +1054,8 @@ void Input::TriggerGamepadRumble(float lowFreq01, float highFreq01, uint32_t dur
     s_State.LastRumbleHigh01 = clampedHigh;
     s_State.LastRumbleDurationMs = durationMs;
     ++s_State.RumbleCallCount;
+    ENGINE_CORE_DEBUG("Input: Triggering gamepad rumble (low={:.2f}, high={:.2f}, durationMs={})",
+                      clampedLow, clampedHigh, durationMs);
 
     if (s_Gamepad) {
         const Uint16 lowU16 = static_cast<Uint16>(std::lround(clampedLow * 65535.0f));
@@ -942,18 +1067,22 @@ void Input::TriggerGamepadRumble(float lowFreq01, float highFreq01, uint32_t dur
 }
 
 std::string Input::SerializeBindingsToString() {
+    ENGINE_CORE_TRACE_FUNC();
     return s_State.Actions.SerializeToString();
 }
 
 bool Input::DeserializeBindingsFromString(std::string_view jsonStr) {
+    ENGINE_CORE_TRACE_FUNC();
     return s_State.Actions.DeserializeFromString(jsonStr);
 }
 
 bool Input::SaveBindingsToFile(const std::string& filepath) {
+    ENGINE_CORE_TRACE_FUNC();
     return s_State.Actions.SaveToFile(filepath);
 }
 
 bool Input::LoadBindingsFromFile(const std::string& filepath) {
+    ENGINE_CORE_TRACE_FUNC();
     return s_State.Actions.LoadFromFile(filepath);
 }
 

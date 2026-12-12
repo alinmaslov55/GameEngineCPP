@@ -25,14 +25,23 @@ void TerrainFireGrid::ConfigureCallbacks(FlammabilityQuery flammabilityQuery,
                                         PaintScorchedCallback paintScorched,
                                         SpawnVisualCallback spawnVisual,
                                         ReleaseVisualCallback releaseVisual) {
+    ENGINE_CORE_TRACE_FUNC();
     m_FlammabilityQuery = std::move(flammabilityQuery);
     m_PaintScorched = std::move(paintScorched);
     m_SpawnVisual = std::move(spawnVisual);
     m_ReleaseVisual = std::move(releaseVisual);
+    ENGINE_CORE_DEBUG("TerrainFireGrid: Configured callbacks (flam={}, scorch={}, spawn={}, release={})",
+                      static_cast<bool>(m_FlammabilityQuery),
+                      static_cast<bool>(m_PaintScorched),
+                      static_cast<bool>(m_SpawnVisual),
+                      static_cast<bool>(m_ReleaseVisual));
 }
 
 void TerrainFireGrid::IgniteAtXZ(const glm::vec2& centerXZ, float radius) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!std::isfinite(centerXZ.x) || !std::isfinite(centerXZ.y) || !std::isfinite(radius) || radius <= 0.0f) {
+        ENGINE_CORE_WARN("TerrainFireGrid::IgniteAtXZ ignored invalid args ({:.2f}, {:.2f}) r={:.2f}",
+                         centerXZ.x, centerXZ.y, radius);
         return;
     }
     const float safeRadius = std::max(radius, 0.05f);
@@ -91,6 +100,13 @@ void TerrainFireGrid::AcquireSuperCellVisual(FireCellCoord simCoord) {
     ++entry.RefCount;
     if (entry.RefCount == 1u) {
         entry.EntityUUID = m_SpawnVisual(SuperCoordToWorldCenter(superCoord));
+        if (entry.EntityUUID == 0) {
+            ENGINE_CORE_WARN("TerrainFireGrid: SpawnVisual returned UUID 0 for super-cell ({}, {})",
+                             superCoord.x, superCoord.z);
+        } else {
+            ENGINE_CORE_TRACE("TerrainFireGrid: Acquired visual UUID {} for super-cell ({}, {})",
+                              entry.EntityUUID, superCoord.x, superCoord.z);
+        }
     }
 }
 
@@ -103,6 +119,8 @@ void TerrainFireGrid::ReleaseSuperCellVisual(FireCellCoord simCoord) {
         return;
     }
     if (m_ReleaseVisual && it->second.EntityUUID != 0) {
+        ENGINE_CORE_TRACE("TerrainFireGrid: Releasing visual UUID {} for super-cell ({}, {})",
+                          it->second.EntityUUID, superCoord.x, superCoord.z);
         m_ReleaseVisual(it->second.EntityUUID);
     }
     m_SuperCellVisuals.erase(it);
@@ -148,10 +166,15 @@ void TerrainFireGrid::NotifyFlammableAreaXZ(const glm::vec2& centerXZ, float rad
 }
 
 void TerrainFireGrid::ExtinguishAtXZ(const glm::vec2& centerXZ, float radius) {
-    if (m_ActiveCells.empty() || !std::isfinite(centerXZ.x) || !std::isfinite(centerXZ.y) ||
-        !std::isfinite(radius) || radius <= 0.0f) {
+    if (!std::isfinite(centerXZ.x) || !std::isfinite(centerXZ.y) || !std::isfinite(radius) || radius <= 0.0f) {
+        ENGINE_CORE_WARN("TerrainFireGrid::ExtinguishAtXZ ignored invalid args ({:.2f}, {:.2f}) r={:.2f}",
+                         centerXZ.x, centerXZ.y, radius);
         return;
     }
+    if (m_ActiveCells.empty()) {
+        return;
+    }
+    ENGINE_CORE_TRACE_FUNC();
     const float safeRadius = std::max(radius, 0.05f);
     const float radSq = safeRadius * safeRadius;
 
@@ -202,11 +225,15 @@ void TerrainFireGrid::ExtinguishAtXZ(const glm::vec2& centerXZ, float radius) {
 }
 
 void TerrainFireGrid::ExtinguishInBoundsXZ(const glm::vec2& minXZ, const glm::vec2& maxXZ) {
-    if (m_ActiveCells.empty() ||
-        !std::isfinite(minXZ.x) || !std::isfinite(minXZ.y) ||
+    if (!std::isfinite(minXZ.x) || !std::isfinite(minXZ.y) ||
         !std::isfinite(maxXZ.x) || !std::isfinite(maxXZ.y)) {
+        ENGINE_CORE_WARN("TerrainFireGrid::ExtinguishInBoundsXZ ignored non-finite bounds");
         return;
     }
+    if (m_ActiveCells.empty()) {
+        return;
+    }
+    ENGINE_CORE_TRACE_FUNC();
 
     const float minX = std::min(minXZ.x, maxXZ.x);
     const float maxX = std::max(minXZ.x, maxXZ.x);
@@ -256,6 +283,7 @@ void TerrainFireGrid::ExtinguishInBoundsXZ(const glm::vec2& minXZ, const glm::ve
 }
 
 void TerrainFireGrid::Clear() {
+    ENGINE_CORE_TRACE_FUNC();
     if (!m_ActiveCells.empty()) {
         ENGINE_CORE_DEBUG("TerrainFireGrid::Clear: Clearing {} active fire cell(s)", m_ActiveCells.size());
     }
@@ -346,6 +374,8 @@ void TerrainFireGrid::Update(float dt) {
     }
 
     if (ticksExecuted >= MaxTicksPerFrame && m_TickAccumulator >= TickInterval) {
+        ENGINE_CORE_WARN("TerrainFireGrid::Update: Hit MaxTicksPerFrame ({}); dropping excess accumulator",
+                         MaxTicksPerFrame);
         m_TickAccumulator = 0.0f;
     }
 }

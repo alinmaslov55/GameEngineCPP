@@ -89,11 +89,13 @@ size_t EntityPoolManager::TransparentStringHash::operator()(const std::string& s
 
 EntityPoolManager::EntityPoolManager(Scene* scene)
     : m_Scene(scene) {
+    ENGINE_CORE_TRACE_FUNC();
     m_TempChildrenScratch.reserve(64);
 }
 
 EntityPoolManager::PoolHandle EntityPoolManager::GetOrCreateHandle(std::string_view poolKey) {
     if (poolKey.empty()) {
+        ENGINE_CORE_WARN("EntityPoolManager::GetOrCreateHandle: Empty pool key");
         return kInvalidPoolHandle;
     }
     if (auto it = m_PoolNameToHandle.find(poolKey); it != m_PoolNameToHandle.end()) {
@@ -104,6 +106,7 @@ EntityPoolManager::PoolHandle EntityPoolManager::GetOrCreateHandle(std::string_v
     pool.key = std::string(poolKey);
     m_PoolNameToHandle.emplace(pool.key, handle);
     m_Pools.push_back(std::move(pool));
+    ENGINE_CORE_DEBUG("EntityPoolManager: Created pool '{}' (handle={})", m_Pools[handle].key, handle);
     return handle;
 }
 
@@ -156,8 +159,9 @@ void EntityPoolManager::PrewarmPool(std::string_view poolKey, const Prefab& pref
 }
 
 void EntityPoolManager::PrewarmPool(PoolHandle handle, const Prefab& prefab, uint32_t count) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!m_Scene || handle >= m_Pools.size()) {
-        ENGINE_CORE_WARN("EntityPoolManager::PrewarmPool: Invalid scene or pool handle");
+        ENGINE_CORE_WARN("EntityPoolManager::PrewarmPool: Invalid scene or pool handle {} (pools={})", handle, m_Pools.size());
         return;
     }
     m_Scene->AssertMainThreadAffinity("EntityPoolManager::PrewarmPool");
@@ -185,7 +189,12 @@ void EntityPoolManager::PrewarmPool(PoolHandle handle, const Prefab& prefab, uin
                 ++spawned;
             } else {
                 instance->SetInFreeList(false);
+                ENGINE_CORE_WARN("EntityPoolManager::PrewarmPool('{}'): Instance destroyed during prewarm release at index {}",
+                                 m_Pools[handle].key, i);
             }
+        } else {
+            ENGINE_CORE_WARN("EntityPoolManager::PrewarmPool('{}'): Failed to instantiate prefab at index {}",
+                             m_Pools[handle].key, i);
         }
     }
     const size_t totalCount = m_Pools[handle].allInstances.size();
@@ -199,7 +208,7 @@ GameObject* EntityPoolManager::AcquirePooled(std::string_view poolKey, const Pre
 
 GameObject* EntityPoolManager::AcquirePooled(PoolHandle handle, const Prefab& prefab, const glm::vec3& worldPos) {
     if (!m_Scene || handle >= m_Pools.size()) {
-        ENGINE_CORE_ERROR("EntityPoolManager::AcquirePooled: Invalid scene or pool handle");
+        ENGINE_CORE_ERROR("EntityPoolManager::AcquirePooled: Invalid scene or pool handle {} (pools={})", handle, m_Pools.size());
         return nullptr;
     }
     m_Scene->AssertMainThreadAffinity("EntityPoolManager::AcquirePooled");
@@ -228,6 +237,8 @@ GameObject* EntityPoolManager::AcquirePooled(PoolHandle handle, const Prefab& pr
         instance = m_Scene->InstantiatePrefab(prefab, worldPos);
         if (instance) {
             if (instance->IsPendingDestroy() || instance->IsDestroyed()) {
+                ENGINE_CORE_ERROR("EntityPoolManager::AcquirePooled('{}'): Fallback instance destroyed immediately",
+                                  m_Pools[handle].key);
                 return nullptr;
             }
             instance->SetPoolId(handle);
@@ -235,6 +246,8 @@ GameObject* EntityPoolManager::AcquirePooled(PoolHandle handle, const Prefab& pr
             ENGINE_CORE_DEBUG("EntityPoolManager::AcquirePooled('{}'): Pool empty; spawned new instance UUID {}",
                               m_Pools[handle].key, instance->GetUUID());
         } else {
+            ENGINE_CORE_ERROR("EntityPoolManager::AcquirePooled('{}'): Failed to instantiate fallback prefab",
+                              m_Pools[handle].key);
             return nullptr;
         }
     } else {
@@ -269,7 +282,8 @@ void EntityPoolManager::ReleaseToPool(PoolHandle handle, GameObject* instance) {
         return;
     }
     if (!instance->IsPooled()) {
-        ENGINE_CORE_WARN("EntityPoolManager::ReleaseToPool: Instance is not pooled");
+        ENGINE_CORE_WARN("EntityPoolManager::ReleaseToPool: Instance '{}' (UUID={}) is not pooled",
+                         instance->GetName(), instance->GetUUID());
         return;
     }
 
@@ -278,6 +292,7 @@ void EntityPoolManager::ReleaseToPool(PoolHandle handle, GameObject* instance) {
         ENGINE_CORE_WARN("EntityPoolManager::ReleaseToPool: Handle mismatch ({} vs {}); releasing to assigned pool", handle, actualHandle);
     }
     if (actualHandle >= m_Pools.size()) {
+        ENGINE_CORE_ERROR("EntityPoolManager::ReleaseToPool: Out-of-range pool handle {} (pools={})", actualHandle, m_Pools.size());
         return;
     }
 
@@ -294,6 +309,8 @@ void EntityPoolManager::ReleaseToPool(PoolHandle handle, GameObject* instance) {
 
     if (instance->IsPendingDestroy() || instance->IsDestroyed()) {
         instance->SetInFreeList(false);
+        ENGINE_CORE_DEBUG("EntityPoolManager::ReleaseToPool: Instance '{}' (UUID={}) destroyed during release",
+                          instance->GetName(), instance->GetUUID());
         return;
     }
 
@@ -344,7 +361,11 @@ void EntityPoolManager::ClearPool(std::string_view poolKey) {
 }
 
 void EntityPoolManager::ClearPool(PoolHandle handle) {
-    if (!m_Scene || handle >= m_Pools.size()) return;
+    ENGINE_CORE_TRACE_FUNC();
+    if (!m_Scene || handle >= m_Pools.size()) {
+        ENGINE_CORE_DEBUG("EntityPoolManager::ClearPool: Pool handle {} not found or scene null", handle);
+        return;
+    }
     m_Scene->AssertMainThreadAffinity("EntityPoolManager::ClearPool");
 
     auto& pool = m_Pools[handle];
@@ -380,6 +401,7 @@ void EntityPoolManager::ClearPool(PoolHandle handle) {
 }
 
 void EntityPoolManager::ClearAllPools() {
+    ENGINE_CORE_TRACE_FUNC();
     if (!m_Scene) return;
     m_Scene->AssertMainThreadAffinity("EntityPoolManager::ClearAllPools");
     if (!m_Pools.empty()) {
@@ -415,6 +437,8 @@ void EntityPoolManager::ClearAllPools() {
 void EntityPoolManager::OnGameObjectDestroyed(GameObject* instance) {
     if (!instance || !instance->IsPooled()) return;
     const PoolHandle handle = instance->GetPoolId();
+    ENGINE_CORE_DEBUG("EntityPoolManager::OnGameObjectDestroyed: Detaching pooled '{}' (UUID={}) from pool handle {}",
+                      instance->GetName(), instance->GetUUID(), handle);
     std::unique_ptr<GameObject> owned;
     if (handle < m_Pools.size()) {
         auto& pool = m_Pools[handle];

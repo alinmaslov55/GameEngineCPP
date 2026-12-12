@@ -11,12 +11,14 @@
 #include <Engine/Physics/Collision2DInfo.h>
 #include <Engine/Renderer/SpriteRenderer.h>
 #include <Engine/Scene/ECS/GameObject.h>
+#include <Engine/Utils/Logger.h>
 
 #include <cmath>
 
 namespace Sandbox {
 
 void DeployableStructureComponent::SetKind(Engine::RadialWheelItem kind) {
+    ENGINE_TRACE_FUNC();
     if (m_Kind == kind && m_Behavior) {
         return;
     }
@@ -35,9 +37,12 @@ void DeployableStructureComponent::SetKind(Engine::RadialWheelItem kind) {
             m_Behavior = std::make_unique<Sandbox::TarSiphonBehavior>();
             break;
         default:
+            ENGINE_WARN("DeployableStructureComponent::SetKind unsupported kind {}", static_cast<int>(kind));
             m_Behavior.reset();
             break;
     }
+    ENGINE_DEBUG("DeployableStructureComponent set kind={} on '{}'",
+                 static_cast<int>(kind), GetGameObject() ? GetGameObject()->GetName() : "<unattached>");
     ConfigureIfAttached();
 }
 
@@ -46,6 +51,7 @@ Engine::RadialWheelItem DeployableStructureComponent::GetKind() const noexcept {
 }
 
 void DeployableStructureComponent::Awake() {
+    ENGINE_TRACE_FUNC();
     if (!m_Behavior && m_Kind != Engine::RadialWheelItem::None) {
         SetKind(m_Kind);
         return;
@@ -54,13 +60,21 @@ void DeployableStructureComponent::Awake() {
 }
 
 void DeployableStructureComponent::Start() {
+    ENGINE_TRACE_FUNC();
     if (auto* go = GetGameObject(); go && m_Behavior) {
         m_Behavior->OnStart(*go);
+    } else {
+        ENGINE_WARN("DeployableStructureComponent::Start missing GameObject or behavior (kind={})",
+                    static_cast<int>(m_Kind));
     }
 }
 
 void DeployableStructureComponent::Update(float deltaTime) {
-    if (!std::isfinite(deltaTime) || deltaTime <= 0.0f) {
+    if (!std::isfinite(deltaTime)) {
+        ENGINE_WARN("DeployableStructureComponent::Update received non-finite deltaTime");
+        return;
+    }
+    if (deltaTime <= 0.0f) {
         return;
     }
     if (auto* go = GetGameObject(); go && m_Behavior) {
@@ -81,8 +95,12 @@ void DeployableStructureComponent::OnCollisionEnter2D(const Engine::Collision2DI
 }
 
 void DeployableStructureComponent::ConfigureIfAttached() {
+    ENGINE_TRACE_FUNC();
     auto* go = GetGameObject();
     if (!go || !m_Behavior || m_ConfiguredKind == m_Kind) {
+        if (!go && m_Behavior) {
+            ENGINE_DEBUG("DeployableStructureComponent::ConfigureIfAttached deferred (not yet attached)");
+        }
         return;
     }
     m_ConfiguredKind = m_Kind;
@@ -92,6 +110,8 @@ void DeployableStructureComponent::ConfigureIfAttached() {
             if (auto tex = Engine::ResourceManager::Load<Engine::Texture>(desc->TexturePath)) {
                 sr->SetTexture(tex);
                 sr->SetAlphaCutoff(0.18f);
+            } else {
+                ENGINE_WARN("DeployableStructureComponent failed to load texture '{}'", desc->TexturePath);
             }
         }
     }
@@ -104,6 +124,8 @@ void DeployableStructureComponent::ConfigureIfAttached() {
     health->DestroyOnDeath = true;
 
     m_Behavior->OnConfigure(*go, *health);
+    ENGINE_INFO("Configured deployable '{}' (kind={}, MaxHP={:.1f})",
+                go->GetName(), static_cast<int>(m_Kind), health->MaxHP);
 }
 
 } // namespace Sandbox

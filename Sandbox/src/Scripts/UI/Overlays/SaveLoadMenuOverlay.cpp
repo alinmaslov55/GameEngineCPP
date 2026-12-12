@@ -12,6 +12,7 @@
 #include <Engine/UI/Widgets/UIButtonComponent.h>
 #include <Engine/UI/Widgets/UILabel.h>
 #include <Engine/UI/Widgets/UIPanel.h>
+#include <Engine/Utils/Logger.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -49,6 +50,7 @@ Engine::UILabel* CreateCardSubLabel(Engine::Scene& scene,
 } // namespace
 
 void SaveLoadMenuOverlay::Open(Engine::Scene& scene) {
+    ENGINE_TRACE_FUNC();
     Close(&scene);
     m_Open = true;
     if (PauseSimulation) {
@@ -57,7 +59,12 @@ void SaveLoadMenuOverlay::Open(Engine::Scene& scene) {
     m_Scene = &scene;
 
     auto* backdrop = scene.CreateGameObject("SaveLoadOverlayBackdrop");
-    m_RootUUID = backdrop ? backdrop->GetUUID() : 0;
+    if (!backdrop) {
+        ENGINE_ERROR("SaveLoadMenuOverlay::Open failed to create backdrop GameObject");
+        Close(&scene);
+        return;
+    }
+    m_RootUUID = backdrop->GetUUID();
     WidgetBuilder::MakePanel(*backdrop, Engine::UIAnchor::Center, { 0.0f, 0.0f }, { 1920.0f, 1080.0f }, 248,
                              { 0.02f, 0.02f, 0.04f, 0.75f }, /*ignoreSafeArea=*/true);
 
@@ -148,9 +155,12 @@ void SaveLoadMenuOverlay::Open(Engine::Scene& scene) {
     m_BackBtnUUID = backBtnGo ? backBtnGo->GetUUID() : 0;
 
     RefreshSlots();
+    ENGINE_INFO("SaveLoadMenuOverlay: Opened (mode={}, confirmLoad={}, pauseSim={})",
+                static_cast<int>(Mode), ConfirmLoad, PauseSimulation);
 }
 
 void SaveLoadMenuOverlay::Close(Engine::Scene* scene) {
+    ENGINE_TRACE_FUNC();
     Engine::Scene* targetScene = scene ? scene : m_Scene;
     if (m_ConfirmModal.IsOpen()) {
         m_ConfirmModal.Close(targetScene);
@@ -160,6 +170,7 @@ void SaveLoadMenuOverlay::Close(Engine::Scene* scene) {
         if (PauseSimulation) {
             SimulationPauseStack::Release();
         }
+        ENGINE_INFO("SaveLoadMenuOverlay: Closed (mode={})", static_cast<int>(Mode));
     }
     if (targetScene && m_RootUUID != 0) {
         if (auto* root = targetScene->FindGameObjectByUUID(m_RootUUID)) {
@@ -203,7 +214,9 @@ Engine::GameObject* SaveLoadMenuOverlay::GetInitialFocusButton(Engine::Scene& sc
 }
 
 void SaveLoadMenuOverlay::RefreshSlots() {
+    ENGINE_TRACE_FUNC();
     if (!m_Scene) {
+        ENGINE_WARN("SaveLoadMenuOverlay::RefreshSlots skipped: no active scene");
         return;
     }
 
@@ -236,6 +249,7 @@ void SaveLoadMenuOverlay::RefreshSlots() {
             if (statsLbl) statsLbl->text = "No saved data";
             if (dateLbl) dateLbl->text = "";
         } else if (meta.Corrupt) {
+            ENGINE_WARN("SaveLoadMenuOverlay: Save slot {} failed integrity check (corrupt)", i + 1);
             if (statusLbl) {
                 statusLbl->text = "Corrupt Save — Delete to Reuse";
                 statusLbl->color = { 0.96f, 0.40f, 0.36f, 1.0f };
@@ -285,6 +299,7 @@ void SaveLoadMenuOverlay::RefreshSlots() {
     }
 
     RebuildFocusGraph();
+    ENGINE_DEBUG("SaveLoadMenuOverlay: Refreshed {} save slot(s)", kSlotCount);
 }
 
 Engine::GameObject* SaveLoadMenuOverlay::GetSlotCardButton(Engine::Scene& scene, uint32_t slotIndex) const noexcept {
@@ -334,13 +349,16 @@ ConfirmModalOverlay& SaveLoadMenuOverlay::GetConfirmModal() noexcept {
 }
 
 void SaveLoadMenuOverlay::OnSlotClicked(uint32_t slotIndex) {
+    ENGINE_TRACE_FUNC();
     if (slotIndex >= kSlotCount || !m_Scene) {
+        ENGINE_WARN("SaveLoadMenuOverlay::OnSlotClicked ignored invalid slot {} or null scene", slotIndex);
         return;
     }
     const auto& meta = m_CachedMeta[slotIndex];
     const std::string slotLabel = "Slot " + std::to_string(slotIndex + 1);
 
     if (Mode == SaveLoadMode::NewGame) {
+        ENGINE_DEBUG("SaveLoadMenuOverlay: NewGame slot {} clicked (exists={})", slotIndex + 1, meta.Exists);
         if (!meta.Exists) {
             ExecuteStartNewGame(slotIndex);
         } else {
@@ -355,8 +373,11 @@ void SaveLoadMenuOverlay::OnSlotClicked(uint32_t slotIndex) {
 
     if (Mode == SaveLoadMode::Load) {
         if (!meta.Exists || meta.Corrupt) {
+            ENGINE_WARN("SaveLoadMenuOverlay: Load blocked for slot {} (exists={}, corrupt={})",
+                        slotIndex + 1, meta.Exists, meta.Corrupt);
             return;
         }
+        ENGINE_DEBUG("SaveLoadMenuOverlay: Load slot {} clicked (confirmLoad={})", slotIndex + 1, ConfirmLoad);
         if (!ConfirmLoad) {
             ExecuteLoadSlot(slotIndex);
         } else {
@@ -372,6 +393,7 @@ void SaveLoadMenuOverlay::OnSlotClicked(uint32_t slotIndex) {
     // SaveLoadMode::Save
     const bool savingOverDifferentSlot =
         (slotIndex != RunSessionManager::Get().SlotIndex) && meta.Exists;
+    ENGINE_DEBUG("SaveLoadMenuOverlay: Save slot {} clicked (overwritePrompt={})", slotIndex + 1, savingOverDifferentSlot);
     if (savingOverDifferentSlot) {
         ShowConfirmation(
             "Overwrite " + slotLabel + "?",
@@ -384,10 +406,13 @@ void SaveLoadMenuOverlay::OnSlotClicked(uint32_t slotIndex) {
 }
 
 void SaveLoadMenuOverlay::OnDeleteClicked(uint32_t slotIndex) {
+    ENGINE_TRACE_FUNC();
     if (slotIndex >= kSlotCount || !m_Scene || !m_CachedMeta[slotIndex].Exists) {
+        ENGINE_WARN("SaveLoadMenuOverlay::OnDeleteClicked ignored for slot {}", slotIndex + 1);
         return;
     }
     const std::string slotLabel = "Slot " + std::to_string(slotIndex + 1);
+    ENGINE_DEBUG("SaveLoadMenuOverlay: Requesting delete confirmation for {}", slotLabel);
     ShowConfirmation(
         "Delete " + slotLabel + "?",
         "Permanently delete " + slotLabel + "? This action cannot be undone.",
@@ -396,6 +421,8 @@ void SaveLoadMenuOverlay::OnDeleteClicked(uint32_t slotIndex) {
 }
 
 void SaveLoadMenuOverlay::OnBackClicked() {
+    ENGINE_TRACE_FUNC();
+    ENGINE_DEBUG("SaveLoadMenuOverlay: Back clicked");
     auto cb = OnBack;
     auto* owner = OwnerStack;
     auto* sc = m_Scene;
@@ -410,6 +437,8 @@ void SaveLoadMenuOverlay::OnBackClicked() {
 }
 
 void SaveLoadMenuOverlay::ExecuteStartNewGame(uint32_t slotIndex) {
+    ENGINE_TRACE_FUNC();
+    ENGINE_INFO("SaveLoadMenuOverlay: Starting new game in slot {}", slotIndex + 1);
     auto doneCb = OnActionCompleted;
     auto* owner = OwnerStack;
     auto* sc = m_Scene;
@@ -425,6 +454,8 @@ void SaveLoadMenuOverlay::ExecuteStartNewGame(uint32_t slotIndex) {
 }
 
 void SaveLoadMenuOverlay::ExecuteLoadSlot(uint32_t slotIndex) {
+    ENGINE_TRACE_FUNC();
+    ENGINE_INFO("SaveLoadMenuOverlay: Loading slot {} and entering game", slotIndex + 1);
     auto doneCb = OnActionCompleted;
     auto* owner = OwnerStack;
     auto* sc = m_Scene;
@@ -440,11 +471,18 @@ void SaveLoadMenuOverlay::ExecuteLoadSlot(uint32_t slotIndex) {
 }
 
 void SaveLoadMenuOverlay::ExecuteSaveToSlot(uint32_t slotIndex) {
+    ENGINE_TRACE_FUNC();
     if (!m_Scene) {
+        ENGINE_WARN("SaveLoadMenuOverlay::ExecuteSaveToSlot skipped: no active scene");
         return;
     }
     Engine::Scene* saveTarget = TargetSaveScene ? TargetSaveScene : m_Scene;
     const bool ok = RunSessionManager::Get().SaveCurrentGameToSlot(slotIndex, saveTarget);
+    if (ok) {
+        ENGINE_INFO("SaveLoadMenuOverlay: Saved game to slot {}", slotIndex + 1);
+    } else {
+        ENGINE_ERROR("SaveLoadMenuOverlay: Failed to save game to slot {}", slotIndex + 1);
+    }
     const std::string slotLabel = "Slot " + std::to_string(slotIndex + 1);
     ToastNotificationOverlay::ShowTransient(
         *m_Scene,
@@ -457,10 +495,13 @@ void SaveLoadMenuOverlay::ExecuteSaveToSlot(uint32_t slotIndex) {
 }
 
 void SaveLoadMenuOverlay::ExecuteDeleteSlot(uint32_t slotIndex) {
+    ENGINE_TRACE_FUNC();
     if (!m_Scene) {
+        ENGINE_WARN("SaveLoadMenuOverlay::ExecuteDeleteSlot skipped: no active scene");
         return;
     }
     RunSessionManager::Get().DeleteSlot(slotIndex);
+    ENGINE_INFO("SaveLoadMenuOverlay: Deleted save slot {}", slotIndex + 1);
     ToastNotificationOverlay::ShowTransient(*m_Scene, "Deleted Slot " + std::to_string(slotIndex + 1));
     RefreshSlots();
 }
@@ -469,9 +510,12 @@ void SaveLoadMenuOverlay::ShowConfirmation(const std::string& title,
                                            const std::string& body,
                                            const std::string& primaryLabel,
                                            std::function<void()> onConfirm) {
+    ENGINE_TRACE_FUNC();
     if (!m_Scene) {
+        ENGINE_WARN("SaveLoadMenuOverlay::ShowConfirmation skipped: no active scene");
         return;
     }
+    ENGINE_DEBUG("SaveLoadMenuOverlay: Showing confirmation modal '{}' (primary='{}')", title, primaryLabel);
     m_ConfirmModal.Title = title;
     m_ConfirmModal.Body = body;
     m_ConfirmModal.PrimaryLabel = primaryLabel;
@@ -493,6 +537,7 @@ void SaveLoadMenuOverlay::ShowConfirmation(const std::string& title,
 }
 
 void SaveLoadMenuOverlay::RebuildFocusGraph() {
+    ENGINE_TRACE_FUNC();
     if (!m_Scene) {
         return;
     }
@@ -534,6 +579,7 @@ void SaveLoadMenuOverlay::RebuildFocusGraph() {
     }
 
     WidgetBuilder::WireGridFocus(rows, /*wrapHorizontal=*/true, /*wrapVertical=*/true);
+    ENGINE_DEBUG("SaveLoadMenuOverlay: Rebuilt focus graph ({} row(s))", rows.size());
 
     // If current focus belonged to a button that just became disabled, relocate focus cleanly
     auto* focused = Engine::UIButtonComponent::GetFocusedButton();

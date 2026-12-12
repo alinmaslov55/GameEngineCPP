@@ -342,6 +342,7 @@ uint32_t Renderer2D::Statistics::GetTotalIndexCount() const noexcept {
 }
 
 void Renderer2D::Init() {
+    ENGINE_CORE_TRACE_FUNC();
     ENGINE_CORE_INFO("Initializing Renderer2D (MaxQuads: {}, TotalRingVertices: {}, MaxTextureSlots: {} + ShadowSlot {})...",
                      Renderer2DStorage::MaxQuads,
                      Renderer2DStorage::TotalVertices,
@@ -471,6 +472,8 @@ void Renderer2D::Init() {
         }
         glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 256, 256, 0, GL_RED, GL_UNSIGNED_BYTE, noiseData.data());
         Renderer::BindTexture2D(0);
+    } else {
+        ENGINE_CORE_WARN("Renderer2D::Init: OpenGL texture functions unavailable; running in headless mode");
     }
 
     int32_t samplers[Renderer2DStorage::MaxTextureSlots];
@@ -482,6 +485,10 @@ void Renderer2D::Init() {
                            bool hasShadows, bool hasPointLights, bool hasDissolve, bool hasSceneUBO) {
         const std::string shaderPath = ResourceManager::ResolvePath(relPath);
         auto shader = std::make_shared<Shader>(shaderPath);
+        if (!shader->IsValid()) {
+            ENGINE_CORE_ERROR("Renderer2D::Init: Failed to compile batch shader variant {} from '{}'",
+                              static_cast<int>(variant), shaderPath);
+        }
         shader->Bind();
         shader->SetIntArray("u_Textures", samplers, Renderer2DStorage::MaxTextureSlots);
         if (hasShadows) {
@@ -546,6 +553,9 @@ void main() {
 }
 )";
     s_Data->LineShader = std::make_shared<Shader>("LineShader", kLineVertexShader, kLineFragmentShader);
+    if (!s_Data->LineShader->IsValid()) {
+        ENGINE_CORE_ERROR("Renderer2D::Init: Failed to compile LineShader");
+    }
 
     s_Data->TextureSlots[0] = s_Data->WhiteTexture;
     s_Data->BoundShadowTextureID = s_Data->FallbackShadowTexture;
@@ -560,6 +570,11 @@ void main() {
 }
 
 void Renderer2D::Shutdown() {
+    ENGINE_CORE_TRACE_FUNC();
+    if (!s_Data) {
+        ENGINE_CORE_DEBUG("Renderer2D::Shutdown: Not initialized");
+        return;
+    }
     ENGINE_CORE_INFO("Shutting down Renderer2D...");
     s_Data.reset();
     ENGINE_CORE_INFO("Renderer2D shut down");

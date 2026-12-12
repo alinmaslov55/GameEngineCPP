@@ -68,6 +68,7 @@ Application::~Application() {
 
 void Application::Initialize() {
     Logger::Init();
+    ENGINE_CORE_TRACE_FUNC();
     ENGINE_CORE_INFO("Initializing Isometric Engine...");
 
     ResourceManager::DiscoverAssetRoot("Sandbox");
@@ -103,7 +104,9 @@ void Application::Initialize() {
 }
 
 void Application::PushLayer(std::unique_ptr<Layer> layer) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!layer) {
+        ENGINE_CORE_WARN("Application::PushLayer ignored null layer");
         return;
     }
     ENGINE_CORE_INFO("Application: Pushing layer '{}'", layer->GetName());
@@ -112,7 +115,10 @@ void Application::PushLayer(std::unique_ptr<Layer> layer) {
 }
 
 void Application::Run() {
+    ENGINE_CORE_TRACE_FUNC();
     if (!m_Initialized || !m_Running || !m_Window || !m_Window->IsInitialized()) {
+        ENGINE_CORE_WARN("Application::Run aborted: application or window not ready (init={}, running={})",
+                         m_Initialized, m_Running);
         return;
     }
     ENGINE_CORE_INFO("Starting application run loop");
@@ -226,11 +232,13 @@ bool Application::IsInitialized() const noexcept {
 
 #ifdef ENGINE_BUILD_EDITOR
 void Application::SetImGuiRenderCallback(std::function<void()> callback) {
+    ENGINE_CORE_DEBUG("Application: ImGui render callback {}", callback ? "registered" : "cleared");
     m_ImGuiRenderCallback = std::move(callback);
 }
 #endif
 
 void Application::Close() {
+    ENGINE_CORE_TRACE_FUNC();
     ENGINE_CORE_INFO("Application close requested");
     m_Running = false;
 }
@@ -242,6 +250,7 @@ void Application::Shutdown() {
     ENGINE_CORE_INFO("Shutting down Isometric Engine...");
 
     // Detach and destroy layers first while OpenGL context and subsystems are still active
+    ENGINE_CORE_DEBUG("Application: Detaching {} layers", m_Layers.size());
     for (auto it = m_Layers.rbegin(); it != m_Layers.rend(); ++it) {
         if (*it) {
             (*it)->OnDetach();

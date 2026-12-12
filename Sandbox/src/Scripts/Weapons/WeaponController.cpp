@@ -20,6 +20,7 @@
 #include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/ECS/Transform.h>
+#include <Engine/Utils/Logger.h>
 
 #include <algorithm>
 #include <cmath>
@@ -27,6 +28,7 @@
 namespace Sandbox {
 
 void WeaponController::Awake() {
+    ENGINE_TRACE_FUNC();
     Engine::Input::BindActionIfUnbound("Attack", {
         .PrimaryKey = SDL_SCANCODE_J,
         .SecondaryKey = SDL_SCANCODE_RETURN,
@@ -34,18 +36,23 @@ void WeaponController::Awake() {
         .PadButton = SDL_GAMEPAD_BUTTON_WEST,
         .PadTriggerAxis = SDL_GAMEPAD_AXIS_RIGHT_TRIGGER
     });
+    ENGINE_DEBUG("WeaponController::Awake: Bound Attack input (InitialWeaponId='{}')", InitialWeaponId);
     if (m_Weapon.Id.empty()) {
         EquipWeapon(InitialWeaponId);
     }
 }
 
 bool WeaponController::EquipWeapon(std::string_view weaponId) {
+    ENGINE_TRACE_FUNC();
     if (Engine::GameplayData::IsInitialized()) {
         if (const auto* def = Engine::GameplayData::FindWeapon(weaponId)) {
             m_Weapon = *def;
             InitialWeaponId = m_Weapon.Id;
             m_Behavior = &WeaponArchetypeRegistry::Resolve(m_Weapon.WeaponType);
             m_FrenzyStacks = 0;
+            ENGINE_INFO("WeaponController: Equipped '{}' (type='{}', dmg={:.1f}, arc={:.1f}deg, reach={:.2f}, rate={:.2f})",
+                        m_Weapon.Id, m_Weapon.WeaponType, m_Weapon.Damage,
+                        m_Weapon.SwingArcDeg, m_Weapon.Reach, m_Weapon.AttackRate);
             return true;
         }
     }
@@ -62,6 +69,8 @@ bool WeaponController::EquipWeapon(std::string_view weaponId) {
     m_Weapon.KnockbackImpulse = 22.0f;
     m_Weapon.AttackRate = 0.9f;
     m_Behavior = &WeaponArchetypeRegistry::Resolve(m_Weapon.WeaponType);
+    ENGINE_WARN("WeaponController::EquipWeapon: Could not resolve '{}' from GameplayData (initialized={}); using Rough Iron Maul fallback",
+                weaponId, Engine::GameplayData::IsInitialized());
     return false;
 }
 
@@ -100,6 +109,10 @@ bool WeaponController::IsFacingLocked() const noexcept {
 void WeaponController::AddSwingArcBonus(float extraDeg) noexcept {
     if (std::isfinite(extraDeg) && extraDeg > 0.0f) {
         m_Weapon.SwingArcDeg = std::min(360.0f, m_Weapon.SwingArcDeg + extraDeg);
+        ENGINE_DEBUG("WeaponController: Added swing arc bonus +{:.1f}deg (newArc={:.1f}deg)",
+                     extraDeg, m_Weapon.SwingArcDeg);
+    } else {
+        ENGINE_WARN("WeaponController::AddSwingArcBonus ignored non-positive/invalid extraDeg={}", extraDeg);
     }
 }
 
@@ -113,22 +126,28 @@ void WeaponController::ClearAimOverrideXZ() noexcept {
 }
 
 bool WeaponController::RequestAttack() {
+    ENGINE_TRACE_FUNC();
     if (auto* go = GetGameObject()) {
         if (auto* pc = go->GetComponent<PlayerController>(); pc && pc->IsDodging()) {
             m_AttackBuffered = true;
+            ENGINE_DEBUG("WeaponController::RequestAttack buffered during dodge");
             return false;
         }
     }
     if (m_Phase == SwingPhase::Idle) {
+        ENGINE_DEBUG("WeaponController::RequestAttack starting swing");
         StartSwing();
         return true;
     }
     m_AttackBuffered = true;
+    ENGINE_DEBUG("WeaponController::RequestAttack buffered during swing phase {}", static_cast<int>(m_Phase));
     return false;
 }
 
 bool WeaponController::CancelForDodge() noexcept {
+    ENGINE_TRACE_FUNC();
     if (m_Phase == SwingPhase::Recovery || m_Phase == SwingPhase::Windup) {
+        ENGINE_DEBUG("WeaponController: Swing cancelled for dodge (was phase {})", static_cast<int>(m_Phase));
         m_Phase = SwingPhase::Idle;
         m_PhaseTimer = 0.0f;
         m_AttackBuffered = false;
@@ -150,6 +169,9 @@ void WeaponController::Update(float deltaTime) {
     if (m_FrenzyDecayTimer > 0.0f) {
         m_FrenzyDecayTimer = std::max(0.0f, m_FrenzyDecayTimer - deltaTime);
         if (m_FrenzyDecayTimer <= 0.0f) {
+            if (m_FrenzyStacks > 0) {
+                ENGINE_DEBUG("WeaponController: Frenzy stacks decayed to 0 (was {})", m_FrenzyStacks);
+            }
             m_FrenzyStacks = 0;
         }
     }
@@ -160,6 +182,7 @@ void WeaponController::Update(float deltaTime) {
             auto* pc = go ? go->GetComponent<PlayerController>() : nullptr;
             if (!pc || !pc->IsDodging()) {
                 m_AttackBuffered = false;
+                ENGINE_DEBUG("WeaponController: Executing buffered attack from Idle");
                 StartSwing();
             }
         }
@@ -169,18 +192,22 @@ void WeaponController::Update(float deltaTime) {
     m_PhaseTimer -= deltaTime;
     if (m_Phase == SwingPhase::Windup && m_PhaseTimer <= 0.0f) {
         m_Phase = SwingPhase::ActiveCleave;
+        ENGINE_DEBUG("WeaponController: Swing phase Windup -> ActiveCleave");
         ExecuteActiveCleave();
         m_Phase = SwingPhase::Recovery;
         m_PhaseTimer = m_RecoveryDuration;
+        ENGINE_DEBUG("WeaponController: Swing phase ActiveCleave -> Recovery ({:.3f}s)", m_RecoveryDuration);
     } else if (m_Phase == SwingPhase::Recovery && m_PhaseTimer <= 0.0f) {
         m_Phase = SwingPhase::Idle;
         m_PhaseTimer = 0.0f;
         m_HasCommittedSwingAim = false;
+        ENGINE_DEBUG("WeaponController: Swing phase Recovery -> Idle");
         if (m_AttackBuffered) {
             auto* go = GetGameObject();
             auto* pc = go ? go->GetComponent<PlayerController>() : nullptr;
             if (!pc || !pc->IsDodging()) {
                 m_AttackBuffered = false;
+                ENGINE_DEBUG("WeaponController: Chaining buffered attack from Recovery");
                 StartSwing();
             }
         }
@@ -188,6 +215,7 @@ void WeaponController::Update(float deltaTime) {
 }
 
 void WeaponController::StartSwing() {
+    ENGINE_TRACE_FUNC();
     float statsAttackMult = 1.0f;
     if (auto* go = GetGameObject()) {
         if (auto* stats = go->GetComponent<PlayerStatsComponent>()) {
@@ -233,14 +261,18 @@ void WeaponController::StartSwing() {
         swingParams.WorldPos = go->GetTransform()->GetWorldPosition();
         PlaySfxCue(cfg.SwingSfxPath, swingParams);
     }
+    ENGINE_DEBUG("WeaponController: Started swing '{}' (windup={:.3f}s, recovery={:.3f}s, rate={:.2f}, frenzy={})",
+                 m_Weapon.Id, m_WindupDuration, m_RecoveryDuration, effectiveRate, m_FrenzyStacks);
 }
 
 void WeaponController::ExecuteActiveCleave() {
+    ENGINE_TRACE_FUNC();
     m_LastHitCount = 0;
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
     auto* transform = go ? go->GetTransform() : nullptr;
     if (!go || !scene || !transform) {
+        ENGINE_WARN("WeaponController::ExecuteActiveCleave aborted: missing GameObject/Scene/Transform");
         return;
     }
 
@@ -357,6 +389,8 @@ void WeaponController::ExecuteActiveCleave() {
             audio->Play();
         }
     }
+    ENGINE_DEBUG("WeaponController: ActiveCleave '{}' hit {} target(s) (dmg={:.1f}, kb={:.1f}, frenzy={})",
+                 m_Weapon.Id, m_LastHitCount, totalDamage, totalKnockback, m_FrenzyStacks);
 }
 
 } // namespace Sandbox

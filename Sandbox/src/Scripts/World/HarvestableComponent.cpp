@@ -14,6 +14,7 @@
 #include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/ECS/Transform.h>
+#include <Engine/Utils/Logger.h>
 #include <glm/glm.hpp>
 
 #include <algorithm>
@@ -23,14 +24,17 @@
 namespace Sandbox {
 
 void HarvestableComponent::Awake() {
+    ENGINE_TRACE_FUNC();
     BindCombatTarget();
 }
 
 void HarvestableComponent::Start() {
+    ENGINE_TRACE_FUNC();
     BindCombatTarget();
 }
 
 void HarvestableComponent::OnPoolAcquire() {
+    ENGINE_TRACE_FUNC();
     m_Felled = false;
     m_DissolveTimer = 0.0f;
     m_Bound = false;
@@ -44,14 +48,18 @@ void HarvestableComponent::OnPoolAcquire() {
                 : DefaultPropHealth;
             health->ResetHealth(hp);
         }
+        ENGINE_DEBUG("HarvestableComponent: Acquired '{}' from pool", go->GetName());
     }
     BindCombatTarget();
 }
 
 void HarvestableComponent::OnPoolRelease() {
+    ENGINE_TRACE_FUNC();
     m_Felled = false;
     m_DissolveTimer = 0.0f;
     SetEnabled(false);
+    ENGINE_DEBUG("HarvestableComponent: Released '{}' to pool",
+                 GetGameObject() ? GetGameObject()->GetName() : "<null>");
 }
 
 void HarvestableComponent::Update(float deltaTime) {
@@ -67,6 +75,8 @@ void HarvestableComponent::Update(float deltaTime) {
         }
         if (t >= 1.0f) {
             if (auto* scene = go->GetScene()) {
+                ENGINE_DEBUG("HarvestableComponent: '{}' dissolve finished ({})",
+                             go->GetName(), go->IsPooled() ? "releasing to pool" : "destroying");
                 if (go->IsPooled()) {
                     scene->GetPoolManager().ReleaseToPool(go);
                 } else {
@@ -85,8 +95,10 @@ void HarvestableComponent::BindCombatTarget() {
     if (m_Bound) {
         return;
     }
+    ENGINE_TRACE_FUNC();
     auto* go = GetGameObject();
     if (!go) {
+        ENGINE_WARN("HarvestableComponent::BindCombatTarget skipped: no GameObject");
         return;
     }
 
@@ -110,9 +122,11 @@ void HarvestableComponent::BindCombatTarget() {
     if (!m_Felled) {
         SetEnabled(false);
     }
+    ENGINE_DEBUG("HarvestableComponent: Bound combat health target for '{}' (maxHP={:.1f})", go->GetName(), health->MaxHP);
 }
 
 void HarvestableComponent::HandleDamagedFeedback() {
+    ENGINE_TRACE_FUNC();
     auto* go = GetGameObject();
     if (!go) {
         return;
@@ -146,9 +160,11 @@ void HarvestableComponent::HandleDamagedFeedback() {
     chopParams.SpatializedXZ = true;
     chopParams.WorldPos = go->GetTransform()->GetWorldPosition();
     Sandbox::PlaySfxCue("assets/audio/sfx_wood_chop.wav", chopParams);
+    ENGINE_DEBUG("HarvestableComponent: Chop feedback triggered for '{}'", go->GetName());
 }
 
 void HarvestableComponent::HandleFelled() {
+    ENGINE_TRACE_FUNC();
     if (m_Felled) {
         return;
     }
@@ -159,6 +175,7 @@ void HarvestableComponent::HandleFelled() {
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
     if (!go || !scene) {
+        ENGINE_WARN("HarvestableComponent::HandleFelled missing GameObject or Scene");
         return;
     }
 
@@ -175,6 +192,8 @@ void HarvestableComponent::HandleFelled() {
     const int safeDropCount = std::clamp(dropCount, clampedMin, clampedMax);
 
     const Engine::EntityTag tag = go->GetTag();
+    ENGINE_INFO("HarvestableComponent: '{}' felled at ({:.2f}, {:.2f}, {:.2f}), spawning {} drop(s)",
+                go->GetName(), origin.x, origin.y, origin.z, safeDropCount);
     for (int i = 0; i < safeDropCount; ++i) {
         const float angle = (6.2831853f * static_cast<float>(i)) / static_cast<float>(safeDropCount)
                           + (rng.NextFloat01() - 0.5f) * 0.65f;

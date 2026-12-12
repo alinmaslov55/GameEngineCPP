@@ -63,11 +63,15 @@ void DrawEntityRow(const std::shared_ptr<Engine::Scene>& activeScene,
     ImGui::TreeNodeEx(nodeId, flags, "%s", go->GetName().c_str());
 
     if (ImGui::IsItemClicked()) {
+        if (selectedEntity != go) {
+            ENGINE_DEBUG("Hierarchy: Selected GameObject '{}' (UUID={})", go->GetName(), go->GetUUID());
+        }
         selectedEntity = go;
     }
 
     if (ImGui::BeginPopupContextItem()) {
         if (ImGui::MenuItem("Delete GameObject")) {
+            ENGINE_DEBUG("Hierarchy: Queued '{}' for deletion via context menu", go->GetName());
             entityToDelete = go;
         }
         ImGui::EndPopup();
@@ -88,6 +92,7 @@ void DrawEntityRow(const std::shared_ptr<Engine::Scene>& activeScene,
                 if (droppedGo && droppedGo != go) {
                     if (auto* droppedTransform = droppedGo->GetTransform()) {
                         droppedTransform->SetParent(go->GetTransform(), /*keepWorldTransform=*/true);
+                        ENGINE_INFO("Hierarchy: Reparented '{}' under '{}'", droppedGo->GetName(), go->GetName());
                     }
                 }
             }
@@ -170,6 +175,7 @@ void SceneHierarchyPanel::OnImGuiRender(const std::shared_ptr<Engine::Scene>& ac
                     Engine::GameObject* droppedGo = activeScene->FindGameObjectByUUID(droppedUUID);
                     if (droppedGo && droppedGo->GetTransform()) {
                         droppedGo->GetTransform()->SetParent(nullptr, /*keepWorldTransform=*/true);
+                        ENGINE_INFO("Hierarchy: Unparented '{}' to scene root", droppedGo->GetName());
                     }
                 }
             }
@@ -178,11 +184,15 @@ void SceneHierarchyPanel::OnImGuiRender(const std::shared_ptr<Engine::Scene>& ac
 
         // Support Delete key when Hierarchy window is focused
         if (!entityToDelete && selectedEntity && ImGui::IsWindowFocused() && ImGui::IsKeyPressed(ImGuiKey_Delete)) {
+            ENGINE_DEBUG("Hierarchy: Queued '{}' for deletion via Delete key", selectedEntity->GetName());
             entityToDelete = selectedEntity;
         }
 
         // Click in empty space to deselect
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered()) {
+            if (selectedEntity) {
+                ENGINE_DEBUG("Hierarchy: Cleared selection (was '{}')", selectedEntity->GetName());
+            }
             selectedEntity = nullptr;
         }
 

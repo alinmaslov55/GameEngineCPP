@@ -12,6 +12,7 @@ void ConsolePanel::OnImGuiRender(bool* pOpen) {
     ImGui::Begin("Console", pOpen);
     {
         if (ImGui::Button("Clear")) {
+            ENGINE_DEBUG("Console: Clearing log buffer");
             Engine::Logger::ClearLogs();
         }
         ImGui::SameLine();
@@ -21,12 +22,15 @@ void ConsolePanel::OnImGuiRender(bool* pOpen) {
         ImGui::SetNextItemWidth(110.0f);
         if (ImGui::Combo("Level", &currentLevel, levelNames, IM_ARRAYSIZE(levelNames))) {
             Engine::Logger::SetLevel(static_cast<spdlog::level::level_enum>(currentLevel));
+            ENGINE_INFO("Console: Log level set to {}", levelNames[currentLevel]);
         }
         ImGui::SameLine();
 
         m_LogFilter.Draw("Filter", 180.0f);
         ImGui::SameLine();
-        ImGui::Checkbox("Auto-scroll", &m_AutoScroll);
+        if (ImGui::Checkbox("Auto-scroll", &m_AutoScroll)) {
+            ENGINE_DEBUG("Console: Auto-scroll {}", m_AutoScroll ? "enabled" : "disabled");
+        }
         ImGui::Separator();
 
         const uint64_t currentRev = Engine::Logger::GetLogRevision();
@@ -41,6 +45,7 @@ void ConsolePanel::OnImGuiRender(bool* pOpen) {
             if (filterChanged) {
                 std::strncpy(m_PreviousFilterInput, m_LogFilter.InputBuf, sizeof(m_PreviousFilterInput) - 1);
                 m_PreviousFilterInput[sizeof(m_PreviousFilterInput) - 1] = '\0';
+                ENGINE_TRACE("Console: Filter updated to '{}'", m_PreviousFilterInput);
             }
 
             m_FilteredIndices.clear();

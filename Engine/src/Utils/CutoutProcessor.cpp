@@ -87,6 +87,7 @@ void ApplyChromaKeyAndDespill(std::vector<uint8_t>& rgba,
     outKeyColor = keyColor;
 
     if (activeMode == CutoutKeyMode::PreserveExistingAlpha) {
+        ENGINE_CORE_TRACE("CutoutProcessor: Preserving existing alpha ({}x{})", width, height);
         return;
     }
 
@@ -255,12 +256,15 @@ CutoutProcessResult CutoutProcessor::ProcessRGBAInPlace(std::vector<uint8_t>& rg
                                                         uint32_t& width,
                                                         uint32_t& height,
                                                         const CutoutProcessSettings& settings) {
+    ENGINE_CORE_TRACE_FUNC();
     CutoutProcessResult result;
     const uint64_t requiredBytes64 = static_cast<uint64_t>(width) * static_cast<uint64_t>(height) * 4ull;
     if (width == 0 || height == 0 || width > 16384u || height > 16384u ||
         requiredBytes64 > static_cast<uint64_t>(std::numeric_limits<size_t>::max()) ||
         rgba.size() < static_cast<size_t>(requiredBytes64)) {
         result.ErrorMessage = "Invalid or empty RGBA image buffer";
+        ENGINE_CORE_ERROR("CutoutProcessor::ProcessRGBAInPlace failed: {} (size={}x{}, bytes={})",
+                          result.ErrorMessage, width, height, rgba.size());
         return result;
     }
 
@@ -293,6 +297,7 @@ CutoutProcessResult CutoutProcessor::ProcessRGBAInPlace(std::vector<uint8_t>& rg
 
     if (!foundOpaque) {
         result.ErrorMessage = "No opaque silhouette pixels remained after chroma keying";
+        ENGINE_CORE_WARN("CutoutProcessor::ProcessRGBAInPlace: {}", result.ErrorMessage);
         return result;
     }
 
@@ -314,6 +319,7 @@ CutoutProcessResult CutoutProcessor::ProcessRGBAInPlace(std::vector<uint8_t>& rg
         if (outW64 == 0 || outH64 == 0 || outW64 > 16384ull || outH64 > 16384ull ||
             outW64 * outH64 * 4ull > static_cast<uint64_t>(std::numeric_limits<int>::max())) {
             result.ErrorMessage = "CutoutProcessor: Output dimensions exceed safe texture/buffer bounds";
+            ENGINE_CORE_ERROR("{}", result.ErrorMessage);
             return result;
         }
         const uint32_t outW = static_cast<uint32_t>(outW64);
@@ -361,6 +367,7 @@ CutoutProcessResult CutoutProcessor::ProcessRGBAInPlace(std::vector<uint8_t>& rg
 CutoutProcessResult CutoutProcessor::ProcessFile(const std::filesystem::path& inputPath,
                                                  const std::filesystem::path& outputPath,
                                                  const CutoutProcessSettings& settings) {
+    ENGINE_CORE_TRACE_FUNC();
     CutoutProcessResult result;
     const std::string inStr = inputPath.string();
     const std::string outStr = outputPath.string();
@@ -438,7 +445,10 @@ JobHandle CutoutProcessor::ProcessFileAsync(const std::filesystem::path& inputPa
                                             const std::filesystem::path& outputPath,
                                             const CutoutProcessSettings& settings,
                                             std::function<void(const CutoutProcessResult&)> onComplete) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!JobSystem::IsInitialized() || JobSystem::GetWorkerCount() == 0) {
+        ENGINE_CORE_DEBUG("CutoutProcessor::ProcessFileAsync falling back to sync processing for '{}'",
+                          inputPath.string());
         CutoutProcessResult result = ProcessFile(inputPath, outputPath, settings);
         if (onComplete) {
             onComplete(result);
@@ -446,6 +456,7 @@ JobHandle CutoutProcessor::ProcessFileAsync(const std::filesystem::path& inputPa
         return JobHandle{};
     }
 
+    ENGINE_CORE_DEBUG("CutoutProcessor::ProcessFileAsync dispatching async job for '{}'", inputPath.string());
     return JobSystem::Dispatch([inputPath, outputPath, settings, onComplete = std::move(onComplete)]() {
         CutoutProcessResult result = ProcessFile(inputPath, outputPath, settings);
         if (onComplete) {
@@ -459,6 +470,7 @@ CutoutProcessResult CutoutProcessor::ProcessAnimationStrip(
     const std::filesystem::path& outputSheetPng,
     const std::filesystem::path& outputAtlasJson,
     const SheetCutoutSettings& settings) {
+    ENGINE_CORE_TRACE_FUNC();
     CutoutProcessResult result;
 
     if (inputFrameFiles.empty()) {
@@ -466,6 +478,9 @@ CutoutProcessResult CutoutProcessor::ProcessAnimationStrip(
         ENGINE_CORE_ERROR("CutoutProcessor::ProcessAnimationStrip failed: {}", result.ErrorMessage);
         return result;
     }
+
+    ENGINE_CORE_INFO("CutoutProcessor::ProcessAnimationStrip: Processing {} input file(s) -> '{}' / '{}'",
+                     inputFrameFiles.size(), outputSheetPng.string(), outputAtlasJson.string());
 
     struct FrameItem {
         std::string name;
@@ -566,6 +581,7 @@ CutoutProcessResult CutoutProcessor::ProcessAnimationStrip(
 
     if (frames.empty()) {
         result.ErrorMessage = "No frames extracted";
+        ENGINE_CORE_ERROR("CutoutProcessor::ProcessAnimationStrip failed: {}", result.ErrorMessage);
         return result;
     }
 
@@ -650,12 +666,15 @@ CutoutProcessResult CutoutProcessor::ProcessAnimationStrip(
         sheetW64 > 16384ull || sheetH64 > 16384ull ||
         sheetW64 * sheetH64 * 4ull > static_cast<uint64_t>(std::numeric_limits<int>::max())) {
         result.ErrorMessage = "CutoutProcessor: Sheet dimensions exceed safe texture/buffer bounds";
+        ENGINE_CORE_ERROR("CutoutProcessor::ProcessAnimationStrip failed: {}", result.ErrorMessage);
         return result;
     }
     const uint32_t cellW = static_cast<uint32_t>(cellW64);
     const uint32_t cellH = static_cast<uint32_t>(cellH64);
     const uint32_t outCols = static_cast<uint32_t>(outCols64);
     const size_t numFrames = frames.size();
+    ENGINE_CORE_DEBUG("CutoutProcessor::ProcessAnimationStrip: Mode={}, frames={}, cell={}x{}, sheet={}x{}",
+                      isGridSlice ? "GridSlice" : "FileList", numFrames, cellW, cellH, sheetW64, sheetH64);
 
     const uint32_t dstStartX = settings.LockHorizontalCenter ? ((cellW - unionContentW) / 2u)
                                                              : settings.BaseSettings.HorizontalPaddingPx;
@@ -861,7 +880,10 @@ JobHandle CutoutProcessor::ProcessAnimationStripAsync(
     const std::filesystem::path& outputAtlasJson,
     const SheetCutoutSettings& settings,
     std::function<void(const CutoutProcessResult&)> onComplete) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!JobSystem::IsInitialized() || JobSystem::GetWorkerCount() == 0) {
+        ENGINE_CORE_DEBUG("CutoutProcessor::ProcessAnimationStripAsync falling back to sync processing ({} input files)",
+                          inputFrameFiles.size());
         CutoutProcessResult result = ProcessAnimationStrip(inputFrameFiles, outputSheetPng, outputAtlasJson, settings);
         if (onComplete) {
             onComplete(result);
@@ -869,6 +891,8 @@ JobHandle CutoutProcessor::ProcessAnimationStripAsync(
         return JobHandle{};
     }
 
+    ENGINE_CORE_DEBUG("CutoutProcessor::ProcessAnimationStripAsync dispatching async job ({} input files)",
+                      inputFrameFiles.size());
     return JobSystem::Dispatch([inputFrameFiles, outputSheetPng, outputAtlasJson, settings, onComplete = std::move(onComplete)]() {
         CutoutProcessResult result = ProcessAnimationStrip(inputFrameFiles, outputSheetPng, outputAtlasJson, settings);
         if (onComplete) {

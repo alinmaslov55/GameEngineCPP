@@ -11,6 +11,8 @@ namespace Engine {
 
 void SquashStretchComponent::TriggerImpulse(float verticalScaleVelocity, float tiltImpulseDegrees) {
     if (!std::isfinite(verticalScaleVelocity) || !std::isfinite(tiltImpulseDegrees)) {
+        ENGINE_CORE_WARN("SquashStretchComponent::TriggerImpulse: Ignoring non-finite impulse (vertical={}, tilt={})",
+                         verticalScaleVelocity, tiltImpulseDegrees);
         return;
     }
     ENGINE_CORE_TRACE("SquashStretchComponent: TriggerImpulse(vertical={:.2f}, tilt={:.2f})",
@@ -41,7 +43,11 @@ void SquashStretchComponent::OnPoolRelease() {
 }
 
 void SquashStretchComponent::Update(float deltaTime) {
-    if (!Enabled || !std::isfinite(deltaTime) || deltaTime <= 0.0f) {
+    if (!std::isfinite(deltaTime) || deltaTime < 0.0f) {
+        ENGINE_CORE_WARN("SquashStretchComponent::Update: Ignoring invalid deltaTime ({})", deltaTime);
+        return;
+    }
+    if (!Enabled || deltaTime <= 0.0f) {
         return;
     }
 

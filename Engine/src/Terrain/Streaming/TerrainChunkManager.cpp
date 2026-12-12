@@ -23,6 +23,7 @@ namespace Engine {
 TerrainChunkManager::TerrainChunkManager()
     : m_AsyncChannel(std::make_shared<AsyncChunkChannel>()),
       m_BiomeGenerator(std::make_shared<const WorldBiomeGenerator>(m_WorldGenConfig)) {
+    ENGINE_CORE_TRACE_FUNC();
     for (uint32_t i = 0; i < TerrainComponent::MaxLayers; ++i) {
         m_Layers[i].Glossiness = TerrainComponent::DefaultLayerGlossiness(i);
     }
@@ -41,6 +42,7 @@ TerrainChunkManager::TerrainChunkManager(float chunkSizeMeters,
       CacheRetentionRadius(std::max(ActiveRadiusChunks, cacheRetentionRadius)),
       m_AsyncChannel(std::make_shared<AsyncChunkChannel>()),
       m_BiomeGenerator(std::make_shared<const WorldBiomeGenerator>(m_WorldGenConfig)) {
+    ENGINE_CORE_TRACE_FUNC();
     for (uint32_t i = 0; i < TerrainComponent::MaxLayers; ++i) {
         m_Layers[i].Glossiness = TerrainComponent::DefaultLayerGlossiness(i);
     }
@@ -57,6 +59,7 @@ TerrainChunkManager::~TerrainChunkManager() {
 }
 
 void TerrainChunkManager::OnDestroy() {
+    ENGINE_CORE_TRACE_FUNC();
     ENGINE_CORE_INFO("TerrainChunkManager::OnDestroy: Releasing {} chunks and {} active fire cells",
                      m_Chunks.size(), m_FireGrid.GetActiveFireCount());
     ShutdownAsyncWorkers();
@@ -75,6 +78,10 @@ void TerrainChunkManager::Update(float deltaTime) {
 void TerrainChunkManager::ShutdownAsyncWorkers() noexcept {
     if (m_AsyncChannel) {
         m_AsyncChannel->ShuttingDown.store(true, std::memory_order_release);
+    }
+    if (!m_InFlightJobs.empty()) {
+        ENGINE_CORE_DEBUG("TerrainChunkManager::ShutdownAsyncWorkers: Waiting for {} in-flight job(s)",
+                          m_InFlightJobs.size());
     }
     for (const auto& handle : m_InFlightJobs) {
         if (handle.IsValid()) {
@@ -117,6 +124,7 @@ const std::unordered_map<ChunkCoord, TerrainChunk, ChunkCoordHash>& TerrainChunk
 }
 
 void TerrainChunkManager::DispatchChunkGeneration(ChunkCoord coord) {
+    ENGINE_CORE_TRACE_FUNC();
     const uint32_t res = std::clamp(SplatResolution, 5u, 513u);
     const float chunkSize = std::isfinite(ChunkSizeMeters) ? std::clamp(ChunkSizeMeters, 1.0f, 1024.0f) : 16.0f;
 
@@ -246,11 +254,15 @@ void TerrainChunkManager::DrainReadyPayloads() {
             if (!chunk.EntitiesSpawned) {
                 m_PendingEntitySpawnChunks.push_back(payload.Coord);
             }
+            ENGINE_CORE_TRACE("TerrainChunkManager: Chunk ({}, {}) ready for GPU upload (props={}, POIs={})",
+                              payload.Coord.cx, payload.Coord.cz, chunk.Props.size(), chunk.POIs.size());
         } else {
             chunk.GpuSplatTexture.reset();
             chunk.GpuSplatTexture1.reset();
             chunk.State = ChunkLoadState::CachedInRam;
             ReleaseChunkEntities(chunk);
+            ENGINE_CORE_TRACE("TerrainChunkManager: Chunk ({}, {}) stored in RAM cache (dist={} > activeRadius={})",
+                              payload.Coord.cx, payload.Coord.cz, dist, activeRadius);
         }
     }
 }
@@ -314,6 +326,8 @@ void TerrainChunkManager::EnqueueGpuUpload(ChunkCoord coord, TerrainChunk& chunk
     }
     chunk.InUploadQueue = true;
     m_GpuUploadRing.push_back(coord);
+    ENGINE_CORE_TRACE("TerrainChunkManager: Enqueued chunk ({}, {}) for GPU upload (ring={})",
+                      coord.cx, coord.cz, m_GpuUploadRing.size());
 }
 
 void TerrainChunkManager::DemoteAndEvictChunks(ChunkCoord centerChunk) {
@@ -443,6 +457,8 @@ void TerrainChunkManager::UpdateStreaming(const glm::vec3& viewerWorldPos) {
                 TerrainChunk& existing = it->second;
                 existing.LastAccessFrame = m_FrameCounter;
                 if (existing.State == ChunkLoadState::CachedInRam) {
+                    ENGINE_CORE_TRACE("TerrainChunkManager: Promoting cached chunk ({}, {}) to GPU upload",
+                                      coord.cx, coord.cz);
                     existing.State = ChunkLoadState::ReadyForGpuUpload;
                     existing.MarkDirtyRect(0u, 0u, existing.SplatResolution - 1u, existing.SplatResolution - 1u, false);
                     EnqueueGpuUpload(coord, existing);
@@ -457,6 +473,8 @@ void TerrainChunkManager::UpdateStreaming(const glm::vec3& viewerWorldPos) {
     }
 
     if (!missingCoords.empty()) {
+        ENGINE_CORE_DEBUG("TerrainChunkManager: Streaming window around chunk ({}, {}) requesting {} new chunk(s)",
+                          center.cx, center.cz, missingCoords.size());
         std::sort(missingCoords.begin(), missingCoords.end(), [center](const ChunkCoord& a, const ChunkCoord& b) noexcept {
             const int64_t adx = static_cast<int64_t>(a.cx) - center.cx;
             const int64_t adz = static_cast<int64_t>(a.cz) - center.cz;
@@ -500,6 +518,11 @@ void TerrainChunkManager::UpdateStreaming(const glm::vec3& viewerWorldPos) {
 }
 
 void TerrainChunkManager::FlushPendingGenerations() {
+    ENGINE_CORE_TRACE_FUNC();
+    if (!m_InFlightJobs.empty()) {
+        ENGINE_CORE_DEBUG("TerrainChunkManager::FlushPendingGenerations: Waiting on {} in-flight job(s)",
+                          m_InFlightJobs.size());
+    }
     for (const auto& handle : m_InFlightJobs) {
         if (handle.IsValid()) {
             handle.Wait();
@@ -548,6 +571,7 @@ uint32_t TerrainChunkManager::ProcessGpuUploadRing() {
 }
 
 TerrainChunk& TerrainChunkManager::EnsureEditableChunk(ChunkCoord coord) {
+    ENGINE_CORE_TRACE_FUNC();
     auto it = m_Chunks.find(coord);
     if (it != m_Chunks.end()) {
         TerrainChunk& existing = it->second;
@@ -822,6 +846,7 @@ const WorldBiomeGenerator* TerrainChunkManager::GetBiomeGenerator() const noexce
 }
 
 void TerrainChunkManager::ConfigureProceduralWorld(const WorldGenConfig& config) {
+    ENGINE_CORE_TRACE_FUNC();
     m_WorldGenConfig = config;
     m_WorldGenConfig.OriginSafeRadius = std::max(0.5f, m_WorldGenConfig.OriginSafeRadius);
     m_WorldGenConfig.PoiApronRadius = std::max(0.5f, m_WorldGenConfig.PoiApronRadius);
@@ -833,6 +858,7 @@ void TerrainChunkManager::ConfigureProceduralWorld(const WorldGenConfig& config)
 }
 
 void TerrainChunkManager::RegenerateWorld() {
+    ENGINE_CORE_TRACE_FUNC();
     ENGINE_CORE_INFO("TerrainChunkManager::RegenerateWorld: Clearing {} chunks (seed={})",
                      m_Chunks.size(), m_WorldGenConfig.Seed);
     ShutdownAsyncWorkers();
@@ -858,6 +884,7 @@ BiomeSample TerrainChunkManager::SampleBiomeAtXZ(float worldX, float worldZ) con
 }
 
 void TerrainChunkManager::RegisterPropPrefab(ProceduralPropKind kind, const std::shared_ptr<Prefab>& prefab) {
+    ENGINE_CORE_TRACE_FUNC();
     const size_t idx = static_cast<size_t>(kind);
     if (idx < m_PropPrefabs.size()) {
         m_PropPrefabs[idx] = prefab;
@@ -871,6 +898,7 @@ void TerrainChunkManager::RegisterPropPrefab(ProceduralPropKind kind, const std:
 const std::shared_ptr<Prefab>& TerrainChunkManager::GetOrCreatePropPrefab(ProceduralPropKind kind) {
     const size_t idx = std::min(static_cast<size_t>(kind), m_PropPrefabs.size() - 1u);
     if (!m_PropPrefabs[idx]) {
+        ENGINE_CORE_DEBUG("TerrainChunkManager: Building builtin prop prefab for kind={}", idx);
         m_PropPrefabs[idx] = ProceduralPropFactory::BuildBuiltinPropPrefab(static_cast<ProceduralPropKind>(idx));
     }
     return m_PropPrefabs[idx];
@@ -946,6 +974,7 @@ void TerrainChunkManager::SpawnChunkEntities(TerrainChunk& chunk, uint32_t maxEn
 }
 
 void TerrainChunkManager::FlushPendingEntitySpawns() {
+    ENGINE_CORE_TRACE_FUNC();
     while (!m_PendingEntitySpawnChunks.empty()) {
         const ChunkCoord coord = m_PendingEntitySpawnChunks.front();
         m_PendingEntitySpawnChunks.pop_front();
@@ -978,6 +1007,7 @@ void TerrainChunkManager::ReleaseChunkEntities(TerrainChunk& chunk) {
 }
 
 void TerrainChunkManager::InitFireGrid() {
+    ENGINE_CORE_TRACE_FUNC();
     m_FireGrid.ConfigureCallbacks(
         [this](float wx, float wz) -> float {
             return SampleSurfaceAtXZ(wx, wz).Flammability;
@@ -1006,14 +1036,17 @@ void TerrainChunkManager::InitFireGrid() {
 }
 
 uint64_t TerrainChunkManager::SpawnFirewallEntity(const glm::vec2& centerXZ) {
+    ENGINE_CORE_TRACE_FUNC();
     GameObject* owner = GetGameObject();
     Scene* scene = owner ? owner->GetScene() : nullptr;
     if (!scene) {
+        ENGINE_CORE_WARN("TerrainChunkManager::SpawnFirewallEntity: Missing owner/scene");
         return 0;
     }
 
     static const std::shared_ptr<Prefab> s_FirewallPrefab = ProceduralPropFactory::BuildTarFirewallPrefab();
     if (!s_FirewallPrefab) {
+        ENGINE_CORE_ERROR("TerrainChunkManager::SpawnFirewallEntity: Failed to build TarFirewall prefab");
         return 0;
     }
 
@@ -1030,10 +1063,13 @@ uint64_t TerrainChunkManager::SpawnFirewallEntity(const glm::vec2& centerXZ) {
         t->SnapshotPrevious();
     }
 
+    ENGINE_CORE_DEBUG("TerrainChunkManager: Spawned TarFirewall (UUID: {}) at ({:.2f}, {:.2f})",
+                      firewall->GetUUID(), centerXZ.x, centerXZ.y);
     return firewall->GetUUID();
 }
 
 void TerrainChunkManager::ReleaseFirewallEntity(uint64_t uuid) {
+    ENGINE_CORE_TRACE_FUNC();
     if (uuid == 0) return;
     GameObject* owner = GetGameObject();
     Scene* scene = owner ? owner->GetScene() : nullptr;

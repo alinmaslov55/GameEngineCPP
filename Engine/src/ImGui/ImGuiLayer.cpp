@@ -25,6 +25,7 @@ bool ImGuiLayer::IsInitialized() noexcept {
 }
 
 void ImGuiLayer::Init(SDL_Window* window, SDL_GLContext glContext) {
+    ENGINE_CORE_TRACE_FUNC();
     if (s_Initialized) {
         ENGINE_CORE_WARN("ImGuiLayer::Init: Already initialized");
         return;
@@ -71,6 +72,7 @@ void ImGuiLayer::Init(SDL_Window* window, SDL_GLContext glContext) {
 }
 
 void ImGuiLayer::Shutdown() {
+    ENGINE_CORE_TRACE_FUNC();
     s_ResetLayoutRequested = false;
     s_LayoutBuilder = nullptr;
 
@@ -98,7 +100,6 @@ void ImGuiLayer::Begin() {
     if (!ImGui::GetCurrentContext()) {
         return;
     }
-    ENGINE_CORE_TRACE("ImGuiLayer::Begin");
     ImGuiIO& io = ImGui::GetIO();
     if (io.BackendRendererUserData != nullptr) {
         ImGui_ImplOpenGL3_NewFrame();
@@ -113,7 +114,6 @@ void ImGuiLayer::End() {
     if (!ImGui::GetCurrentContext()) {
         return;
     }
-    ENGINE_CORE_TRACE("ImGuiLayer::End");
     ImGui::Render();
     ImGuiIO& io = ImGui::GetIO();
     if (io.BackendRendererUserData != nullptr) {
@@ -123,11 +123,13 @@ void ImGuiLayer::End() {
 }
 
 void ImGuiLayer::SetIniFilePath(const std::filesystem::path& filepath) {
+    ENGINE_CORE_TRACE_FUNC();
     if (filepath.empty()) {
         s_IniFilePath.clear();
         if (ImGui::GetCurrentContext()) {
             ImGui::GetIO().IniFilename = nullptr;
         }
+        ENGINE_CORE_DEBUG("ImGuiLayer: Cleared workspace layout ini filepath");
         return;
     }
 
@@ -147,15 +149,18 @@ const std::string& ImGuiLayer::GetIniFilePath() {
 }
 
 void ImGuiLayer::ResetWorkspaceLayout() {
+    ENGINE_CORE_TRACE_FUNC();
     s_ResetLayoutRequested = true;
     ENGINE_CORE_INFO("ImGuiLayer: Scheduled reset to Default Workspace layout");
 }
 
 void ImGuiLayer::SetLayoutBuilder(LayoutBuilderFn builder) {
     s_LayoutBuilder = std::move(builder);
+    ENGINE_CORE_DEBUG("ImGuiLayer: Custom layout builder {}", s_LayoutBuilder ? "set" : "cleared");
 }
 
 void ImGuiLayer::ApplyDefaultWorkspaceLayout(unsigned int dockspaceId, float width, float height) {
+    ENGINE_CORE_TRACE_FUNC();
     const ImVec2 workSize(std::max(width, 640.0f), std::max(height, 360.0f));
 
     ImGui::DockBuilderRemoveNode(dockspaceId);
@@ -207,7 +212,6 @@ void ImGuiLayer::BeginDockspace() {
     if (!ImGui::GetCurrentContext()) {
         return;
     }
-    ENGINE_CORE_TRACE("ImGuiLayer::BeginDockspace");
     // Create a fullscreen window with no title bar or borders to act as the dockspace host
     ImGuiWindowFlags window_flags = ImGuiWindowFlags_MenuBar | ImGuiWindowFlags_NoDocking;
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -228,6 +232,8 @@ void ImGuiLayer::BeginDockspace() {
         ImGuiID dockspace_id = ImGui::GetID("MainDockSpace");
         const bool needsLayoutBuild = (ImGui::DockBuilderGetNode(dockspace_id) == nullptr) || s_ResetLayoutRequested;
         if (needsLayoutBuild) {
+            ENGINE_CORE_DEBUG("ImGuiLayer: Building workspace dockspace layout ({:.0f}x{:.0f})",
+                              viewport->WorkSize.x, viewport->WorkSize.y);
             s_ResetLayoutRequested = false;
             if (s_LayoutBuilder) {
                 s_LayoutBuilder(dockspace_id, viewport->WorkSize.x, viewport->WorkSize.y);
@@ -244,7 +250,6 @@ void ImGuiLayer::EndDockspace() {
     if (!ImGui::GetCurrentContext()) {
         return;
     }
-    ENGINE_CORE_TRACE("ImGuiLayer::EndDockspace");
     ImGui::End();
 }
 

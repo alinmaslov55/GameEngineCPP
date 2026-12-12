@@ -10,10 +10,12 @@
 #include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/ECS/Transform.h>
+#include <Engine/Utils/Logger.h>
 
 namespace Sandbox {
 
 void FlarePegBehavior::OnConfigure(Engine::GameObject& go, HealthComponent& /*health*/) {
+    ENGINE_TRACE_FUNC();
     go.SetTag(Engine::EntityTag::SafeZoneBrazier);
     if (!go.GetComponent<Engine::BoxCollider2D>()) {
         auto* col = go.AddComponent<Engine::BoxCollider2D>();
@@ -38,13 +40,18 @@ void FlarePegBehavior::OnConfigure(Engine::GameObject& go, HealthComponent& /*he
     igniteParams.SpatializedXZ = true;
     igniteParams.WorldPos = go.GetTransform()->GetWorldPosition();
     PlaySfxCue("assets/audio/sfx_fire_ignite.wav", igniteParams);
+    ENGINE_INFO("Configured FlarePeg '{}' (lightRadius={:.2f}, lifetime={:.1f}s)",
+                go.GetName(), LightRadius, RemainingLifetime);
 }
 
 void FlarePegBehavior::OnUpdate(Engine::GameObject& go, float dt) {
     RemainingLifetime -= dt;
     if (RemainingLifetime <= 0.0f) {
         if (auto* scene = go.GetScene()) {
+            ENGINE_INFO("FlarePeg '{}' burned out; destroying", go.GetName());
             scene->DestroyGameObject(&go);
+        } else {
+            ENGINE_ERROR("FlarePeg '{}' expired without Scene", go.GetName());
         }
     }
 }

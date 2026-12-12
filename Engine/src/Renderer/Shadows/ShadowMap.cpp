@@ -47,14 +47,20 @@ std::unique_ptr<ShadowMapStorage> s_ShadowData = nullptr;
 } // namespace
 
 void ShadowMap::Init(uint32_t resolution) {
+    ENGINE_CORE_TRACE_FUNC();
     if (s_ShadowData) {
+        ENGINE_CORE_DEBUG("ShadowMap::Init: Already initialized");
         return;
     }
 
     s_ShadowData = std::make_unique<ShadowMapStorage>();
     s_ShadowData->Resolution = std::clamp(resolution, 256u, 4096u);
+    if (s_ShadowData->Resolution != resolution) {
+        ENGINE_CORE_WARN("ShadowMap::Init: Clamped resolution {} to {}", resolution, s_ShadowData->Resolution);
+    }
 
     if (!HasGLFramebufferSupport()) {
+        ENGINE_CORE_WARN("ShadowMap::Init: OpenGL FBO functions unavailable; running in headless mode");
         return;
     }
 
@@ -63,6 +69,10 @@ void ShadowMap::Init(uint32_t resolution) {
 
     glGenFramebuffers(1, &s_ShadowData->FramebufferID);
     glGenTextures(1, &s_ShadowData->DepthTextureID);
+    if (s_ShadowData->FramebufferID == 0 || s_ShadowData->DepthTextureID == 0) {
+        ENGINE_CORE_ERROR("ShadowMap::Init: Failed to allocate GL objects (FBO={}, DepthTex={})",
+                          s_ShadowData->FramebufferID, s_ShadowData->DepthTextureID);
+    }
 
     Renderer::BindTexture2D(s_ShadowData->DepthTextureID);
     glTexImage2D(GL_TEXTURE_2D,
@@ -92,13 +102,18 @@ void ShadowMap::Init(uint32_t resolution) {
     glDrawBuffer(GL_NONE);
     glReadBuffer(GL_NONE);
 
-    CheckFramebufferComplete("ShadowMap");
+    if (CheckFramebufferComplete("ShadowMap")) {
+        ENGINE_CORE_INFO("ShadowMap initialized successfully (FBO: {}, DepthTex: {}, {}x{})",
+                         s_ShadowData->FramebufferID, s_ShadowData->DepthTextureID,
+                         s_ShadowData->Resolution, s_ShadowData->Resolution);
+    }
 
     Renderer::BindFramebuffer(prevFBO);
     Renderer::BindTexture2D(0);
 }
 
 void ShadowMap::Shutdown() {
+    ENGINE_CORE_TRACE_FUNC();
     if (!s_ShadowData) {
         return;
     }

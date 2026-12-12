@@ -20,7 +20,9 @@ ScopedUnpackAlignment::~ScopedUnpackAlignment() noexcept {
 }
 
 bool CheckFramebufferComplete(std::string_view label, int index) {
+    ENGINE_CORE_TRACE_FUNC();
     if (glad_glCheckFramebufferStatus == nullptr) {
+        ENGINE_CORE_WARN("CheckFramebufferComplete('{}') skipped: glCheckFramebufferStatus unavailable", label);
         return false;
     }
     const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
@@ -32,6 +34,7 @@ bool CheckFramebufferComplete(std::string_view label, int index) {
         }
         return false;
     }
+    ENGINE_CORE_DEBUG("{} FBO completeness check passed (index={})", label, index);
     return true;
 }
 

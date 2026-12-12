@@ -127,6 +127,7 @@ void BuildUniformCompressedMipChain(uint32_t width,
                                     uint32_t compressedGLFormat,
                                     const uint8_t block16[16],
                                     PackedTerrainSlice& outSlice) {
+    ENGINE_CORE_TRACE_FUNC();
     outSlice = PackedTerrainSlice{};
     outSlice.Width = std::max(1u, width);
     outSlice.Height = std::max(1u, height);
@@ -166,7 +167,10 @@ void TerrainTexturePacker::ResizeRGBA8Bilinear(const uint8_t* src,
                                                uint32_t dstW,
                                                uint32_t dstH,
                                                std::vector<uint8_t>& outRgba8) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!src || srcW == 0 || srcH == 0 || dstW == 0 || dstH == 0) {
+        ENGINE_CORE_WARN("TerrainTexturePacker::ResizeRGBA8Bilinear ignored invalid input ({}x{} -> {}x{}, src={})",
+                         srcW, srcH, dstW, dstH, src ? "valid" : "null");
         outRgba8.clear();
         return;
     }
@@ -220,7 +224,10 @@ void TerrainTexturePacker::ResizeR8Bilinear(const uint8_t* src,
                                             uint32_t dstW,
                                             uint32_t dstH,
                                             std::vector<uint8_t>& outR8) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!src || srcW == 0 || srcH == 0 || dstW == 0 || dstH == 0) {
+        ENGINE_CORE_WARN("TerrainTexturePacker::ResizeR8Bilinear ignored invalid input ({}x{} -> {}x{}, src={})",
+                         srcW, srcH, dstW, dstH, src ? "valid" : "null");
         outR8.clear();
         return;
     }
@@ -278,6 +285,7 @@ bool TerrainTexturePacker::PackAlbedoHeightRGBA8(const uint8_t* diffusePixels,
                                                  uint32_t targetH,
                                                  std::vector<uint8_t>& outRgba8,
                                                  int fallbackHeight) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!diffusePixels || diffuseW == 0 || diffuseH == 0 || targetW == 0 || targetH == 0) {
         ENGINE_CORE_WARN("TerrainTexturePacker::PackAlbedoHeightRGBA8 rejected invalid dimensions/input ({}x{} -> {}x{})",
                          diffuseW, diffuseH, targetW, targetH);
@@ -326,6 +334,7 @@ bool TerrainTexturePacker::PackNormalGlossRGBA8(const uint8_t* normalPixels,
                                                 uint32_t targetW,
                                                 uint32_t targetH,
                                                 std::vector<uint8_t>& outRgba8) {
+    ENGINE_CORE_TRACE_FUNC();
     if (targetW == 0 || targetH == 0) {
         ENGINE_CORE_WARN("TerrainTexturePacker::PackNormalGlossRGBA8 rejected zero target dimensions ({}x{})",
                          targetW, targetH);
@@ -394,6 +403,7 @@ bool TerrainTexturePacker::PackNormalGlossRGBA8(const uint8_t* normalPixels,
 ResolvedTerrainMaps TerrainTexturePacker::ResolveTerrainMapCompanions(const std::string& diffusePath,
                                                                         const std::string& explicitHeightPath,
                                                                         const std::string& explicitNormalPath) {
+    ENGINE_CORE_TRACE_FUNC();
     ResolvedTerrainMaps out;
     FileExistsResolved(diffusePath, out.DiffusePath);
     FileExistsResolved(explicitHeightPath, out.HeightPath);
@@ -407,6 +417,8 @@ ResolvedTerrainMaps TerrainTexturePacker::ResolveTerrainMapCompanions(const std:
         if (out.NormalPath.empty()) {
             out.NormalPath = ProbeCompanionSuffix(probeBase, "_n");
         }
+        ENGINE_CORE_DEBUG("TerrainTexturePacker: Resolved companions for '{}' -> diffuse='{}', height='{}', normal='{}'",
+                          diffusePath, out.DiffusePath, out.HeightPath, out.NormalPath);
     }
     return out;
 }
@@ -417,6 +429,7 @@ bool TerrainTexturePacker::BuildAlbedoHeightSliceFromFiles(const std::string& di
                                                            uint32_t targetH,
                                                            const glm::u8vec4& fallbackRgba,
                                                            std::vector<uint8_t>& outRgba8) {
+    ENGINE_CORE_TRACE_FUNC();
     if (targetW == 0 || targetH == 0) {
         ENGINE_CORE_WARN("TerrainTexturePacker::BuildAlbedoHeightSliceFromFiles rejected zero target dimensions ({}x{})",
                          targetW, targetH);
@@ -481,6 +494,7 @@ bool TerrainTexturePacker::BuildNormalGlossSliceFromFiles(const std::string& nor
                                                           uint32_t targetW,
                                                           uint32_t targetH,
                                                           std::vector<uint8_t>& outRgba8) {
+    ENGINE_CORE_TRACE_FUNC();
     if (targetW == 0 || targetH == 0) {
         ENGINE_CORE_WARN("TerrainTexturePacker::BuildNormalGlossSliceFromFiles rejected zero target dimensions ({}x{})",
                          targetW, targetH);
@@ -516,28 +530,34 @@ bool TerrainTexturePacker::BuildNormalGlossSliceFromFiles(const std::string& nor
 }
 
 bool TerrainTexturePacker::LoadCompressedDDSSlice(const std::string& ddsPath, PackedTerrainSlice& outSlice) {
+    ENGINE_CORE_TRACE_FUNC();
     outSlice = PackedTerrainSlice{};
     std::string resolvedPath;
     if (!FileExistsResolved(ddsPath, resolvedPath) || !DDSLoader::IsDDS(resolvedPath)) {
+        ENGINE_CORE_WARN("TerrainTexturePacker::LoadCompressedDDSSlice: File missing or not DDS '{}'", ddsPath);
         return false;
     }
 
     std::ifstream file(resolvedPath, std::ios::binary | std::ios::ate);
     if (!file) {
+        ENGINE_CORE_ERROR("TerrainTexturePacker::LoadCompressedDDSSlice: Failed to open '{}'", resolvedPath);
         return false;
     }
     const std::streamsize fileSize = file.tellg();
     if (fileSize < 128) {
+        ENGINE_CORE_ERROR("TerrainTexturePacker::LoadCompressedDDSSlice: File '{}' too small ({} bytes)", resolvedPath, fileSize);
         return false;
     }
     file.seekg(0, std::ios::beg);
     std::vector<uint8_t> raw(static_cast<size_t>(fileSize));
     if (!file.read(reinterpret_cast<char*>(raw.data()), fileSize)) {
+        ENGINE_CORE_ERROR("TerrainTexturePacker::LoadCompressedDDSSlice: Failed reading '{}'", resolvedPath);
         return false;
     }
 
     const DDSInfo info = DDSLoader::ParseDDS(raw.data(), raw.size());
     if (!info.Valid || info.Mips.empty() || info.GLFormat == 0u) {
+        ENGINE_CORE_ERROR("TerrainTexturePacker::LoadCompressedDDSSlice: Invalid DDS payload '{}'", resolvedPath);
         return false;
     }
 
@@ -563,6 +583,8 @@ bool TerrainTexturePacker::LoadCompressedDDSSlice(const std::string& ddsPath, Pa
         std::memcpy(outSlice.Data.data() + writeOffset, mip.Data, mip.SizeBytes);
         writeOffset += mip.SizeBytes;
     }
+    ENGINE_CORE_DEBUG("TerrainTexturePacker: Loaded compressed DDS slice '{}' ({}x{}, mips={}, fmt=0x{:X})",
+                      resolvedPath, outSlice.Width, outSlice.Height, outSlice.MipCount, outSlice.CompressedGLFormat);
     return true;
 }
 
@@ -572,6 +594,7 @@ void TerrainTexturePacker::BuildSolidBC7MipChain(uint32_t width,
                                                  uint32_t compressedGLFormat,
                                                  const glm::u8vec4& rgba,
                                                  PackedTerrainSlice& outSlice) {
+    ENGINE_CORE_TRACE_FUNC();
     // Encode exact BC7 Mode 6 constant block (7-bit endpoints + P-bit=0, indices=0)
     const uint64_t r7 = static_cast<uint64_t>(rgba.r >> 1);
     const uint64_t g7 = static_cast<uint64_t>(rgba.g >> 1);
@@ -594,6 +617,7 @@ void TerrainTexturePacker::BuildFlatBC5MipChain(uint32_t width,
                                                 uint32_t mipCount,
                                                 uint32_t compressedGLFormat,
                                                 PackedTerrainSlice& outSlice) {
+    ENGINE_CORE_TRACE_FUNC();
     // BC5 RGTC2 block: 8 bytes R (128,128) + 8 bytes G (128,128) -> flat tangent normal (0, 0, +1)
     const uint8_t block[16] = {
         128u, 128u, 0u, 0u, 0u, 0u, 0u, 0u,

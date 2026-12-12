@@ -4,6 +4,7 @@
 #include "Engine/Physics/Components/Rigidbody2D.h"
 #include "Engine/Scene/ECS/GameObject.h"
 #include "Engine/Scene/Scene.h"
+#include "Engine/Utils/Logger.h"
 
 #include <cmath>
 
@@ -59,7 +60,19 @@ ColliderEventFlags ResolveColliderEventFlags(const Collider2D* col, const GameOb
 }
 
 b2ShapeDef BuildDefaultColliderShapeDef(Collider2D* col, GameObject* go) {
+    ENGINE_CORE_TRACE_FUNC();
     b2ShapeDef shapeDef = b2DefaultShapeDef();
+    if (!col) {
+        ENGINE_CORE_ERROR("BuildDefaultColliderShapeDef: null Collider2D on '{}'",
+                          go ? go->GetName() : "<unowned>");
+        return shapeDef;
+    }
+    if (!std::isfinite(col->Density) || col->Density < 0.0f ||
+        !std::isfinite(col->Friction) || col->Friction < 0.0f ||
+        !std::isfinite(col->Restitution) || col->Restitution < 0.0f) {
+        ENGINE_CORE_WARN("BuildDefaultColliderShapeDef '{}': Clamping invalid material (density={}, friction={}, restitution={})",
+                         go ? go->GetName() : "<unowned>", col->Density, col->Friction, col->Restitution);
+    }
     shapeDef.density = (std::isfinite(col->Density) && col->Density >= 0.0f) ? col->Density : 0.0f;
     shapeDef.material.friction = (std::isfinite(col->Friction) && col->Friction >= 0.0f) ? col->Friction : 0.0f;
     shapeDef.material.restitution = (std::isfinite(col->Restitution) && col->Restitution >= 0.0f) ? col->Restitution : 0.0f;
@@ -71,6 +84,8 @@ b2ShapeDef BuildDefaultColliderShapeDef(Collider2D* col, GameObject* go) {
     shapeDef.userData = col;
     if (col->CategoryBits == PhysicsLayer::Default && go && go->GetLayer() != EntityLayer::Default) {
         col->CategoryBits = PhysicsLayer::FromEntityLayer(go->GetLayer());
+        ENGINE_CORE_DEBUG("BuildDefaultColliderShapeDef '{}': Resolved CategoryBits 0x{:x} from EntityLayer {}",
+                          go->GetName(), col->CategoryBits, static_cast<int>(go->GetLayer()));
     }
     shapeDef.filter.categoryBits = col->CategoryBits;
     shapeDef.filter.maskBits = ResolveEffectiveMaskBits(go, col->MaskBits);

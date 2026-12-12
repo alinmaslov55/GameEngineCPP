@@ -12,6 +12,7 @@
 #include <Engine/Scene/Prefab.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/ECS/Transform.h>
+#include <Engine/Utils/Logger.h>
 #include <glm/glm.hpp>
 #include <nlohmann/json.hpp>
 
@@ -27,6 +28,9 @@ void SplinterProjectileComponent::SpawnBurst(Engine::Scene& scene,
                                              const glm::vec2& impactDir,
                                              int count,
                                              float spreadRad) {
+    ENGINE_TRACE_FUNC();
+    ENGINE_DEBUG("Spawning splinter burst: count={}, origin=({:.2f}, {:.2f}, {:.2f}), spread={:.2f}rad",
+                 count, origin.x, origin.y, origin.z, spreadRad);
     Engine::SoundPlayParams shatterParams;
     shatterParams.Bus = Engine::AudioBus::SFX;
     shatterParams.Volume = 0.95f;
@@ -57,6 +61,7 @@ void SplinterProjectileComponent::SpawnBurst(Engine::Scene& scene,
     constexpr const char* kPoolName = "pool_barricade_splinter";
     auto& poolMgr = scene.GetPoolManager();
     if (poolMgr.GetPoolTotalCount(kPoolName) == 0u) {
+        ENGINE_DEBUG("Prewarming splinter pool '{}' (16 instances)", kPoolName);
         poolMgr.PrewarmPool(kPoolName, *s_SplinterPrefab, 16u);
     }
 
@@ -73,6 +78,7 @@ void SplinterProjectileComponent::SpawnBurst(Engine::Scene& scene,
 
         Engine::GameObject* splinter = poolMgr.AcquirePooled(kPoolName, *s_SplinterPrefab, spawnPos);
         if (!splinter) {
+            ENGINE_WARN("Splinter pool '{}' exhausted; falling back to CreateGameObject", kPoolName);
             splinter = scene.CreateGameObject("BarricadeSplinter");
             splinter->GetTransform()->position = spawnPos;
             auto* rb = splinter->AddComponent<Engine::Rigidbody2D>();
@@ -97,10 +103,12 @@ void SplinterProjectileComponent::SpawnBurst(Engine::Scene& scene,
 }
 
 void SplinterProjectileComponent::OnPoolAcquire() {
+    ENGINE_TRACE_FUNC();
     ResetForSpawn({ 1.0f, 0.0f });
 }
 
 void SplinterProjectileComponent::OnPoolRelease() {
+    ENGINE_TRACE_FUNC();
     m_HitCount = 0;
     m_HitUUIDs.fill(0);
 }
@@ -110,18 +118,28 @@ void SplinterProjectileComponent::OnTriggerEnter2D(Engine::GameObject* other) {
 }
 
 void SplinterProjectileComponent::Update(float deltaTime) {
-    if (!std::isfinite(deltaTime) || deltaTime <= 0.0f) {
+    if (!std::isfinite(deltaTime)) {
+        ENGINE_WARN("SplinterProjectileComponent::Update received non-finite deltaTime");
+        return;
+    }
+    if (deltaTime <= 0.0f) {
         return;
     }
     auto* go = GetGameObject();
     auto* transform = go ? go->GetTransform() : nullptr;
     auto* scene = go ? go->GetScene() : nullptr;
-    if (!go || !transform || !scene || go->IsPendingDestroy()) {
+    if (!go || !transform || !scene) {
+        ENGINE_WARN("SplinterProjectileComponent::Update missing GameObject, Transform, or Scene");
+        return;
+    }
+    if (go->IsPendingDestroy()) {
         return;
     }
 
     Lifetime -= deltaTime;
     if (Lifetime <= 0.0f || RemainingPierces <= 0) {
+        ENGINE_DEBUG("Splinter '{}' expired (lifetime={:.2f}, remainingPierces={})",
+                     go->GetName(), Lifetime, RemainingPierces);
         ReleaseOrDestroy(*scene, *go);
         return;
     }
@@ -139,6 +157,7 @@ void SplinterProjectileComponent::Update(float deltaTime) {
 }
 
 void SplinterProjectileComponent::ResetForSpawn(const glm::vec2& dir) noexcept {
+    ENGINE_TRACE_FUNC();
     DirectionXZ = dir;
     Speed = 14.0f;
     Damage = 18.0f;
@@ -150,6 +169,8 @@ void SplinterProjectileComponent::ResetForSpawn(const glm::vec2& dir) noexcept {
 }
 
 void SplinterProjectileComponent::ReleaseOrDestroy(Engine::Scene& scene, Engine::GameObject& go) {
+    ENGINE_TRACE_FUNC();
+    ENGINE_DEBUG("Splinter '{}' -> {}", go.GetName(), go.IsPooled() ? "ReleaseToPool" : "DestroyGameObject");
     if (go.IsPooled()) {
         scene.GetPoolManager().ReleaseToPool(&go);
     } else {
@@ -174,6 +195,7 @@ void SplinterProjectileComponent::HandleHit(Engine::GameObject* other) {
     if (m_HitCount < m_HitUUIDs.size()) {
         m_HitUUIDs[m_HitCount++] = uuid;
     } else {
+        ENGINE_WARN("Splinter '{}' reached max tracked hit UUIDs ({})", self->GetName(), m_HitUUIDs.size());
         return;
     }
 
@@ -181,6 +203,8 @@ void SplinterProjectileComponent::HandleHit(Engine::GameObject* other) {
     Sandbox::ApplyImpactDamage(other, self, Damage, 0.15f, dir * KnockbackImpulse, false);
 
     --RemainingPierces;
+    ENGINE_DEBUG("Splinter '{}' hit enemy '{}' (dmg={:.1f}, remainingPierces={})",
+                 self->GetName(), other->GetName(), Damage, RemainingPierces);
     if (RemainingPierces <= 0) {
         if (auto* scene = self->GetScene()) {
             ReleaseOrDestroy(*scene, *self);

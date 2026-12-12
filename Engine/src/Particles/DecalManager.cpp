@@ -11,23 +11,40 @@ namespace Engine {
 
 DecalManager::DecalManager(uint32_t maxDecals)
     : m_Capacity(maxDecals) {
+    ENGINE_CORE_TRACE_FUNC();
     m_Decals.resize(m_Capacity);
-    ENGINE_CORE_DEBUG("DecalManager created with ring capacity of {} ground decals", m_Capacity);
+    if (m_Capacity == 0u) {
+        ENGINE_CORE_WARN("DecalManager created with ring capacity 0; all spawned decals will be dropped");
+    } else {
+        ENGINE_CORE_DEBUG("DecalManager created with ring capacity of {} ground decals", m_Capacity);
+    }
 }
 
 void DecalManager::SpawnDecal(const GroundDecal& decal) {
     if (m_Capacity == 0u) {
+        ENGINE_CORE_WARN("DecalManager::SpawnDecal ignored: ring capacity is 0");
         return;
     }
     if (!std::isfinite(decal.Position.x) || !std::isfinite(decal.Position.y) || !std::isfinite(decal.Position.z) ||
         !std::isfinite(decal.SizeXZ.x) || !std::isfinite(decal.SizeXZ.y)) {
+        ENGINE_CORE_WARN("DecalManager::SpawnDecal ignored: non-finite position ({}, {}, {}) or size ({}, {})",
+                         decal.Position.x, decal.Position.y, decal.Position.z, decal.SizeXZ.x, decal.SizeXZ.y);
         return;
     }
 
     GroundDecal entry = decal;
-    if (!std::isfinite(entry.RotationYRadians)) entry.RotationYRadians = 0.0f;
-    if (!std::isfinite(entry.MaxLifetime)) entry.MaxLifetime = 0.0f;
-    if (!std::isfinite(entry.FadeOutDuration)) entry.FadeOutDuration = 0.0f;
+    if (!std::isfinite(entry.RotationYRadians)) {
+        ENGINE_CORE_WARN("DecalManager::SpawnDecal: Non-finite RotationYRadians sanitized to 0");
+        entry.RotationYRadians = 0.0f;
+    }
+    if (!std::isfinite(entry.MaxLifetime)) {
+        ENGINE_CORE_WARN("DecalManager::SpawnDecal: Non-finite MaxLifetime sanitized to 0");
+        entry.MaxLifetime = 0.0f;
+    }
+    if (!std::isfinite(entry.FadeOutDuration)) {
+        ENGINE_CORE_WARN("DecalManager::SpawnDecal: Non-finite FadeOutDuration sanitized to 0");
+        entry.FadeOutDuration = 0.0f;
+    }
     entry.BoundingRadius = 0.5f * std::sqrt(entry.SizeXZ.x * entry.SizeXZ.x +
                                             entry.SizeXZ.y * entry.SizeXZ.y);
     entry.Position.y += kBaseLiftY + static_cast<float>(m_SpawnSequence & 0xFFu) * kMicroOffsetStepY;
@@ -47,7 +64,11 @@ void DecalManager::SpawnDecal(const GroundDecal& decal) {
 }
 
 void DecalManager::Update(float deltaTime) {
-    if (!std::isfinite(deltaTime) || deltaTime <= 0.0f || m_Count == 0u || m_Capacity == 0u) {
+    if (!std::isfinite(deltaTime) || deltaTime < 0.0f) {
+        ENGINE_CORE_WARN("DecalManager::Update ignored invalid deltaTime={}", deltaTime);
+        return;
+    }
+    if (deltaTime == 0.0f || m_Count == 0u || m_Capacity == 0u) {
         return;
     }
 
@@ -154,7 +175,12 @@ void DecalManager::Render(const Frustum& camFrustum) {
 }
 
 void DecalManager::ClearInChunk(int32_t cx, int32_t cz, float chunkSize) {
-    if (m_Count == 0u || m_Capacity == 0u || chunkSize <= 0.0f) {
+    ENGINE_CORE_TRACE_FUNC();
+    if (!std::isfinite(chunkSize) || chunkSize <= 0.0f) {
+        ENGINE_CORE_WARN("DecalManager::ClearInChunk({}, {}) ignored invalid chunkSize={}", cx, cz, chunkSize);
+        return;
+    }
+    if (m_Count == 0u || m_Capacity == 0u) {
         return;
     }
 
@@ -184,6 +210,10 @@ void DecalManager::ClearInChunk(int32_t cx, int32_t cz, float chunkSize) {
         m_Decals[deadIdx] = GroundDecal{};
     }
 
+    if (writeK != m_Count) {
+        ENGINE_CORE_DEBUG("DecalManager::ClearInChunk({}, {}): Evicted {} decals ({} remaining)",
+                          cx, cz, m_Count - writeK, writeK);
+    }
     m_Count = writeK;
     if (m_Count == 0u) {
         m_Head = 0u;
@@ -191,6 +221,10 @@ void DecalManager::ClearInChunk(int32_t cx, int32_t cz, float chunkSize) {
 }
 
 void DecalManager::Clear() noexcept {
+    ENGINE_CORE_TRACE_FUNC();
+    if (m_Count > 0u) {
+        ENGINE_CORE_DEBUG("DecalManager::Clear: Clearing {} active decals", m_Count);
+    }
     for (uint32_t k = 0u; k < m_Count; ++k) {
         const uint32_t idx = (m_Head + k) % m_Capacity;
         m_Decals[idx] = GroundDecal{};

@@ -3,6 +3,7 @@
 #include "Scene/AlphaRunScene.h"
 
 #include <Engine/Scene/Scene.h>
+#include <Engine/Utils/Logger.h>
 
 #include <utility>
 
@@ -20,8 +21,16 @@ bool DemoVillageBootstrapper::Matches(const Engine::Scene& scene) const {
 }
 
 void DemoVillageBootstrapper::BindRuntimeScripts(const std::shared_ptr<Engine::Scene>& scene) const {
+    ENGINE_TRACE_FUNC();
+    if (!scene) {
+        ENGINE_WARN("DemoVillageBootstrapper::BindRuntimeScripts called with null scene");
+        return;
+    }
     if (m_BindFn) {
+        ENGINE_INFO("DemoVillageBootstrapper: Binding runtime scripts to '{}'", scene->GetName());
         m_BindFn(scene);
+    } else {
+        ENGINE_WARN("DemoVillageBootstrapper: No bind callback registered for scene '{}'", scene->GetName());
     }
 }
 

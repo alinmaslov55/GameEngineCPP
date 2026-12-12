@@ -1,4 +1,5 @@
 #include "Engine/Scene/ECS/Object.h"
+#include "Engine/Utils/Logger.h"
 #include <random>
 
 namespace Engine {
@@ -20,7 +21,11 @@ Object::Object(std::string_view name)
     : m_UUID(GenerateUUID()), m_Name(name) {}
 
 Object::Object(uint64_t uuid, std::string_view name)
-    : m_UUID(uuid != 0 ? uuid : GenerateUUID()), m_Name(name) {}
+    : m_UUID(uuid != 0 ? uuid : GenerateUUID()), m_Name(name) {
+    if (uuid == 0) {
+        ENGINE_CORE_WARN("Object: Zero UUID passed for '{}'; generated replacement UUID {}", m_Name, m_UUID);
+    }
+}
 
 uint64_t Object::GetUUID() const noexcept {
     return m_UUID;

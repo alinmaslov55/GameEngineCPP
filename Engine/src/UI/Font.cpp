@@ -1,5 +1,6 @@
 #include "Engine/UI/Font.h"
 #include "Engine/Core/Assets/ResourceManager.h"
+#include "Engine/Utils/Logger.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -224,6 +225,7 @@ constexpr std::array<std::array<uint8_t, 8>, 95> kAscii8x8 = {{
 }};
 
 std::shared_ptr<Font> BuildEmbeddedFallbackFont() {
+    ENGINE_CORE_TRACE_FUNC();
     constexpr uint32_t kCols = 16u;
     constexpr uint32_t kRows = 6u;
     constexpr uint32_t kCell = 8u;
@@ -273,6 +275,8 @@ std::shared_ptr<Font> BuildEmbeddedFallbackFont() {
         ch.subTexture = std::make_shared<SubTexture2D>(atlas, glm::vec2(uMin, vMin), glm::vec2(uMax, vMax));
         font->AddCharacter(code, ch);
     }
+    ENGINE_CORE_INFO("Font: Built embedded 8x8 ASCII fallback font ({}x{} atlas, {} glyphs)",
+                     kTexW, kTexH, kAscii8x8.size());
     return font;
 }
 
@@ -358,6 +362,11 @@ void Font::SetBase(float base) noexcept {
 }
 
 std::shared_ptr<Font> Font::LoadBMFont(const std::string& fntFilepath) {
+    ENGINE_CORE_TRACE_FUNC();
+    if (fntFilepath.empty()) {
+        ENGINE_CORE_ERROR("Font::LoadBMFont failed: empty filepath");
+        return nullptr;
+    }
     std::ifstream stream(fntFilepath);
     if (!stream.is_open()) {
         ENGINE_CORE_ERROR("Font::LoadBMFont failed to open file: '{}'", fntFilepath);
@@ -385,17 +394,33 @@ std::shared_ptr<Font> Font::LoadBMFont(const std::string& fntFilepath) {
         std::filesystem::path fntPath(fntFilepath);
         std::filesystem::path texPath = fntPath.parent_path() / pageFile;
         atlas = ResourceManager::LoadTexture(texPath.string());
+        if (!atlas) {
+            ENGINE_CORE_WARN("Font::LoadBMFont: Failed to load atlas texture '{}' for font '{}'",
+                             texPath.string(), fntFilepath);
+        }
+    } else {
+        ENGINE_CORE_WARN("Font::LoadBMFont: No 'page file=' entry found in '{}'", fntFilepath);
     }
 
     auto font = LoadBMFontFromMemory(content, atlas);
     if (font) {
         font->SetFilepath(fntFilepath);
+        ENGINE_CORE_INFO("Font::LoadBMFont: Loaded '{}' (lineHeight={:.1f}, base={:.1f}, atlas='{}')",
+                         fntFilepath, font->GetLineHeight(), font->GetBase(),
+                         pageFile.empty() ? "<none>" : pageFile.c_str());
     }
     return font;
 }
 
 std::shared_ptr<Font> Font::LoadBMFontFromMemory(std::string_view fntContent,
                                                  const std::shared_ptr<Texture>& atlasTexture) {
+    ENGINE_CORE_TRACE_FUNC();
+    if (fntContent.empty()) {
+        ENGINE_CORE_WARN("Font::LoadBMFontFromMemory received empty BMFont content");
+    }
+    if (!atlasTexture) {
+        ENGINE_CORE_DEBUG("Font::LoadBMFontFromMemory: Parsing BMFont without atlas texture");
+    }
     auto font = std::make_shared<Font>();
     font->atlasTexture = atlasTexture;
 
@@ -414,20 +439,25 @@ std::shared_ptr<Font> Font::LoadBMFontFromMemory(std::string_view fntContent,
             if (FindKeyInt(sv, "scaleH=", scaleH) && scaleH > 0)             font->m_ScaleH = static_cast<float>(scaleH);
         } else if (sv.starts_with("char ")) {
             int id = 0, x = 0, y = 0, width = 0, height = 0, xoffset = 0, yoffset = 0, xadvance = 0;
-            if (!FindKeyInt(sv, "id=", id) || id < 0) continue;
-            if (!FindKeyInt(sv, "x=", x) || x < 0) continue;
-            if (!FindKeyInt(sv, "y=", y) || y < 0) continue;
-            if (!FindKeyInt(sv, "width=", width) || width < 0) continue;
-            if (!FindKeyInt(sv, "height=", height) || height < 0) continue;
+            if (!FindKeyInt(sv, "id=", id) || id < 0 ||
+                !FindKeyInt(sv, "x=", x) || x < 0 ||
+                !FindKeyInt(sv, "y=", y) || y < 0 ||
+                !FindKeyInt(sv, "width=", width) || width < 0 ||
+                !FindKeyInt(sv, "height=", height) || height < 0 ||
+                !FindKeyInt(sv, "xadvance=", xadvance) || xadvance < 0) {
+                ENGINE_CORE_WARN("Font::LoadBMFontFromMemory: Skipping malformed char line '{}'", sv);
+                continue;
+            }
             FindKeyInt(sv, "xoffset=", xoffset);
             FindKeyInt(sv, "yoffset=", yoffset);
-            if (!FindKeyInt(sv, "xadvance=", xadvance) || xadvance < 0) continue;
 
             if (font->m_ScaleW > 0.0f && font->m_ScaleH > 0.0f) {
                 const uint64_t xEnd = static_cast<uint64_t>(x) + static_cast<uint64_t>(width);
                 const uint64_t yEnd = static_cast<uint64_t>(y) + static_cast<uint64_t>(height);
                 if (static_cast<float>(xEnd) > font->m_ScaleW ||
                     static_cast<float>(yEnd) > font->m_ScaleH) {
+                    ENGINE_CORE_WARN("Font::LoadBMFontFromMemory: Skipping out-of-bounds glyph id={} ({}..{}, {}..{}) for atlas {}x{}",
+                                     id, x, xEnd, y, yEnd, font->m_ScaleW, font->m_ScaleH);
                     continue;
                 }
             }
@@ -458,6 +488,10 @@ std::shared_ptr<Font> Font::LoadBMFontFromMemory(std::string_view fntContent,
         }
     }
 
+    ENGINE_CORE_DEBUG("Font::LoadBMFontFromMemory: Parsed {} glyphs and {} kerning pairs (atlas {}x{})",
+                      font->m_Characters.size() + font->m_ExtendedCharacters.size(),
+                      font->m_KerningTable.size(),
+                      font->m_ScaleW, font->m_ScaleH);
     return font;
 }
 
@@ -467,6 +501,12 @@ TextLayoutResult Font::ComputeLayout(std::string_view utf8Text,
                                      float maxWrapWidth,
                                      TextAlignH alignment) const {
     TextLayoutResult result;
+    if (!std::isfinite(startPos.x) || !std::isfinite(startPos.y) ||
+        !std::isfinite(scale) || scale <= 0.0f || !std::isfinite(maxWrapWidth)) {
+        ENGINE_CORE_WARN("Font::ComputeLayout ignored invalid layout params (start=({}, {}), scale={}, wrap={})",
+                         startPos.x, startPos.y, scale, maxWrapWidth);
+        return result;
+    }
     if (utf8Text.empty()) {
         return result;
     }
@@ -630,6 +670,7 @@ glm::vec2 Font::MeasureText(std::string_view utf8Text, float scale, float maxWra
 }
 
 std::shared_ptr<Font> Font::GetDefault() {
+    ENGINE_CORE_TRACE_FUNC();
     std::lock_guard<std::mutex> lock(s_DefaultFontMutex);
     if (auto existing = s_DefaultFontCache.lock()) {
         if (!existing->atlasTexture || existing->atlasTexture->GetFilepath().empty() || existing->atlasTexture->IsLoaded()) {
@@ -644,19 +685,23 @@ std::shared_ptr<Font> Font::GetDefault() {
         if (!candidate.empty() && std::filesystem::exists(candidate, ec)) {
             if (auto loaded = LoadBMFont(candidate)) {
                 s_DefaultFontCache = loaded;
+                ENGINE_CORE_INFO("Font::GetDefault: Loaded default UI font from '{}'", candidate);
                 return loaded;
             }
         }
     }
 
+    ENGINE_CORE_WARN("Font::GetDefault: Default UI font asset not found; falling back to embedded ASCII font");
     auto fallback = BuildEmbeddedFallbackFont();
     s_DefaultFontCache = fallback;
     return fallback;
 }
 
 void Font::ClearDefaultCache() noexcept {
+    ENGINE_CORE_TRACE_FUNC();
     std::lock_guard<std::mutex> lock(s_DefaultFontMutex);
     s_DefaultFontCache.reset();
+    ENGINE_CORE_DEBUG("Font::ClearDefaultCache: Cleared cached default font");
 }
 
 } // namespace Engine

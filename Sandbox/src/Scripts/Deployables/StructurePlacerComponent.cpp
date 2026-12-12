@@ -19,6 +19,7 @@
 #include <Engine/Scene/Prefab.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/ECS/Transform.h>
+#include <Engine/Utils/Logger.h>
 #include <glm/glm.hpp>
 
 #include <algorithm>
@@ -29,6 +30,7 @@
 namespace Sandbox {
 
 void StructurePlacerComponent::Awake() {
+    ENGINE_TRACE_FUNC();
     Engine::Input::BindActionIfUnbound("DropWheel", {
         .PrimaryKey = SDL_SCANCODE_TAB,
         .SecondaryKey = SDL_SCANCODE_UNKNOWN,
@@ -36,6 +38,7 @@ void StructurePlacerComponent::Awake() {
         .PadButton = SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,
         .PadTriggerAxis = SDL_GAMEPAD_AXIS_INVALID
     });
+    ENGINE_DEBUG("StructurePlacerComponent bound DropWheel input action");
 }
 
 int StructurePlacerComponent::GetWoodCost(Engine::RadialWheelItem item) const {
@@ -45,6 +48,7 @@ int StructurePlacerComponent::GetWoodCost(Engine::RadialWheelItem item) const {
 glm::vec3 StructurePlacerComponent::ComputePlacementPosition() const {
     auto* go = GetGameObject();
     if (!go) {
+        ENGINE_WARN("StructurePlacerComponent::ComputePlacementPosition missing owner GameObject");
         return glm::vec3(0.0f);
     }
     const glm::vec3 origin = go->GetTransform()->GetWorldPosition();
@@ -60,6 +64,7 @@ bool StructurePlacerComponent::IsPlacementClear(const glm::vec3& worldPos) const
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
     if (!scene) {
+        ENGINE_ERROR("StructurePlacerComponent::IsPlacementClear failed: missing Scene");
         return false;
     }
     std::vector<Engine::GameObject*> hits;
@@ -67,6 +72,8 @@ bool StructurePlacerComponent::IsPlacementClear(const glm::vec3& worldPos) const
     Engine::PhysicsQueries::OverlapCircleXZ(*scene, { worldPos.x, worldPos.z }, ClearanceRadius, mask, hits);
     for (Engine::GameObject* hit : hits) {
         if (hit && hit != go && !hit->IsPendingDestroy()) {
+            ENGINE_DEBUG("Deployable placement at ({:.2f}, {:.2f}) blocked by '{}'",
+                         worldPos.x, worldPos.z, hit->GetName());
             return false;
         }
     }
@@ -74,23 +81,30 @@ bool StructurePlacerComponent::IsPlacementClear(const glm::vec3& worldPos) const
 }
 
 Engine::GameObject* StructurePlacerComponent::TryPlaceStructure(Engine::RadialWheelItem item) {
+    ENGINE_TRACE_FUNC();
     if (item == Engine::RadialWheelItem::None) {
+        ENGINE_DEBUG("TryPlaceStructure ignored: item=None");
         return nullptr;
     }
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
     auto* stats = go ? go->GetComponent<PlayerStatsComponent>() : nullptr;
     if (!go || !scene || !stats) {
+        ENGINE_ERROR("TryPlaceStructure aborted: missing GameObject, Scene, or PlayerStatsComponent");
         return nullptr;
     }
 
     const int cost = GetWoodCost(item);
     if (stats->Wood < cost) {
+        ENGINE_WARN("TryPlaceStructure blocked for kind {}: wood {}/{}",
+                    static_cast<int>(item), stats->Wood, cost);
         return nullptr;
     }
 
     const glm::vec3 placePos = ComputePlacementPosition();
     if (!IsPlacementClear(placePos)) {
+        ENGINE_WARN("TryPlaceStructure blocked for kind {} at ({:.2f}, {:.2f}): obstruction detected",
+                    static_cast<int>(item), placePos.x, placePos.z);
         if (Engine::Input::GetActiveDeviceMode() == Engine::InputDeviceMode::Gamepad) {
             Engine::Input::TriggerGamepadRumble(0.0f, 0.25f, 60u);
         }
@@ -101,6 +115,8 @@ Engine::GameObject* StructurePlacerComponent::TryPlaceStructure(Engine::RadialWh
     Engine::GameObject* spawned = InstantiateStructure(*scene, item, placePos);
     if (!spawned) {
         stats->Wood += cost;
+        ENGINE_ERROR("TryPlaceStructure failed to instantiate kind {}; refunded {} wood",
+                     static_cast<int>(item), cost);
         return nullptr;
     }
 
@@ -109,22 +125,28 @@ Engine::GameObject* StructurePlacerComponent::TryPlaceStructure(Engine::RadialWh
         deployable = spawned->AddComponent<DeployableStructureComponent>();
     }
     deployable->SetKind(item);
+    ENGINE_INFO("Placed deployable '{}' (kind={}) at ({:.2f}, {:.2f}), remaining wood={}",
+                spawned->GetName(), static_cast<int>(item), placePos.x, placePos.z, stats->Wood);
     return spawned;
 }
 
 Engine::GameObject* StructurePlacerComponent::RestoreStructureAt(Engine::RadialWheelItem item,
                                                                  const glm::vec3& worldPos,
                                                                  float currentHealth) {
+    ENGINE_TRACE_FUNC();
     if (item == Engine::RadialWheelItem::None) {
+        ENGINE_WARN("RestoreStructureAt ignored: item=None");
         return nullptr;
     }
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
     if (!scene) {
+        ENGINE_ERROR("RestoreStructureAt aborted: missing Scene");
         return nullptr;
     }
     Engine::GameObject* spawned = InstantiateStructure(*scene, item, worldPos);
     if (!spawned) {
+        ENGINE_ERROR("RestoreStructureAt failed to instantiate kind {}", static_cast<int>(item));
         return nullptr;
     }
     auto* deployable = spawned->GetComponent<DeployableStructureComponent>();
@@ -135,6 +157,8 @@ Engine::GameObject* StructurePlacerComponent::RestoreStructureAt(Engine::RadialW
     if (auto* health = spawned->GetComponent<HealthComponent>()) {
         health->CurrentHP = std::clamp(currentHealth, 1.0f, std::max(1.0f, health->MaxHP));
     }
+    ENGINE_INFO("Restored deployable '{}' (kind={}) at ({:.2f}, {:.2f}) with HP={:.1f}",
+                spawned->GetName(), static_cast<int>(item), worldPos.x, worldPos.z, currentHealth);
     return spawned;
 }
 
@@ -154,8 +178,10 @@ void StructurePlacerComponent::Update(float /*deltaTime*/) {
             wheel->OnConfirmDrop = [this](int /*wedge*/, Engine::RadialWheelItem item) {
                 TryPlaceStructure(item);
             };
+            ENGINE_DEBUG("Opening DropWheel (availableWood={})", wheel->AvailableWood);
             wheel->Open();
         } else if (wheel->IsOpen && !Engine::Input::IsActionPressed("DropWheel")) {
+            ENGINE_DEBUG("DropWheel released (activeWedge={})", wheel->ActiveWedge);
             if (wheel->ActiveWedge >= 0) {
                 wheel->ConfirmSelection(wheel->ActiveWedge);
             } else {
@@ -166,6 +192,7 @@ void StructurePlacerComponent::Update(float /*deltaTime*/) {
 
     for (const auto& entry : Sandbox::DeployableRegistry::All()) {
         if (entry.Hotkey != SDL_SCANCODE_UNKNOWN && Engine::Input::IsKeyJustPressed(entry.Hotkey)) {
+            ENGINE_DEBUG("Deployable hotkey triggered for item {}", static_cast<int>(entry.Item));
             TryPlaceStructure(entry.Item);
             break;
         }
@@ -177,6 +204,8 @@ size_t StructurePlacerComponent::GetCachedPrefabCount() noexcept {
 }
 
 void StructurePlacerComponent::ClearPrefabCache() noexcept {
+    ENGINE_TRACE_FUNC();
+    ENGINE_DEBUG("Clearing StructurePlacer prefab cache ({} entries)", GetPrefabCache().size());
     GetPrefabCache().clear();
 }
 
@@ -192,6 +221,7 @@ Engine::UIRadialWheelComponent* StructurePlacerComponent::FindRadialWheel(Engine
 Engine::GameObject* StructurePlacerComponent::InstantiateStructure(Engine::Scene& scene,
                                                                    Engine::RadialWheelItem item,
                                                                    const glm::vec3& worldPos) const {
+    ENGINE_TRACE_FUNC();
     const auto* desc = Sandbox::DeployableRegistry::Find(item);
     std::string prefabRelPath;
     if (desc && Engine::GameplayData::IsInitialized()) {
@@ -216,17 +246,24 @@ Engine::GameObject* StructurePlacerComponent::InstantiateStructure(Engine::Scene
             if (std::filesystem::exists(resolved, ec)) {
                 if (auto loaded = Engine::Prefab::LoadFromFile(resolved)) {
                     it = cache.emplace(cacheKey, std::move(loaded)).first;
+                    ENGINE_DEBUG("Loaded and cached deployable prefab '{}' from '{}'", cacheKey, resolved);
+                } else {
+                    ENGINE_ERROR("Failed to load deployable prefab '{}' from '{}'", cacheKey, resolved);
                 }
+            } else {
+                ENGINE_WARN("Deployable prefab file not found for '{}': '{}'", cacheKey, prefabRelPath);
             }
         }
         if (it != cache.end() && it->second) {
             if (auto* inst = scene.InstantiatePrefab(*it->second, worldPos)) {
                 return inst;
             }
+            ENGINE_WARN("scene.InstantiatePrefab failed for '{}'; using fallback GameObject", cacheKey);
         }
     }
 
     const char* fallbackName = desc ? desc->DisplayName : "DeployableStructure";
+    ENGINE_WARN("Creating fallback GameObject '{}' for deployable kind {}", fallbackName, static_cast<int>(item));
     auto* fallbackGo = scene.CreateGameObject(fallbackName);
     fallbackGo->GetTransform()->position = worldPos;
     fallbackGo->AddComponent<Engine::SpriteRenderer>()->SetBillboardMode(Engine::SpriteRenderer::BillboardMode::ViewPlane);

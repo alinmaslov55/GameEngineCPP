@@ -28,6 +28,7 @@
 #include <Engine/Scene/Scene.h>
 #include <Engine/Terrain/Streaming/TerrainChunkManager.h>
 #include <Engine/UI/Widgets/UIButtonComponent.h>
+#include <Engine/Utils/Logger.h>
 
 #include <algorithm>
 #include <cmath>
@@ -42,14 +43,17 @@ RunSessionManager& RunSessionManager::Get() noexcept {
 }
 
 void RunSessionManager::ResetRunTelemetry() noexcept {
+    ENGINE_TRACE_FUNC();
     EnemiesSlain = 0;
     DominoKills = 0;
     LastSurvivalSeconds = 0.0f;
     LastAshesEarned = 0;
     LastVictory = false;
+    ENGINE_DEBUG("RunSession: Reset run telemetry");
 }
 
 bool RunSessionManager::LoadOrCreateProfile(uint32_t slot) {
+    ENGINE_TRACE_FUNC();
     SlotIndex = slot;
     Engine::UserSettingsData userSettings;
     const bool hasGlobalSettings = Engine::SaveManager::LoadUserSettings(userSettings);
@@ -76,6 +80,8 @@ bool RunSessionManager::LoadOrCreateProfile(uint32_t slot) {
             Engine::SaveManager::ApplyAudioAndVideoSettings(Profile);
         }
         ResetPlaytimeAnchor();
+        ENGINE_INFO("RunSession: Loaded profile slot {} ('{}', weapon='{}', rune='{}', bankedAshes={})",
+            slot, Profile.ProfileName, SelectedWeaponId, SelectedRuneId, Profile.BankedAshes);
         return true;
     }
 
@@ -87,16 +93,29 @@ bool RunSessionManager::LoadOrCreateProfile(uint32_t slot) {
     if (hasGlobalSettings) {
         Engine::SaveManager::ApplyUserSettings(userSettings);
     }
-    Engine::SaveManager::SaveProfileAtomic(slot, Profile);
+    if (!Engine::SaveManager::SaveProfileAtomic(slot, Profile)) {
+        ENGINE_ERROR("RunSession::LoadOrCreateProfile: Failed to save newly created profile slot {}", slot);
+    } else {
+        ENGINE_INFO("RunSession: Created new profile for slot {} ('{}')", slot, Profile.ProfileName);
+    }
     ResetPlaytimeAnchor();
     return false;
 }
 
 bool RunSessionManager::SaveProfile() const {
-    return Engine::SaveManager::SaveProfileAtomic(SlotIndex, Profile);
+    ENGINE_TRACE_FUNC();
+    const bool ok = Engine::SaveManager::SaveProfileAtomic(SlotIndex, Profile);
+    if (!ok) {
+        ENGINE_ERROR("RunSession::SaveProfile: Failed atomic profile save for slot {}", SlotIndex);
+    } else {
+        ENGINE_DEBUG("RunSession: Saved profile slot {} (playtime={}s, bankedAshes={})",
+            SlotIndex, Profile.TotalPlaytimeSec, Profile.BankedAshes);
+    }
+    return ok;
 }
 
 bool RunSessionManager::StartNewGame(uint32_t slotIndex, std::string_view profileName, float fadeSeconds) {
+    ENGINE_TRACE_FUNC();
     SlotIndex = slotIndex;
     Profile = Engine::PlayerProfileData{};
     Profile.SchemaVersion = 2;
@@ -117,17 +136,25 @@ bool RunSessionManager::StartNewGame(uint32_t slotIndex, std::string_view profil
     Profile.LastSavedUnixSec = nowUnix;
     Profile.TotalPlaytimeSec = 0;
 
+    ENGINE_INFO("RunSession: Starting new game on slot {} ('{}', seed={})",
+        slotIndex, Profile.ProfileName, NextRunSeed);
     if (!SaveProfile()) {
+        ENGINE_ERROR("RunSession::StartNewGame: Aborting new game because SaveProfile failed (slot={})", slotIndex);
         return false;
     }
 
     PersistLastPlayedSlotIndex(static_cast<int32_t>(slotIndex));
     ResetPlaytimeAnchor();
     ResetTransientMenusAndPauseState();
-    return RunTransitionService::ReturnToSanctuary(fadeSeconds);
+    const bool transitioned = RunTransitionService::ReturnToSanctuary(fadeSeconds);
+    if (!transitioned) {
+        ENGINE_ERROR("RunSession::StartNewGame: Failed to transition to Sanctuary for slot {}", slotIndex);
+    }
+    return transitioned;
 }
 
 int32_t RunSessionManager::ResolveContinueSlot() const {
+    ENGINE_TRACE_FUNC();
     const auto slots = Engine::SaveManager::ListSlots(kMaxSaveSlots);
 
     Engine::UserSettingsData settings;
@@ -136,6 +163,7 @@ int32_t RunSessionManager::ResolveContinueSlot() const {
         static_cast<size_t>(settings.LastPlayedSlotIndex) < slots.size()) {
         const auto& candidate = slots[static_cast<size_t>(settings.LastPlayedSlotIndex)];
         if (candidate.Exists && !candidate.Corrupt) {
+            ENGINE_DEBUG("RunSession::ResolveContinueSlot: Selected last played slot {}", settings.LastPlayedSlotIndex);
             return settings.LastPlayedSlotIndex;
         }
     }
@@ -151,6 +179,7 @@ int32_t RunSessionManager::ResolveContinueSlot() const {
             bestTimestamp = slot.LastSavedUnixSec;
         }
     }
+    ENGINE_DEBUG("RunSession::ResolveContinueSlot: Resolved best slot={} (timestamp={})", bestSlot, bestTimestamp);
     return bestSlot;
 }
 
@@ -159,16 +188,21 @@ bool RunSessionManager::CanContinue() const {
 }
 
 bool RunSessionManager::ContinueGame(float fadeSeconds) {
+    ENGINE_TRACE_FUNC();
     const int32_t slot = ResolveContinueSlot();
     if (slot < 0) {
+        ENGINE_WARN("RunSession::ContinueGame: No valid save slot available to continue");
         return false;
     }
+    ENGINE_INFO("RunSession: Continuing game from slot {}", slot);
     return LoadSlotAndEnter(static_cast<uint32_t>(slot), fadeSeconds);
 }
 
 bool RunSessionManager::LoadSlotAndEnter(uint32_t slotIndex, float fadeSeconds) {
+    ENGINE_TRACE_FUNC();
     Engine::PlayerProfileData loaded;
     if (!Engine::SaveManager::LoadProfile(slotIndex, loaded)) {
+        ENGINE_ERROR("RunSession::LoadSlotAndEnter: Failed to load profile for slot {}", slotIndex);
         return false;
     }
 
@@ -191,17 +225,36 @@ bool RunSessionManager::LoadSlotAndEnter(uint32_t slotIndex, float fadeSeconds) 
     ResetTransientMenusAndPauseState();
 
     if (Profile.ActiveRun.HasActiveRun) {
-        return RunTransitionService::ResumeActiveRun(Profile.ActiveRun.RunSeed, fadeSeconds);
+        ENGINE_INFO("RunSession: Loaded slot {} ('{}') with active run (seed={}, level={}, wave={}); resuming",
+            slotIndex, Profile.ProfileName, Profile.ActiveRun.RunSeed,
+            Profile.ActiveRun.PlayerLevel, Profile.ActiveRun.WaveIndex);
+        const bool resumed = RunTransitionService::ResumeActiveRun(Profile.ActiveRun.RunSeed, fadeSeconds);
+        if (!resumed) {
+            ENGINE_ERROR("RunSession::LoadSlotAndEnter: Failed to resume active run for slot {}", slotIndex);
+        }
+        return resumed;
     }
-    return RunTransitionService::ReturnToSanctuary(fadeSeconds);
+    ENGINE_INFO("RunSession: Loaded slot {} ('{}'); entering Sanctuary", slotIndex, Profile.ProfileName);
+    const bool enteredHub = RunTransitionService::ReturnToSanctuary(fadeSeconds);
+    if (!enteredHub) {
+        ENGINE_ERROR("RunSession::LoadSlotAndEnter: Failed to enter Sanctuary for slot {}", slotIndex);
+    }
+    return enteredHub;
 }
 
 bool RunSessionManager::SaveCurrentGame(Engine::Scene* activeScene) {
+    ENGINE_TRACE_FUNC();
     return SaveCurrentGameToSlot(SlotIndex, activeScene);
 }
 
 bool RunSessionManager::AutosaveMilestone(Engine::Scene* activeScene, bool showPulse) {
+    ENGINE_TRACE_FUNC();
     const bool saved = SaveCurrentGame(activeScene);
+    if (saved) {
+        ENGINE_INFO("RunSession: Milestone autosave succeeded (slot={}, pulse={})", SlotIndex, showPulse);
+    } else {
+        ENGINE_ERROR("RunSession: Milestone autosave failed (slot={})", SlotIndex);
+    }
     if (saved && showPulse && activeScene) {
         UI::ToastNotificationOverlay::ShowTransient(*activeScene, "Saving...", /*isError=*/false, /*durationSec=*/1.1f);
     }
@@ -210,45 +263,70 @@ bool RunSessionManager::AutosaveMilestone(Engine::Scene* activeScene, bool showP
 
 void RunSessionManager::NotifyReturningToSanctuaryFromRun() noexcept {
     m_PendingSanctuaryReturnAutosave = true;
+    ENGINE_DEBUG("RunSession: Marked pending Sanctuary return autosave");
 }
 
 bool RunSessionManager::ConsumeReturningToSanctuaryFlag() noexcept {
     const bool wasPending = m_PendingSanctuaryReturnAutosave;
     m_PendingSanctuaryReturnAutosave = false;
+    if (wasPending) {
+        ENGINE_DEBUG("RunSession: Consumed pending Sanctuary return autosave flag");
+    }
     return wasPending;
 }
 
 void RunSessionManager::FlushUserSettings() {
+    ENGINE_TRACE_FUNC();
     Engine::UserSettingsData settings;
     Engine::SaveManager::LoadUserSettings(settings);
     Engine::SaveManager::CaptureUserSettings(settings);
-    Engine::SaveManager::SaveUserSettingsAtomic(settings);
+    if (!Engine::SaveManager::SaveUserSettingsAtomic(settings)) {
+        ENGINE_ERROR("RunSession::FlushUserSettings: Failed to save user settings");
+    } else {
+        ENGINE_DEBUG("RunSession: Flushed user settings");
+    }
 }
 
 void RunSessionManager::ResetAudioAndInputPauseState() noexcept {
+    ENGINE_TRACE_FUNC();
     UI::SimulationPauseStack::Reset();
     Engine::Input::SetGameplayInputBlocked(false);
     Engine::AudioManager::ResumeBus(Engine::AudioBus::SFX);
     Engine::AudioManager::ResumeBus(Engine::AudioBus::Ambience);
     Engine::MusicDirector::SetMasterMusicVolume(1.0f);
     Engine::UIButtonComponent::ClearFocus();
+    ENGINE_DEBUG("RunSession: Reset audio buses, input block, focus, and simulation pause stack");
 }
 
 bool RunSessionManager::SaveAndExitToMenu(Engine::Scene* activeScene, bool saveGame, float fadeSeconds) {
+    ENGINE_TRACE_FUNC();
+    ENGINE_INFO("RunSession: Saving & exiting to start menu (saveGame={}, hasScene={}, fade={:.2f}s)",
+        saveGame, activeScene != nullptr, fadeSeconds);
     FlushUserSettings();
     if (saveGame && activeScene) {
-        SaveCurrentGame(activeScene);
+        if (!SaveCurrentGame(activeScene)) {
+            ENGINE_ERROR("RunSession::SaveAndExitToMenu: Failed to save current game before exiting to menu");
+        }
     }
     ResetAudioAndInputPauseState();
-    return RunTransitionService::ReturnToStartMenu(fadeSeconds);
+    const bool returned = RunTransitionService::ReturnToStartMenu(fadeSeconds);
+    if (!returned) {
+        ENGINE_ERROR("RunSession::SaveAndExitToMenu: Failed transition to Start Menu");
+    }
+    return returned;
 }
 
 void RunSessionManager::SaveAndExitToDesktop(Engine::Scene* activeScene,
                                              bool saveGame,
                                              const std::function<void()>& onQuitOverride) {
+    ENGINE_TRACE_FUNC();
+    ENGINE_INFO("RunSession: Saving & exiting to desktop (saveGame={}, hasScene={}, hasOverride={})",
+        saveGame, activeScene != nullptr, static_cast<bool>(onQuitOverride));
     FlushUserSettings();
     if (saveGame && activeScene) {
-        SaveCurrentGame(activeScene);
+        if (!SaveCurrentGame(activeScene)) {
+            ENGINE_ERROR("RunSession::SaveAndExitToDesktop: Failed to save current game before desktop exit");
+        }
     }
     ResetAudioAndInputPauseState();
     if (onQuitOverride) {
@@ -259,6 +337,7 @@ void RunSessionManager::SaveAndExitToDesktop(Engine::Scene* activeScene,
 }
 
 bool RunSessionManager::SaveCurrentGameToSlot(uint32_t slotIndex, Engine::Scene* activeScene) {
+    ENGINE_TRACE_FUNC();
     SlotIndex = slotIndex;
     if (Profile.ProfileName.empty()) {
         Profile.ProfileName = "Slot " + std::to_string(slotIndex + 1);
@@ -269,20 +348,33 @@ bool RunSessionManager::SaveCurrentGameToSlot(uint32_t slotIndex, Engine::Scene*
     SyncPlaytimeAndTimestamp();
 
     if (IsActiveRunScene(activeScene)) {
-        CaptureActiveRunSnapshot(*activeScene);
+        if (!CaptureActiveRunSnapshot(*activeScene)) {
+            ENGINE_WARN("RunSession::SaveCurrentGameToSlot: Could not capture active run snapshot for slot {}", slotIndex);
+        }
     } else {
         Profile.ActiveRun = Engine::ActiveRunSnapshot{};
+        ENGINE_DEBUG("RunSession: Saving hub/non-run state to slot {} (hasScene={})",
+            slotIndex, activeScene != nullptr);
     }
 
     if (!SaveProfile()) {
+        ENGINE_ERROR("RunSession::SaveCurrentGameToSlot: SaveProfile failed for slot {}", slotIndex);
         return false;
     }
     PersistLastPlayedSlotIndex(static_cast<int32_t>(slotIndex));
+    ENGINE_INFO("RunSession: Saved current game to slot {} ('{}', hasActiveRun={})",
+        slotIndex, Profile.ProfileName, Profile.ActiveRun.HasActiveRun);
     return true;
 }
 
 bool RunSessionManager::DeleteSlot(uint32_t slotIndex) {
+    ENGINE_TRACE_FUNC();
     const bool deleted = Engine::SaveManager::DeleteProfile(slotIndex);
+    if (deleted) {
+        ENGINE_INFO("RunSession: Deleted save slot {}", slotIndex);
+    } else {
+        ENGINE_WARN("RunSession::DeleteSlot: DeleteProfile returned false for slot {}", slotIndex);
+    }
 
     Engine::UserSettingsData settings;
     if (Engine::SaveManager::LoadUserSettings(settings) &&
@@ -300,6 +392,7 @@ bool RunSessionManager::DeleteSlot(uint32_t slotIndex) {
         ActiveRunSeed = NextRunSeed;
         ResetRunTelemetry();
         m_HasPlaytimeAnchor = false;
+        ENGINE_DEBUG("RunSession: Reset in-memory profile after deleting active slot {}", slotIndex);
     }
     return deleted;
 }
@@ -316,27 +409,38 @@ uint64_t RunSessionManager::ComputeRootNextRankCost(const Engine::RootDefinition
 }
 
 bool RunSessionManager::PurchaseRootRank(const std::string& rootId) {
+    ENGINE_TRACE_FUNC();
     Engine::RootDefinition def;
     if (!ResolveRootDef(rootId, def)) {
+        ENGINE_WARN("RunSession::PurchaseRootRank: Unknown rootId '{}'", rootId);
         return false;
     }
     const uint32_t rank = GetRootRank(rootId);
     if (rank >= std::max(1u, def.MaxRank)) {
+        ENGINE_DEBUG("RunSession::PurchaseRootRank: Root '{}' already at max rank {}", rootId, rank);
         return false;
     }
     const uint64_t cost = ComputeRootNextRankCost(def, rank);
     if (Profile.BankedAshes < cost) {
+        ENGINE_DEBUG("RunSession::PurchaseRootRank: Insufficient ashes for '{}' (have={}, cost={})",
+            rootId, Profile.BankedAshes, cost);
         return false;
     }
     Profile.BankedAshes -= cost;
     Profile.UnlockedRootRanks[rootId] = rank + 1u;
-    SaveProfile();
+    ENGINE_INFO("RunSession: Purchased root '{}' rank {} -> {} for {} ashes (remaining={})",
+        rootId, rank, rank + 1u, cost, Profile.BankedAshes);
+    if (!SaveProfile()) {
+        ENGINE_ERROR("RunSession::PurchaseRootRank: Failed to persist profile after upgrading '{}'", rootId);
+    }
     return true;
 }
 
 void RunSessionManager::ApplyRootUpgradesToPlayer(Engine::GameObject& player) const {
+    ENGINE_TRACE_FUNC();
     auto* stats = player.GetComponent<PlayerStatsComponent>();
     if (stats && stats->HasAppliedPermanentRoots) {
+        ENGINE_DEBUG("RunSession::ApplyRootUpgradesToPlayer: Permanent roots already applied on '{}'", player.GetName());
         return;
     }
 
@@ -356,6 +460,7 @@ void RunSessionManager::ApplyRootUpgradesToPlayer(Engine::GameObject& player) co
         }
         Engine::RootDefinition def;
         if (!ResolveRootDef(rootId, def)) {
+            ENGINE_WARN("RunSession::ApplyRootUpgradesToPlayer: Skipping unknown root '{}'", rootId);
             continue;
         }
         const float bonus = def.ModifierPerRank * static_cast<float>(rank);
@@ -364,9 +469,12 @@ void RunSessionManager::ApplyRootUpgradesToPlayer(Engine::GameObject& player) co
     if (stats) {
         stats->HasAppliedPermanentRoots = true;
     }
+    ENGINE_INFO("RunSession: Applied {} permanent root entries to '{}' (weapon='{}', rune='{}')",
+        Profile.UnlockedRootRanks.size(), player.GetName(), SelectedWeaponId, SelectedRuneId);
 }
 
 bool RunSessionManager::CaptureActiveRunSnapshot(Engine::Scene& runScene) {
+    ENGINE_TRACE_FUNC();
     Engine::GameObject* player = SceneContext::GetPlayer(runScene);
     if (!player) {
         for (const auto& go : runScene.GetGameObjects()) {
@@ -377,6 +485,7 @@ bool RunSessionManager::CaptureActiveRunSnapshot(Engine::Scene& runScene) {
         }
     }
     if (!player) {
+        ENGINE_ERROR("RunSession::CaptureActiveRunSnapshot: Player GameObject not found in run scene");
         return false;
     }
 
@@ -436,13 +545,18 @@ bool RunSessionManager::CaptureActiveRunSnapshot(Engine::Scene& runScene) {
         }
     }
 
+    ENGINE_INFO("RunSession: Captured active run snapshot (seed={}, pos=({:.2f}, {:.2f}), hp={:.1f}/{:.1f}, level={}, wave={}, deployables={})",
+        snap.RunSeed, snap.PlayerPositionXZ.x, snap.PlayerPositionXZ.y,
+        snap.PlayerHP, snap.PlayerMaxHP, snap.PlayerLevel, snap.WaveIndex, snap.PlacedDeployables.size());
     Profile.ActiveRun = std::move(snap);
     Profile.SchemaVersion = std::max(Profile.SchemaVersion, 2u);
     return true;
 }
 
 bool RunSessionManager::RestoreActiveRunSnapshot(Engine::Scene& runScene) {
+    ENGINE_TRACE_FUNC();
     if (!Profile.ActiveRun.HasActiveRun) {
+        ENGINE_WARN("RunSession::RestoreActiveRunSnapshot: No active run snapshot available to restore");
         return false;
     }
 
@@ -456,6 +570,7 @@ bool RunSessionManager::RestoreActiveRunSnapshot(Engine::Scene& runScene) {
         }
     }
     if (!player) {
+        ENGINE_ERROR("RunSession::RestoreActiveRunSnapshot: Player GameObject not found in run scene");
         return false;
     }
 
@@ -546,10 +661,15 @@ bool RunSessionManager::RestoreActiveRunSnapshot(Engine::Scene& runScene) {
         }
     }
 
+    ENGINE_INFO("RunSession: Restored active run snapshot (seed={}, pos=({:.2f}, {:.2f}), hp={:.1f}/{:.1f}, level={}, wave={}, branches={}, deployables={})",
+        ActiveRunSeed, snap.PlayerPositionXZ.x, snap.PlayerPositionXZ.y,
+        clampedHp, maxHp, snap.PlayerLevel, snap.WaveIndex,
+        snap.AcquiredBranchIds.size(), snap.PlacedDeployables.size());
     return true;
 }
 
 void RunSessionManager::BankRunSummary(float survivalSeconds, uint32_t enemiesSlain, uint32_t dominoKills, uint64_t ashesEarned, bool victory) {
+    ENGINE_TRACE_FUNC();
     LastSurvivalSeconds = std::max(0.0f, survivalSeconds);
     EnemiesSlain = enemiesSlain;
     DominoKills = dominoKills;
@@ -561,7 +681,11 @@ void RunSessionManager::BankRunSummary(float survivalSeconds, uint32_t enemiesSl
     const uint32_t secInt = static_cast<uint32_t>(std::floor(LastSurvivalSeconds));
     Profile.BestSurvivalSeconds = std::max(Profile.BestSurvivalSeconds, secInt);
     Profile.ActiveRun = Engine::ActiveRunSnapshot{};
-    SaveProfile();
+    ENGINE_INFO("RunSession: Banked run summary (victory={}, survival={:.1f}s, slain={}, dominoKills={}, ashesEarned={}, bankedAshes={}, totalRuns={})",
+        victory, LastSurvivalSeconds, enemiesSlain, dominoKills, ashesEarned, Profile.BankedAshes, Profile.TotalRuns);
+    if (!SaveProfile()) {
+        ENGINE_ERROR("RunSession::BankRunSummary: Failed to save profile after banking run summary");
+    }
 }
 
 void RunSessionManager::ResetPlaytimeAnchor() noexcept {
@@ -588,18 +712,25 @@ void RunSessionManager::SyncPlaytimeAndTimestamp() noexcept {
 }
 
 void RunSessionManager::PersistLastPlayedSlotIndex(int32_t slotIndex) {
+    ENGINE_TRACE_FUNC();
     Engine::UserSettingsData settings;
     if (!Engine::SaveManager::LoadUserSettings(settings)) {
         Engine::SaveManager::CaptureUserSettings(settings);
     }
     settings.LastPlayedSlotIndex = slotIndex;
-    Engine::SaveManager::SaveUserSettingsAtomic(settings);
+    if (!Engine::SaveManager::SaveUserSettingsAtomic(settings)) {
+        ENGINE_WARN("RunSession::PersistLastPlayedSlotIndex: Failed to save LastPlayedSlotIndex={}", slotIndex);
+    } else {
+        ENGINE_DEBUG("RunSession: Persisted LastPlayedSlotIndex={}", slotIndex);
+    }
 }
 
 void RunSessionManager::ResetTransientMenusAndPauseState() noexcept {
+    ENGINE_TRACE_FUNC();
     UI::SimulationPauseStack::Reset();
     Engine::Input::SetGameplayInputBlocked(false);
     Engine::UIButtonComponent::ClearFocus();
+    ENGINE_DEBUG("RunSession: Reset transient menus and pause state");
 }
 
 bool RunSessionManager::IsActiveRunScene(const Engine::Scene* scene) {
@@ -642,6 +773,7 @@ bool RunSessionManager::ResolveRootDef(const std::string& rootId, Engine::RootDe
         outDef = { "root_stone_skin", "Stone Skin", "", "Physical", 5, 150, 1.6f, "DamageReduction", 0.04f, "" };
         return true;
     }
+    ENGINE_WARN("RunSession::ResolveRootDef: Unknown rootId '{}'", rootId);
     return false;
 }
 

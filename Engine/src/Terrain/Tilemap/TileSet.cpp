@@ -5,12 +5,19 @@
 namespace Engine {
 
 void TileSet::AddTile(uint32_t id, const std::shared_ptr<SubTexture2D>& texture) {
+    ENGINE_CORE_TRACE_FUNC();
+    if (!texture) {
+        ENGINE_CORE_WARN("TileSet::AddTile: Tile ID {} registered with null SubTexture2D", id);
+    }
     ENGINE_CORE_DEBUG("TileSet: Added tile with ID {}", id);
     if (id < kDirectTableLimit) {
         if (id >= m_DirectTiles.size()) {
             m_DirectTiles.resize(static_cast<size_t>(id) + 1u);
         }
         m_DirectTiles[id] = texture;
+    } else {
+        ENGINE_CORE_DEBUG("TileSet: Tile ID {} exceeds direct table limit ({}); using map fallback",
+                          id, kDirectTableLimit);
     }
     m_Tiles[id] = texture;
 }

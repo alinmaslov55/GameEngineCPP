@@ -29,6 +29,13 @@ PerspectiveCamera::PerspectiveCamera(float fovDegrees, float aspectRatio, float 
       m_AspectRatio(aspectRatio > 0.001f ? aspectRatio : (16.0f / 9.0f)),
       m_NearClip(std::max(0.01f, nearClip)),
       m_FarClip(std::max(nearClip + 1.0f, farClip)) {
+    ENGINE_CORE_TRACE_FUNC();
+    if (!std::isfinite(fovDegrees) || !std::isfinite(aspectRatio) ||
+        !std::isfinite(nearClip) || !std::isfinite(farClip) ||
+        aspectRatio <= 0.001f || farClip <= nearClip) {
+        ENGINE_CORE_WARN("PerspectiveCamera: Sanitizing invalid constructor params (fov={}, aspect={}, near={}, far={})",
+                         fovDegrees, aspectRatio, nearClip, farClip);
+    }
     RecalculateProjection();
     RecalculateView();
     ENGINE_CORE_DEBUG("PerspectiveCamera created: FOV={:.1f} deg, Aspect={:.3f}, Near={:.2f}, Far={:.2f}",
@@ -36,6 +43,13 @@ PerspectiveCamera::PerspectiveCamera(float fovDegrees, float aspectRatio, float 
 }
 
 void PerspectiveCamera::SetPerspective(float fovDegrees, float aspectRatio, float nearClip, float farClip) {
+    ENGINE_CORE_TRACE_FUNC();
+    if (!std::isfinite(fovDegrees) || !std::isfinite(aspectRatio) ||
+        !std::isfinite(nearClip) || !std::isfinite(farClip) ||
+        aspectRatio <= 0.001f || farClip <= nearClip) {
+        ENGINE_CORE_WARN("PerspectiveCamera::SetPerspective: Sanitizing invalid params (fov={}, aspect={}, near={}, far={})",
+                         fovDegrees, aspectRatio, nearClip, farClip);
+    }
     m_FOVDegrees = std::clamp(fovDegrees, 10.0f, 110.0f);
     if (aspectRatio > 0.001f) {
         m_AspectRatio = aspectRatio;
@@ -48,20 +62,30 @@ void PerspectiveCamera::SetPerspective(float fovDegrees, float aspectRatio, floa
 }
 
 void PerspectiveCamera::SetAspectRatio(float aspectRatio) {
-    if (aspectRatio <= 0.001f || std::abs(m_AspectRatio - aspectRatio) < 1e-6f) {
+    if (!std::isfinite(aspectRatio) || aspectRatio <= 0.001f) {
+        ENGINE_CORE_WARN("PerspectiveCamera::SetAspectRatio ignored invalid aspectRatio={}", aspectRatio);
+        return;
+    }
+    if (std::abs(m_AspectRatio - aspectRatio) < 1e-6f) {
         return;
     }
     m_AspectRatio = aspectRatio;
     RecalculateProjection();
+    ENGINE_CORE_DEBUG("PerspectiveCamera::SetAspectRatio -> {:.3f}", m_AspectRatio);
 }
 
 void PerspectiveCamera::SetFOVDegrees(float fovDegrees) {
+    if (!std::isfinite(fovDegrees)) {
+        ENGINE_CORE_WARN("PerspectiveCamera::SetFOVDegrees ignored non-finite fov={}", fovDegrees);
+        return;
+    }
     const float clamped = std::clamp(fovDegrees, 10.0f, 110.0f);
     if (std::abs(m_FOVDegrees - clamped) < 1e-6f) {
         return;
     }
     m_FOVDegrees = clamped;
     RecalculateProjection();
+    ENGINE_CORE_DEBUG("PerspectiveCamera::SetFOVDegrees -> {:.1f}", m_FOVDegrees);
 }
 
 void PerspectiveCamera::SetFOVAdaptationMode(FOVAdaptationMode mode) {
@@ -70,15 +94,22 @@ void PerspectiveCamera::SetFOVAdaptationMode(FOVAdaptationMode mode) {
     }
     m_FOVAdaptationMode = mode;
     RecalculateProjection();
+    ENGINE_CORE_DEBUG("PerspectiveCamera::SetFOVAdaptationMode -> {}", static_cast<int>(m_FOVAdaptationMode));
 }
 
 void PerspectiveCamera::SetPortraitHorizontalFOVDegrees(float horizontalFovDegrees) {
+    if (!std::isfinite(horizontalFovDegrees)) {
+        ENGINE_CORE_WARN("PerspectiveCamera::SetPortraitHorizontalFOVDegrees ignored non-finite fov={}",
+                         horizontalFovDegrees);
+        return;
+    }
     const float clamped = std::clamp(horizontalFovDegrees, 10.0f, 120.0f);
     if (std::abs(m_PortraitHorizontalFOVDegrees - clamped) < 1e-6f) {
         return;
     }
     m_PortraitHorizontalFOVDegrees = clamped;
     RecalculateProjection();
+    ENGINE_CORE_DEBUG("PerspectiveCamera::SetPortraitHorizontalFOVDegrees -> {:.1f}", m_PortraitHorizontalFOVDegrees);
 }
 
 float PerspectiveCamera::GetEffectiveVerticalFOVDegrees() const noexcept {
@@ -95,6 +126,11 @@ float PerspectiveCamera::GetEffectiveHorizontalFOVDegrees() const noexcept {
 }
 
 void PerspectiveCamera::SetFocalPoint(const glm::vec3& focalPoint) {
+    if (!std::isfinite(focalPoint.x) || !std::isfinite(focalPoint.y) || !std::isfinite(focalPoint.z)) {
+        ENGINE_CORE_WARN("PerspectiveCamera::SetFocalPoint ignored non-finite point ({}, {}, {})",
+                         focalPoint.x, focalPoint.y, focalPoint.z);
+        return;
+    }
     if (m_FocalPoint == focalPoint) {
         return;
     }
@@ -103,6 +139,10 @@ void PerspectiveCamera::SetFocalPoint(const glm::vec3& focalPoint) {
 }
 
 void PerspectiveCamera::SetDistance(float distance) {
+    if (!std::isfinite(distance)) {
+        ENGINE_CORE_WARN("PerspectiveCamera::SetDistance ignored non-finite distance={}", distance);
+        return;
+    }
     const float clamped = std::clamp(distance, 1.5f, 120.0f);
     if (m_Distance == clamped) {
         return;
@@ -112,6 +152,10 @@ void PerspectiveCamera::SetDistance(float distance) {
 }
 
 void PerspectiveCamera::SetPitchDegrees(float pitchDegrees) {
+    if (!std::isfinite(pitchDegrees)) {
+        ENGINE_CORE_WARN("PerspectiveCamera::SetPitchDegrees ignored non-finite pitch={}", pitchDegrees);
+        return;
+    }
     const float clamped = std::clamp(pitchDegrees, 10.0f, 85.0f);
     if (m_PitchDegrees == clamped) {
         return;
@@ -121,6 +165,10 @@ void PerspectiveCamera::SetPitchDegrees(float pitchDegrees) {
 }
 
 void PerspectiveCamera::SetYawDegrees(float yawDegrees) {
+    if (!std::isfinite(yawDegrees)) {
+        ENGINE_CORE_WARN("PerspectiveCamera::SetYawDegrees ignored non-finite yaw={}", yawDegrees);
+        return;
+    }
     const float wrapped = std::fmod(yawDegrees, 360.0f);
     if (m_YawDegrees == wrapped) {
         return;
@@ -170,8 +218,14 @@ void PerspectiveCamera::RecalculateView() const noexcept {
 }
 
 bool PerspectiveCamera::RaycastGroundPlane(const glm::vec2& ndc, float planeY, glm::vec3& outHitPoint) const {
+    if (!std::isfinite(ndc.x) || !std::isfinite(ndc.y) || !std::isfinite(planeY)) {
+        ENGINE_CORE_WARN("PerspectiveCamera::RaycastGroundPlane ignored non-finite input (ndc=({}, {}), planeY={})",
+                         ndc.x, ndc.y, planeY);
+        return false;
+    }
     FlushViewIfDirty();
     if (std::abs(m_ProjectionMatrix[0][0]) < 1e-6f || std::abs(m_ProjectionMatrix[1][1]) < 1e-6f) {
+        ENGINE_CORE_WARN("PerspectiveCamera::RaycastGroundPlane aborted: degenerate projection matrix");
         return false;
     }
 
@@ -199,6 +253,12 @@ bool PerspectiveCamera::RaycastGroundPlane(const glm::vec2& ndc, float planeY, g
 }
 
 bool PerspectiveCamera::GetGroundPlaneVisibleAABB(float planeY, glm::vec2& outMinXZ, glm::vec2& outMaxXZ) const {
+    if (!std::isfinite(planeY)) {
+        ENGINE_CORE_WARN("PerspectiveCamera::GetGroundPlaneVisibleAABB: Non-finite planeY={}", planeY);
+        outMinXZ = { m_FocalPoint.x - 60.0f, m_FocalPoint.z - 60.0f };
+        outMaxXZ = { m_FocalPoint.x + 60.0f, m_FocalPoint.z + 60.0f };
+        return false;
+    }
     FlushViewIfDirty();
     // Unproject all 8 NDC corners of the view frustum polyhedron
     static const std::array<glm::vec3, 8> kNdcCorners = {{

@@ -23,8 +23,22 @@ CapsuleCollider2D::CapsuleCollider2D(float radius, const glm::vec2& c1, const gl
 }
 
 void CapsuleCollider2D::BuildShapeDefAndCreate(BodyHandle body, const Transform& transform, GameObject* go) {
+    ENGINE_CORE_TRACE_FUNC();
     b2BodyId bodyId = ToB2(body);
+    if (!b2Body_IsValid(bodyId)) {
+        ENGINE_CORE_ERROR("CapsuleCollider2D::BuildShapeDefAndCreate: Invalid Box2D body on '{}'",
+                          go ? go->GetName() : "<unowned>");
+        return;
+    }
+
     const glm::vec3 worldScale = transform.GetWorldScale();
+    if (!std::isfinite(worldScale.x) || !std::isfinite(worldScale.z) ||
+        !std::isfinite(Center1.x) || !std::isfinite(Center1.y) ||
+        !std::isfinite(Center2.x) || !std::isfinite(Center2.y) ||
+        !std::isfinite(Radius)) {
+        ENGINE_CORE_WARN("CapsuleCollider2D '{}': Sanitizing non-finite geometry parameters",
+                         go ? go->GetName() : "<unowned>");
+    }
     const float scaleX = std::isfinite(worldScale.x) ? std::abs(worldScale.x) : 1.0f;
     const float scaleZ = std::isfinite(worldScale.z) ? std::abs(worldScale.z) : 1.0f;
     const float scaleFactor = std::max(scaleX, scaleZ);
@@ -50,19 +64,37 @@ void CapsuleCollider2D::BuildShapeDefAndCreate(BodyHandle body, const Transform&
 
     if (RuntimeShape.IsValid()) {
         b2ShapeId shapeId = ToB2(RuntimeShape);
-        const b2ShapeType existingType = b2Shape_GetType(shapeId);
-        if ((isDegenerate && existingType != b2_circleShape) ||
-            (!isDegenerate && halfLength > 1e-3f && existingType == b2_circleShape)) {
-            b2DestroyShape(shapeId, true);
+        if (!b2Shape_IsValid(shapeId)) {
+            ENGINE_CORE_WARN("CapsuleCollider2D '{}': Existing RuntimeShape invalid; resetting for recreation",
+                             go ? go->GetName() : "<unowned>");
             RuntimeShape.Reset();
+        } else {
+            const b2ShapeType existingType = b2Shape_GetType(shapeId);
+            if ((isDegenerate && existingType != b2_circleShape) ||
+                (!isDegenerate && halfLength > 1e-3f && existingType == b2_circleShape)) {
+                ENGINE_CORE_DEBUG("CapsuleCollider2D '{}': Recreating shape (degenerate={}, oldType={})",
+                                  go ? go->GetName() : "<unowned>", isDegenerate, static_cast<int>(existingType));
+                b2DestroyShape(shapeId, true);
+                RuntimeShape.Reset();
+            }
         }
     }
 
     if (!RuntimeShape.IsValid()) {
+        if (isDegenerate) {
+            ENGINE_CORE_WARN("CapsuleCollider2D '{}': Degenerate segment (halfLen={:.5f}); creating circle fallback",
+                             go ? go->GetName() : "<unowned>", halfLength);
+        }
         b2ShapeDef shapeDef = BuildDefaultColliderShapeDef(this, go);
         b2ShapeId shapeId = isDegenerate
             ? b2CreateCircleShape(bodyId, &shapeDef, &fallbackCircle)
             : b2CreateCapsuleShape(bodyId, &shapeDef, &capsule);
+        if (!b2Shape_IsValid(shapeId)) {
+            ENGINE_CORE_ERROR("CapsuleCollider2D '{}': Failed to create Box2D {} shape",
+                              go ? go->GetName() : "<unowned>", isDegenerate ? "circle-fallback" : "capsule");
+            RuntimeShape.Reset();
+            return;
+        }
         RuntimeShape = ToHandle(shapeId);
         ENGINE_CORE_DEBUG("CapsuleCollider2D '{}': Created {} shape (r={:.3f}, sensor={}, cat=0x{:x})",
                           go ? go->GetName() : "<unowned>",
@@ -77,6 +109,8 @@ void CapsuleCollider2D::BuildShapeDefAndCreate(BodyHandle body, const Transform&
                 std::abs(cur.center.x - fallbackCircle.center.x) > 1e-4f ||
                 std::abs(cur.center.y - fallbackCircle.center.y) > 1e-4f) {
                 b2Shape_SetCircle(shapeId, &fallbackCircle);
+                ENGINE_CORE_TRACE("CapsuleCollider2D '{}': Updated fallback circle shape (r={:.3f})",
+                                  go ? go->GetName() : "<unowned>", fallbackCircle.radius);
             }
         } else {
             b2Capsule cur = b2Shape_GetCapsule(shapeId);
@@ -86,6 +120,8 @@ void CapsuleCollider2D::BuildShapeDefAndCreate(BodyHandle body, const Transform&
                 std::abs(cur.center2.x - capsule.center2.x) > 1e-4f ||
                 std::abs(cur.center2.y - capsule.center2.y) > 1e-4f) {
                 b2Shape_SetCapsule(shapeId, &capsule);
+                ENGINE_CORE_TRACE("CapsuleCollider2D '{}': Updated capsule shape (r={:.3f})",
+                                  go ? go->GetName() : "<unowned>", capsule.radius);
             }
         }
     }

@@ -1,6 +1,8 @@
 #include "Engine/UI/Widgets/UICanvas.h"
 #include "Engine/Renderer/Cameras/PerspectiveCamera.h"
+#include "Engine/Utils/Logger.h"
 #include <algorithm>
+#include <cmath>
 
 namespace Engine {
 
@@ -21,6 +23,12 @@ void UICanvas::ResolveScreenRect(const UIRectTransform& rect, uint32_t viewportW
         outBottomLeftPx = glm::vec2(0.0f);
         outSizePx = glm::vec2(0.0f);
         return;
+    }
+    if (!std::isfinite(rect.Size.x) || !std::isfinite(rect.Size.y) ||
+        !std::isfinite(rect.AnchoredOffset.x) || !std::isfinite(rect.AnchoredOffset.y) ||
+        !std::isfinite(rect.Pivot.x) || !std::isfinite(rect.Pivot.y)) {
+        ENGINE_CORE_WARN("UICanvas::ResolveScreenRect: Non-finite UIRectTransform field (size=({}, {}), offset=({}, {}), pivot=({}, {}))",
+                         rect.Size.x, rect.Size.y, rect.AnchoredOffset.x, rect.AnchoredOffset.y, rect.Pivot.x, rect.Pivot.y);
     }
 
     const float scale = ComputeScaleFactor(viewportW, viewportH);
@@ -97,6 +105,12 @@ bool UICanvas::WorldToScreenPixels(const glm::vec3& worldPos, const PerspectiveC
                                    uint32_t viewportW, uint32_t viewportH,
                                    glm::vec2& outScreenPx) noexcept {
     if (viewportW == 0 || viewportH == 0) {
+        outScreenPx = glm::vec2(0.0f);
+        return false;
+    }
+    if (!std::isfinite(worldPos.x) || !std::isfinite(worldPos.y) || !std::isfinite(worldPos.z)) {
+        ENGINE_CORE_WARN("UICanvas::WorldToScreenPixels ignored non-finite worldPos ({}, {}, {})",
+                         worldPos.x, worldPos.y, worldPos.z);
         outScreenPx = glm::vec2(0.0f);
         return false;
     }

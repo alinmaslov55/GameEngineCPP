@@ -42,6 +42,8 @@ void SerializeSpriteRenderer(const GameObject* go, json& compsJson) {
         spriteJson["SubTexture"] = SerializeSubTexture(subTex);
     }
     compsJson["SpriteRenderer"] = std::move(spriteJson);
+    ENGINE_CORE_TRACE("SceneSerializer: Serialized SpriteRenderer on '{}' (BillboardMode={})",
+                      go->GetName(), static_cast<int>(spriteRenderer->GetBillboardMode()));
 }
 
 
@@ -91,6 +93,8 @@ void SerializeParticleSystem(const GameObject* go, json& compsJson) {
     }
 
     compsJson["ParticleSystem"] = std::move(psJson);
+    ENGINE_CORE_TRACE("SceneSerializer: Serialized ParticleSystem on '{}' (PoolSize={}, AutoEmit={})",
+                      go->GetName(), particleSystem->GetParticles().size(), particleSystem->AutoEmit);
 }
 
 
@@ -149,10 +153,15 @@ void SerializeAnimator(const GameObject* go, json& compsJson) {
     }
     animJson["Clips"] = std::move(clipsJson);
     compsJson["Animator"] = std::move(animJson);
+    ENGINE_CORE_TRACE("SceneSerializer: Serialized Animator on '{}' (Clips={}, CurrentClip='{}')",
+                      go->GetName(), animator->GetClips().size(), animator->GetCurrentClipName());
 }
 
-void DeserializeSpriteRenderer(GameObject* go, const json& srJson, [[maybe_unused]] const std::string& name) {
-    if (!srJson.is_object()) return;
+void DeserializeSpriteRenderer(GameObject* go, const json& srJson, const std::string& name) {
+    if (!srJson.is_object()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeSpriteRenderer: Expected JSON object for '{}'", name);
+        return;
+    }
     auto* sprite = go->AddComponent<SpriteRenderer>();
     sprite->SetEnabled(srJson.value("Enabled", true));
     if (srJson.contains("Color")) {
@@ -178,25 +187,37 @@ void DeserializeSpriteRenderer(GameObject* go, const json& srJson, [[maybe_unuse
     if (srJson.contains("TexturePath") && srJson["TexturePath"].is_string()) {
         std::string texPath = srJson["TexturePath"].get<std::string>();
         if (!texPath.empty()) {
-            sprite->SetTexture(ResourceManager::Load<Texture>(texPath));
+            auto tex = ResourceManager::Load<Texture>(texPath);
+            if (!tex) {
+                ENGINE_CORE_WARN("SceneSerializer::DeserializeSpriteRenderer: Failed to load texture '{}' on '{}'",
+                                 texPath, name);
+            }
+            sprite->SetTexture(tex);
         }
     }
-    if (srJson.contains("SubTexture")) {
+    if (srJson.contains("SubTexture") && !srJson["SubTexture"].is_null()) {
         if (auto subTex = DeserializeSubTexture(srJson["SubTexture"])) {
             sprite->SetSubTexture(subTex);
+        } else {
+            ENGINE_CORE_WARN("SceneSerializer::DeserializeSpriteRenderer: Failed to restore SubTexture on '{}'", name);
         }
     }
     ENGINE_CORE_TRACE("SceneSerializer: Restored SpriteRenderer on '{}' (BillboardMode={}, Cutoff={:.2f}, CastShadows={})",
                       name, static_cast<int>(sprite->GetBillboardMode()), sprite->GetAlphaCutoff(), sprite->GetCastShadows());
+#ifndef NDEBUG
     if (sprite->GetWindSwayWeight() > 0.001f) {
         ENGINE_CORE_TRACE("SceneSerializer: Restored SpriteRenderer wind on '{}' (Weight={:.2f}, Phase={:.2f})",
                           name, sprite->GetWindSwayWeight(), sprite->GetWindPhaseOffset());
     }
+#endif
 }
 
 
-void DeserializeParticleSystem(GameObject* go, const json& psJson, const std::string&) {
-    if (!psJson.is_object()) return;
+void DeserializeParticleSystem(GameObject* go, const json& psJson, const std::string& name) {
+    if (!psJson.is_object()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeParticleSystem: Expected JSON object for '{}'", name);
+        return;
+    }
     uint32_t poolSize = psJson.value("PoolSize", 1000u);
     auto* ps = go->AddComponent<ParticleSystem>(poolSize);
     ps->SetEnabled(psJson.value("Enabled", true));
@@ -219,6 +240,10 @@ void DeserializeParticleSystem(GameObject* go, const json& psJson, const std::st
         const std::string texPath = psJson["TexturePath"].get<std::string>();
         if (!texPath.empty()) {
             ps->ParticleTexture = ResourceManager::Load<Texture>(texPath);
+            if (!ps->ParticleTexture) {
+                ENGINE_CORE_WARN("SceneSerializer::DeserializeParticleSystem: Failed to load texture '{}' on '{}'",
+                                 texPath, name);
+            }
         }
     }
 
@@ -247,11 +272,16 @@ void DeserializeParticleSystem(GameObject* go, const json& psJson, const std::st
         tp.rotation = tpJson.value("Rotation", tp.rotation);
         tp.randomRotation = tpJson.value("RandomRotation", tp.randomRotation);
     }
+    ENGINE_CORE_DEBUG("SceneSerializer: Restored ParticleSystem on '{}' (PoolSize={}, AutoEmit={}, Rate={:.1f})",
+                      name, poolSize, ps->AutoEmit, ps->EmitRate);
 }
 
 
-void DeserializeAnimator(GameObject* go, const json& animJson, const std::string&) {
-    if (!animJson.is_object()) return;
+void DeserializeAnimator(GameObject* go, const json& animJson, const std::string& name) {
+    if (!animJson.is_object()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeAnimator: Expected JSON object for '{}'", name);
+        return;
+    }
     auto* animator = go->AddComponent<Animator>();
     animator->SetEnabled(animJson.value("Enabled", true));
     animator->SetDirectionalScheme(static_cast<DirectionalScheme>(animJson.value("DirectionalScheme", 2)));
@@ -262,6 +292,10 @@ void DeserializeAnimator(GameObject* go, const json& animJson, const std::string
 
     if (animJson.contains("Clips") && animJson["Clips"].is_array()) {
         for (const auto& clipJson : animJson["Clips"]) {
+            if (!clipJson.is_object()) {
+                ENGINE_CORE_WARN("SceneSerializer::DeserializeAnimator: Skipping non-object clip entry on '{}'", name);
+                continue;
+            }
             std::string clipName = clipJson.value("Name", "");
             float duration = clipJson.value("FrameDuration", 0.1f);
             bool loop = clipJson.value("Loop", true);
@@ -272,6 +306,9 @@ void DeserializeAnimator(GameObject* go, const json& animJson, const std::string
                     if (auto frameSubTex = DeserializeSubTexture(frameJson)) {
                         float frameDur = frameJson.value("DurationSeconds", -1.0f);
                         clip->AddFrame(frameSubTex, frameDur);
+                    } else {
+                        ENGINE_CORE_WARN("SceneSerializer::DeserializeAnimator: Failed to restore frame in clip '{}' on '{}'",
+                                         clipName, name);
                     }
                 }
             }
@@ -293,6 +330,8 @@ void DeserializeAnimator(GameObject* go, const json& animJson, const std::string
     if (!currentClip.empty()) {
         animator->Play(currentClip);
     }
+    ENGINE_CORE_DEBUG("SceneSerializer: Restored Animator on '{}' (Clips={}, CurrentClip='{}')",
+                      name, animator->GetClips().size(), currentClip);
 }
 
 } // namespace Engine::Serialization

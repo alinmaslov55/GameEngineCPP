@@ -53,6 +53,9 @@ SDL_Scancode ParseScancodeField(const nlohmann::json& j, const char* idKey, cons
                 if (code > 0 && code < SDL_SCANCODE_COUNT) {
                     return static_cast<SDL_Scancode>(code);
                 }
+                if (code != 0) {
+                    ENGINE_CORE_WARN("InputActionMap: Scancode ID {} out of valid range for '{}'", code, idKey);
+                }
                 // code == 0 (SDL_SCANCODE_UNKNOWN) intentionally falls through to nameKey
             } else if (val.is_string()) {
                 const std::string& name = val.get_ref<const std::string&>();
@@ -61,9 +64,13 @@ SDL_Scancode ParseScancodeField(const nlohmann::json& j, const char* idKey, cons
                     if (sc != SDL_SCANCODE_UNKNOWN) {
                         return sc;
                     }
+                    ENGINE_CORE_WARN("InputActionMap: Unknown scancode name '{}' in '{}'", name, idKey);
                 }
             }
+        } catch (const std::exception& e) {
+            ENGINE_CORE_WARN("InputActionMap: Exception parsing scancode field '{}': {}", idKey, e.what());
         } catch (...) {
+            ENGINE_CORE_WARN("InputActionMap: Unknown error parsing scancode field '{}'", idKey);
         }
     }
     if (nameKey && j.contains(nameKey)) {
@@ -75,7 +82,10 @@ SDL_Scancode ParseScancodeField(const nlohmann::json& j, const char* idKey, cons
                     return SDL_GetScancodeFromName(name.c_str());
                 }
             }
+        } catch (const std::exception& e) {
+            ENGINE_CORE_WARN("InputActionMap: Exception parsing scancode name '{}': {}", nameKey, e.what());
         } catch (...) {
+            ENGINE_CORE_WARN("InputActionMap: Unknown error parsing scancode name '{}'", nameKey);
         }
     }
     return SDL_SCANCODE_UNKNOWN;
@@ -105,6 +115,7 @@ SDL_GamepadButton ParseGamepadButtonField(const nlohmann::json& j, const char* k
             if (lower == "east" || lower == "b" || lower == "circle") return SDL_GAMEPAD_BUTTON_EAST;
             if (lower == "west" || lower == "x" || lower == "square") return SDL_GAMEPAD_BUTTON_WEST;
             if (lower == "north" || lower == "y" || lower == "triangle") return SDL_GAMEPAD_BUTTON_NORTH;
+            ENGINE_CORE_WARN("InputActionMap: Unknown gamepad button '{}' in '{}'", str, key);
             return SDL_GAMEPAD_BUTTON_INVALID;
         }
         if (val.is_number_integer()) {
@@ -112,8 +123,12 @@ SDL_GamepadButton ParseGamepadButtonField(const nlohmann::json& j, const char* k
             if (id >= 0 && id < SDL_GAMEPAD_BUTTON_COUNT) {
                 return static_cast<SDL_GamepadButton>(id);
             }
+            ENGINE_CORE_WARN("InputActionMap: Gamepad button ID {} out of range in '{}'", id, key);
         }
+    } catch (const std::exception& e) {
+        ENGINE_CORE_WARN("InputActionMap: Exception parsing gamepad button '{}': {}", key, e.what());
     } catch (...) {
+        ENGINE_CORE_WARN("InputActionMap: Unknown error parsing gamepad button '{}'", key);
     }
     return SDL_GAMEPAD_BUTTON_INVALID;
 }
@@ -133,8 +148,12 @@ SDL_GamepadAxis ParseGamepadAxisField(const nlohmann::json& j) {
             if (id >= 0 && id < SDL_GAMEPAD_AXIS_COUNT) {
                 return static_cast<SDL_GamepadAxis>(id);
             }
+            ENGINE_CORE_WARN("InputActionMap: Gamepad axis ID {} out of range", id);
         }
+    } catch (const std::exception& e) {
+        ENGINE_CORE_WARN("InputActionMap: Exception parsing padTriggerAxis: {}", e.what());
     } catch (...) {
+        ENGINE_CORE_WARN("InputActionMap: Unknown error parsing padTriggerAxis");
     }
     return SDL_GAMEPAD_AXIS_INVALID;
 }
@@ -170,28 +189,40 @@ bool InputActionMap::IsValidGamepadAxis(SDL_GamepadAxis axis) noexcept {
 }
 
 void InputActionMap::BindAction(std::string_view actionName, const ActionBinding& binding) {
+    ENGINE_CORE_TRACE_FUNC();
     if (actionName.empty()) {
+        ENGINE_CORE_WARN("InputActionMap::BindAction ignored empty action name");
         return;
     }
     auto it = m_Bindings.find(actionName);
     if (it != m_Bindings.end()) {
         it->second = binding;
+        ENGINE_CORE_DEBUG("InputActionMap: Updated binding for '{}'", actionName);
     } else {
         m_Bindings.emplace(std::string(actionName), binding);
+        ENGINE_CORE_DEBUG("InputActionMap: Added binding for '{}'", actionName);
     }
 }
 
 void InputActionMap::UnbindAction(std::string_view actionName) {
+    ENGINE_CORE_TRACE_FUNC();
     if (auto it = m_Bindings.find(actionName); it != m_Bindings.end()) {
         m_Bindings.erase(it);
+        ENGINE_CORE_DEBUG("InputActionMap: Unbound '{}'", actionName);
+    } else {
+        ENGINE_CORE_TRACE("InputActionMap::UnbindAction: '{}' was not bound", actionName);
     }
 }
 
 void InputActionMap::Clear() noexcept {
+    if (!m_Bindings.empty()) {
+        ENGINE_CORE_DEBUG("InputActionMap: Cleared {} bindings", m_Bindings.size());
+    }
     m_Bindings.clear();
 }
 
 void InputActionMap::RegisterDefaults() {
+    ENGINE_CORE_TRACE_FUNC();
     BindAction("MoveUp", ActionBinding{ .PrimaryKey = SDL_SCANCODE_W });
     BindAction("MoveDown", ActionBinding{ .PrimaryKey = SDL_SCANCODE_S });
     BindAction("MoveLeft", ActionBinding{ .PrimaryKey = SDL_SCANCODE_A });
@@ -248,6 +279,7 @@ void InputActionMap::RegisterDefaults() {
         .PrimaryKey = SDL_SCANCODE_ESCAPE,
         .PadButton = SDL_GAMEPAD_BUTTON_EAST
     });
+    ENGINE_CORE_INFO("InputActionMap: Registered {} default action bindings", m_Bindings.size());
 }
 
 const ActionBinding* InputActionMap::GetBinding(std::string_view actionName) const noexcept {
@@ -256,17 +288,21 @@ const ActionBinding* InputActionMap::GetBinding(std::string_view actionName) con
 }
 
 std::string InputActionMap::SerializeToString() const {
+    ENGINE_CORE_TRACE_FUNC();
     nlohmann::json root;
     nlohmann::json bindingsJson = nlohmann::json::object();
     for (const auto& [name, binding] : m_Bindings) {
         bindingsJson[name] = SerializeBinding(binding);
     }
     root["bindings"] = std::move(bindingsJson);
+    ENGINE_CORE_DEBUG("InputActionMap: Serialized {} action bindings", m_Bindings.size());
     return root.dump(2);
 }
 
 bool InputActionMap::DeserializeFromString(std::string_view jsonStr) {
+    ENGINE_CORE_TRACE_FUNC();
     if (jsonStr.empty()) {
+        ENGINE_CORE_WARN("InputActionMap::DeserializeFromString: Empty JSON input");
         return false;
     }
 
@@ -308,10 +344,12 @@ bool InputActionMap::DeserializeFromString(std::string_view jsonStr) {
     }
 
     m_Bindings = std::move(parsed);
+    ENGINE_CORE_INFO("InputActionMap: Deserialized {} action bindings", m_Bindings.size());
     return true;
 }
 
 bool InputActionMap::SaveToFile(const std::string& filepath) const {
+    ENGINE_CORE_TRACE_FUNC();
     std::ofstream out(filepath, std::ios::binary | std::ios::trunc);
     if (!out.is_open()) {
         ENGINE_CORE_ERROR("Failed to open input bindings file for writing: {}", filepath);
@@ -319,10 +357,16 @@ bool InputActionMap::SaveToFile(const std::string& filepath) const {
     }
     const std::string data = SerializeToString();
     out.write(data.data(), static_cast<std::streamsize>(data.size()));
-    return out.good();
+    if (!out.good()) {
+        ENGINE_CORE_ERROR("InputActionMap::SaveToFile: Write failure on '{}'", filepath);
+        return false;
+    }
+    ENGINE_CORE_INFO("InputActionMap: Saved {} action bindings to '{}'", m_Bindings.size(), filepath);
+    return true;
 }
 
 bool InputActionMap::LoadFromFile(const std::string& filepath) {
+    ENGINE_CORE_TRACE_FUNC();
     std::ifstream in(filepath, std::ios::binary);
     if (!in.is_open()) {
         ENGINE_CORE_ERROR("Failed to open input bindings file for reading: {}", filepath);
@@ -330,7 +374,11 @@ bool InputActionMap::LoadFromFile(const std::string& filepath) {
     }
     std::ostringstream ss;
     ss << in.rdbuf();
-    return DeserializeFromString(ss.str());
+    const bool ok = DeserializeFromString(ss.str());
+    if (ok) {
+        ENGINE_CORE_INFO("InputActionMap: Loaded action bindings from '{}'", filepath);
+    }
+    return ok;
 }
 
 } // namespace Engine

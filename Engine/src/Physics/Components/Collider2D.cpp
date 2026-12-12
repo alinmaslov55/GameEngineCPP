@@ -50,17 +50,21 @@ void Collider2D::OnEnable() {
                 if (go->IsActiveInHierarchy() && (!rb2d || rb2d->IsEnabled())) {
                     if (!b2Body_IsEnabled(bodyId)) {
                         b2Body_Enable(bodyId);
+                        ENGINE_CORE_DEBUG("Collider2D '{}': Enabled runtime Box2D body", go->GetName());
                     }
                 }
             }
             return;
         }
+        ENGINE_CORE_WARN("Collider2D::OnEnable: Resetting stale invalid RuntimeBody on '{}'",
+                         go ? go->GetName() : "<unowned>");
         RuntimeBody.Reset();
         RuntimeShape.Reset();
     }
 
     if (!RuntimeShape.IsValid() && go && scene && scene->IsRuntimeRunning()) {
         scene->MarkPhysicsDirty(go);
+        ENGINE_CORE_DEBUG("Collider2D::OnEnable: Marked '{}' physics dirty for shape creation", go->GetName());
     }
 }
 
@@ -76,6 +80,9 @@ void Collider2D::OnDisable() {
         b2ShapeId shapeId = ToB2(RuntimeShape);
         if (b2Shape_IsValid(shapeId)) {
             b2DestroyShape(shapeId, true);
+            ENGINE_CORE_DEBUG("Collider2D '{}': Destroyed shape on disable", go ? go->GetName() : "<unowned>");
+        } else {
+            ENGINE_CORE_WARN("Collider2D::OnDisable: RuntimeShape invalid on '{}'", go ? go->GetName() : "<unowned>");
         }
         RuntimeShape.Reset();
 
@@ -111,6 +118,7 @@ void Collider2D::OnDisable() {
             b2BodyId bodyId = ToB2(RuntimeBody);
             if (b2Body_IsValid(bodyId) && b2Body_IsEnabled(bodyId)) {
                 b2Body_Disable(bodyId);
+                ENGINE_CORE_DEBUG("Collider2D '{}': Disabled runtime Box2D body", go ? go->GetName() : "<unowned>");
             }
         }
     }
@@ -141,6 +149,9 @@ void Collider2D::OnPoolAcquire() {
             f.maskBits = MaskBits;
             f.groupIndex = GroupIndex;
             b2Shape_SetFilter(shapeId, f);
+        } else {
+            ENGINE_CORE_WARN("Collider2D::OnPoolAcquire: Invalid RuntimeShape on '{}'",
+                             GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
         }
     }
     if (RuntimeBody.IsValid()) {
@@ -154,6 +165,8 @@ void Collider2D::OnPoolAcquire() {
                     float angleRad = -glm::radians(transform->GetWorldRotation().y);
                     b2Body_SetTransform(bodyId, b2Vec2{ worldPos.x, worldPos.z }, b2MakeRot(angleRad));
                 }
+            } else {
+                ENGINE_CORE_WARN("Collider2D::OnPoolAcquire: Invalid RuntimeBody on '{}'", go->GetName());
             }
         }
     }
@@ -169,6 +182,9 @@ void Collider2D::OnPoolRelease() {
             f.maskBits = MaskBits;
             f.groupIndex = GroupIndex;
             b2Shape_SetFilter(shapeId, f);
+        } else {
+            ENGINE_CORE_WARN("Collider2D::OnPoolRelease: Invalid RuntimeShape on '{}'",
+                             GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
         }
     }
     if (RuntimeBody.IsValid()) {
@@ -178,12 +194,15 @@ void Collider2D::OnPoolRelease() {
             if (b2Body_IsValid(bodyId)) {
                 b2Body_SetAwake(bodyId, false);
                 b2Body_Disable(bodyId);
+            } else {
+                ENGINE_CORE_WARN("Collider2D::OnPoolRelease: Invalid RuntimeBody on '{}'", go->GetName());
             }
         }
     }
 }
 
 void Collider2D::SetFilter(uint64_t categoryBits, uint64_t maskBits, int32_t groupIndex) {
+    ENGINE_CORE_TRACE_FUNC();
     AssertPhysicsOwnerThread(this, "Collider2D::SetFilter");
     CategoryBits = categoryBits;
     MaskBits = maskBits;
@@ -196,6 +215,12 @@ void Collider2D::SetFilter(uint64_t categoryBits, uint64_t maskBits, int32_t gro
             f.maskBits = ResolveEffectiveMaskBits(GetGameObject(), MaskBits);
             f.groupIndex = GroupIndex;
             b2Shape_SetFilter(shapeId, f);
+            ENGINE_CORE_DEBUG("Collider2D '{}': Applied filter (cat=0x{:x}, mask=0x{:x}, group={})",
+                              GetGameObject() ? GetGameObject()->GetName() : "<unowned>",
+                              f.categoryBits, f.maskBits, f.groupIndex);
+        } else {
+            ENGINE_CORE_WARN("Collider2D::SetFilter: RuntimeShape invalid on '{}'",
+                             GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
         }
     }
 }
@@ -213,14 +238,15 @@ void Collider2D::SetGroupIndex(int32_t groupIndex) {
 }
 
 void Collider2D::CreateOrUpdateShape(BodyHandle body, const Transform& transform, GameObject* go) {
+    ENGINE_CORE_TRACE_FUNC();
     AssertPhysicsOwnerThread(this, "Collider2D::CreateOrUpdateShape");
     if (!body.IsValid()) {
-        ENGINE_CORE_WARN("Collider2D::CreateOrUpdateShape: Invalid BodyHandle on '{}'", go ? go->GetName() : "<unowned>");
+        ENGINE_CORE_ERROR("Collider2D::CreateOrUpdateShape: Invalid BodyHandle on '{}'", go ? go->GetName() : "<unowned>");
         return;
     }
     b2BodyId bodyId = ToB2(body);
     if (!b2Body_IsValid(bodyId)) {
-        ENGINE_CORE_WARN("Collider2D::CreateOrUpdateShape: Invalid b2BodyId on '{}'", go ? go->GetName() : "<unowned>");
+        ENGINE_CORE_ERROR("Collider2D::CreateOrUpdateShape: Invalid b2BodyId on '{}'", go ? go->GetName() : "<unowned>");
         return;
     }
 
@@ -235,6 +261,8 @@ void Collider2D::CreateOrUpdateShape(BodyHandle body, const Transform& transform
                 RuntimeShape.Reset();
             }
         } else {
+            ENGINE_CORE_WARN("Collider2D::CreateOrUpdateShape: Resetting invalid RuntimeShape on '{}'",
+                             go ? go->GetName() : "<unowned>");
             RuntimeShape.Reset();
         }
     }
@@ -246,6 +274,12 @@ void Collider2D::CreateOrUpdateShape(BodyHandle body, const Transform& transform
     if (RuntimeShape.IsValid()) {
         b2ShapeId shapeId = ToB2(RuntimeShape);
         if (b2Shape_IsValid(shapeId)) {
+            if (!std::isfinite(Density) || Density < 0.0f ||
+                !std::isfinite(Friction) || Friction < 0.0f ||
+                !std::isfinite(Restitution) || Restitution < 0.0f) {
+                ENGINE_CORE_WARN("Collider2D '{}': Sanitizing invalid material property (density={}, friction={}, restitution={})",
+                                 go ? go->GetName() : "<unowned>", Density, Friction, Restitution);
+            }
             const float safeDensity = (std::isfinite(Density) && Density >= 0.0f) ? Density : 0.0f;
             const float safeFriction = (std::isfinite(Friction) && Friction >= 0.0f) ? Friction : 0.0f;
             const float safeRestitution = (std::isfinite(Restitution) && Restitution >= 0.0f) ? Restitution : 0.0f;
@@ -278,7 +312,13 @@ void Collider2D::CreateOrUpdateShape(BodyHandle body, const Transform& transform
                 currentFilter.groupIndex != effectiveFilter.groupIndex) {
                 b2Shape_SetFilter(shapeId, effectiveFilter);
             }
+        } else {
+            ENGINE_CORE_ERROR("Collider2D::CreateOrUpdateShape: Shape handle became invalid on '{}'",
+                              go ? go->GetName() : "<unowned>");
         }
+    } else {
+        ENGINE_CORE_ERROR("Collider2D::CreateOrUpdateShape: Failed to build valid shape on '{}'",
+                          go ? go->GetName() : "<unowned>");
     }
 }
 

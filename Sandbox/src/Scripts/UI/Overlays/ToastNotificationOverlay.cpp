@@ -8,6 +8,7 @@
 #include <Engine/Scene/Scene.h>
 #include <Engine/UI/Widgets/UILabel.h>
 #include <Engine/UI/Widgets/UIPanel.h>
+#include <Engine/Utils/Logger.h>
 
 #include <algorithm>
 #include <cmath>
@@ -42,6 +43,9 @@ struct ToastNotificationOverlay::SharedState {
     }
 
     void Dismiss(Engine::Scene* overrideScene = nullptr) {
+        if (Open) {
+            ENGINE_DEBUG("ToastNotificationOverlay: Dismissed");
+        }
         Open = false;
         RemainingSec = 0.0f;
         Alpha = 0.0f;
@@ -108,6 +112,7 @@ void ToastNotificationOverlay::Show(Engine::Scene& scene,
                                     const std::string& message,
                                     bool isError,
                                     float durationSec) {
+    ENGINE_TRACE_FUNC();
     Message = message;
     IsError = isError;
     DurationSeconds = std::max(0.25f, durationSec);
@@ -118,6 +123,7 @@ void ToastNotificationOverlay::ShowTransient(Engine::Scene& scene,
                                              const std::string& message,
                                              bool isError,
                                              float durationSec) {
+    ENGINE_TRACE_FUNC();
     auto& toasts = TransientToasts();
     for (auto it = toasts.begin(); it != toasts.end();) {
         if (!it->second.IsOpen() && it->first != &scene) {
@@ -126,10 +132,12 @@ void ToastNotificationOverlay::ShowTransient(Engine::Scene& scene,
             ++it;
         }
     }
+    ENGINE_DEBUG("ToastNotificationOverlay: Queuing transient toast (isError={}, duration={:.2f}s)", isError, durationSec);
     toasts[&scene].Show(scene, message, isError, durationSec);
 }
 
 void ToastNotificationOverlay::Open(Engine::Scene& scene) {
+    ENGINE_TRACE_FUNC();
     Close(&scene);
 
     auto state = std::make_shared<SharedState>();
@@ -144,7 +152,11 @@ void ToastNotificationOverlay::Open(Engine::Scene& scene) {
     state->BaseLabelColor = glm::vec4(0.96f, 0.96f, 0.92f, 1.0f);
 
     auto* root = scene.CreateGameObject("ToastNotificationBanner");
-    state->RootUUID = root ? root->GetUUID() : 0;
+    if (!root) {
+        ENGINE_ERROR("ToastNotificationOverlay::Open failed to create ToastNotificationBanner");
+        return;
+    }
+    state->RootUUID = root->GetUUID();
     WidgetBuilder::MakePanel(*root, Engine::UIAnchor::TopRight, { -24.0f, -24.0f }, { 400.0f, 52.0f }, 270,
                              state->BasePanelColor);
     if (auto* lbl = WidgetBuilder::MakeLabel(*root, Message, 0.78f, Engine::TextAlignH::Center, Engine::TextAlignV::Middle)) {
@@ -153,10 +165,13 @@ void ToastNotificationOverlay::Open(Engine::Scene& scene) {
 
     auto* ticker = root->AddComponent<ToastBannerComponent>();
     ticker->State = state;
+    ENGINE_INFO("ToastNotificationOverlay: Opened (isError={}, duration={:.2f}s): '{}'",
+                IsError, state->RemainingSec, Message);
     m_State = std::move(state);
 }
 
 void ToastNotificationOverlay::Close(Engine::Scene* scene) {
+    ENGINE_TRACE_FUNC();
     if (m_State) {
         m_State->Dismiss(scene);
         m_State.reset();

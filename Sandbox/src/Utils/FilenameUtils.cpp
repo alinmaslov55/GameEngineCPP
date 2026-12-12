@@ -1,5 +1,7 @@
 #include "Utils/FilenameUtils.h"
 
+#include <Engine/Utils/Logger.h>
+
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
@@ -7,6 +9,7 @@
 namespace Sandbox {
 
 std::string SanitizeFilename(std::string_view name) {
+    ENGINE_TRACE_FUNC();
     std::string safe;
     safe.reserve(name.size());
     for (char c : name) {
@@ -22,6 +25,7 @@ std::string SanitizeFilename(std::string_view name) {
     while (!safe.empty() && (safe.front() == ' ' || safe.front() == '\t')) safe.erase(safe.begin());
     while (!safe.empty() && (safe.back() == ' ' || safe.back() == '\t' || safe.back() == '.')) safe.pop_back();
     if (safe.empty()) {
+        ENGINE_WARN("SanitizeFilename: Input '{}' sanitized to empty string; defaulting to 'GameObject'", name);
         return "GameObject";
     }
 
@@ -42,8 +46,12 @@ std::string SanitizeFilename(std::string_view name) {
     for (const char* reserved : kReservedNames) {
         if (upperStem == reserved) {
             safe.insert(safe.begin(), '_');
+            ENGINE_DEBUG("SanitizeFilename: Prefixed Windows reserved device name '{}' -> '{}'", name, safe);
             break;
         }
+    }
+    if (safe != name) {
+        ENGINE_TRACE("SanitizeFilename: '{}' -> '{}'", name, safe);
     }
     return safe;
 }

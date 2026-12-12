@@ -21,6 +21,7 @@
 #include <Engine/Scene/ECS/Transform.h>
 #include <Engine/Terrain/Streaming/TerrainChunkManager.h>
 #include <Engine/UI/Widgets/UILabel.h>
+#include <Engine/Utils/Logger.h>
 
 #include <array>
 #include <filesystem>
@@ -30,6 +31,7 @@ namespace Sandbox {
 namespace {
 
 void ConfigureStartMenuTerrainLayers(Engine::TerrainChunkManager& chunkMgr) {
+    ENGINE_TRACE_FUNC();
     chunkMgr.SetLayerTexturePath(0, "assets/diorama/grass_seamless.png");
     chunkMgr.SetLayerTilingScale(0, 0.42f);
     chunkMgr.SetLayerGlossiness(0, 0.12f);
@@ -61,6 +63,9 @@ void SpawnDioramaProp(Engine::Scene& scene,
                       const glm::vec3& scale,
                       Engine::SpriteRenderer::BillboardMode billboardMode,
                       float windSwayWeight = 0.0f) {
+    if (!texture || !texture->IsLoaded()) {
+        ENGINE_WARN("StartMenuScene: Spawning prop '{}' with unloaded/null texture", name ? name : "<unnamed>");
+    }
     Engine::GameObject* prop = scene.CreateGameObject(name);
     prop->GetTransform()->position = position;
     prop->GetTransform()->scale = scale;
@@ -94,23 +99,33 @@ bool StartMenuScene::IsStartMenuScene(const Engine::Scene& scene) {
 }
 
 std::shared_ptr<Engine::Scene> StartMenuScene::Create() {
+    ENGINE_TRACE_FUNC();
     EnsureFactoryRegistered();
     UI::SimulationPauseStack::Reset();
     Sandbox::RegisterUIButtonSounds();
+    ENGINE_INFO("StartMenuScene: Creating StartMenu diorama scene...");
 
     if (!Engine::GameplayData::IsInitialized()) {
         std::filesystem::path dataDir = Engine::ResourceManager::GetAssetRoot() / "assets" / "data";
         if (!std::filesystem::exists(dataDir)) {
+            ENGINE_WARN("StartMenuScene: Data directory '{}' missing; falling back to 'Sandbox/assets/data'", dataDir.string());
             dataDir = "Sandbox/assets/data";
         }
         if (std::filesystem::exists(dataDir)) {
+            ENGINE_DEBUG("StartMenuScene: Initializing GameplayData from '{}'", dataDir.string());
             Engine::GameplayData::Init(dataDir.string());
+        } else {
+            ENGINE_WARN("StartMenuScene: GameplayData directory '{}' not found; skipping init", dataDir.string());
         }
     }
 
     // Load & apply persistent user settings before rendering frame 1
     Engine::UserSettingsData userSettings;
-    Engine::SaveManager::LoadUserSettings(userSettings);
+    if (Engine::SaveManager::LoadUserSettings(userSettings)) {
+        ENGINE_DEBUG("StartMenuScene: Loaded and applied user settings");
+    } else {
+        ENGINE_DEBUG("StartMenuScene: No saved user settings found; applying defaults");
+    }
     Engine::SaveManager::ApplyUserSettings(userSettings);
 
     auto scene = std::make_shared<Engine::Scene>("StartMenu");
@@ -256,6 +271,8 @@ std::shared_ptr<Engine::Scene> StartMenuScene::Create() {
     // 6. Sanctuary music track
     if (Engine::AudioManager::IsInitialized()) {
         Engine::MusicDirector::PlaySingleTrack("assets/audio/mus_sanctuary_hub.ogg", 1.2f);
+    } else {
+        ENGINE_WARN("StartMenuScene: AudioManager not initialized; skipping sanctuary menu music");
     }
 
     // 7. Start Menu UI overlay host (reusing SanctuaryStationComponent::Kind::StartMenu)
@@ -277,6 +294,7 @@ std::shared_ptr<Engine::Scene> StartMenuScene::Create() {
         badgeLbl->color = { 0.78f, 0.76f, 0.84f, 0.85f };
     }
 
+    ENGINE_INFO("StartMenuScene: Created StartMenu scene ({} entities)", scene->GetGameObjects().size());
     return scene;
 }
 

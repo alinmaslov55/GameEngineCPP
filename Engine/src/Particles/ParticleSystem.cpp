@@ -33,13 +33,18 @@ inline float FastRandomFloat(uint32_t& state) noexcept {
 
 ParticleSystem::ParticleSystem(uint32_t maxParticles)
     : m_PoolIndex(0) {
+    ENGINE_CORE_TRACE_FUNC();
     static std::atomic<uint32_t> s_RngSalt{ 0x1337c0de };
     m_RngState = s_RngSalt.fetch_add(0x9e3779b9u, std::memory_order_relaxed) ^ static_cast<uint32_t>(reinterpret_cast<uintptr_t>(this));
     if (m_RngState == 0u) {
         m_RngState = 0x853c49e6u;
     }
     m_ParticlePool.resize(maxParticles);
-    ENGINE_CORE_DEBUG("ParticleSystem created with pool size of {} particles", maxParticles);
+    if (maxParticles == 0u) {
+        ENGINE_CORE_WARN("ParticleSystem created with pool size 0; emitted particles will be dropped");
+    } else {
+        ENGINE_CORE_DEBUG("ParticleSystem created with pool size of {} particles", maxParticles);
+    }
 }
 
 void ParticleSystem::Emit(const ParticleProps& particleProps) {
@@ -50,6 +55,8 @@ void ParticleSystem::Emit(const ParticleProps& particleProps) {
     if (!std::isfinite(particleProps.position.x) ||
         !std::isfinite(particleProps.position.y) ||
         !std::isfinite(particleProps.position.z)) {
+        ENGINE_CORE_WARN("ParticleSystem::Emit ignored non-finite position ({}, {}, {})",
+                         particleProps.position.x, particleProps.position.y, particleProps.position.z);
         return;
     }
 
@@ -116,17 +123,30 @@ void ParticleSystem::EmitBurst(const ParticleProps& props, uint32_t count) {
         ENGINE_CORE_WARN("ParticleSystem::EmitBurst called on an empty particle pool");
         return;
     }
+    if (!std::isfinite(props.position.x) ||
+        !std::isfinite(props.position.y) ||
+        !std::isfinite(props.position.z)) {
+        ENGINE_CORE_WARN("ParticleSystem::EmitBurst({}) ignored non-finite position ({}, {}, {})",
+                         count, props.position.x, props.position.y, props.position.z);
+        return;
+    }
     for (uint32_t i = 0; i < count; ++i) {
         Emit(props);
     }
 }
 
 void ParticleSystem::Update(float deltaTime) {
-    if (!std::isfinite(deltaTime) || deltaTime <= 0.0f) {
+    if (!std::isfinite(deltaTime) || deltaTime < 0.0f) {
+        ENGINE_CORE_WARN("ParticleSystem::Update ignored invalid deltaTime={}", deltaTime);
+        return;
+    }
+    if (deltaTime == 0.0f) {
         return;
     }
 
-    if (AutoEmit && std::isfinite(EmitRate) && EmitRate > 0.0f) {
+    if (AutoEmit && !std::isfinite(EmitRate)) {
+        ENGINE_CORE_WARN("ParticleSystem::Update: Non-finite EmitRate ({})", EmitRate);
+    } else if (AutoEmit && EmitRate > 0.0f) {
         m_EmitAccumulator = std::min(m_EmitAccumulator + deltaTime * EmitRate, 32.0f);
         glm::vec3 basePos{ 0.0f };
         if (auto* owner = GetGameObject()) {
@@ -243,6 +263,10 @@ void ParticleSystem::RecomputeBounds() noexcept {
 }
 
 void ParticleSystem::Reset() noexcept {
+    ENGINE_CORE_TRACE_FUNC();
+    if (m_ActiveParticleCount > 0u) {
+        ENGINE_CORE_DEBUG("ParticleSystem::Reset: Clearing {} active particles", m_ActiveParticleCount);
+    }
     for (uint32_t i = 0; i < m_ActiveParticleCount; ++i) {
         m_ParticlePool[i].active = false;
         m_ParticlePool[i].lifeRemaining = 0.0f;
@@ -259,10 +283,12 @@ void ParticleSystem::Reset() noexcept {
 }
 
 void ParticleSystem::OnPoolAcquire() {
+    ENGINE_CORE_TRACE_FUNC();
     Reset();
 }
 
 void ParticleSystem::OnPoolRelease() {
+    ENGINE_CORE_TRACE_FUNC();
     Reset();
 }
 

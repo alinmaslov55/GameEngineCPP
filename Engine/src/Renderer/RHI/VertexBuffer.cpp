@@ -8,10 +8,19 @@ namespace Engine {
 
 VertexBuffer::VertexBuffer(uint32_t size)
     : m_Capacity(size) {
+    ENGINE_CORE_TRACE_FUNC();
+    if (size == 0) {
+        ENGINE_CORE_WARN("Dynamic VertexBuffer created with 0 byte capacity");
+    }
     if (glad_glGenBuffers == nullptr) {
+        ENGINE_CORE_DEBUG("Dynamic VertexBuffer created in headless mode (capacity: {} bytes)", size);
         return;
     }
     glGenBuffers(1, &m_RendererID);
+    if (m_RendererID == 0) {
+        ENGINE_CORE_ERROR("Dynamic VertexBuffer: glGenBuffers returned 0 (capacity: {} bytes)", size);
+        return;
+    }
     glBindBuffer(GL_ARRAY_BUFFER, m_RendererID);
     glBufferData(GL_ARRAY_BUFFER, size, nullptr, GL_DYNAMIC_DRAW);
     ENGINE_CORE_DEBUG("Dynamic VertexBuffer created with ID: {} (capacity: {} bytes)", m_RendererID, size);
@@ -19,10 +28,19 @@ VertexBuffer::VertexBuffer(uint32_t size)
 
 VertexBuffer::VertexBuffer(const float* vertices, uint32_t size)
     : m_Capacity(size) {
+    ENGINE_CORE_TRACE_FUNC();
+    if (size == 0) {
+        ENGINE_CORE_WARN("VertexBuffer created with 0 byte size");
+    }
     if (glad_glGenBuffers == nullptr) {
+        ENGINE_CORE_DEBUG("VertexBuffer created in headless mode (size: {} bytes)", size);
         return;
     }
     glGenBuffers(1, &m_RendererID);
+    if (m_RendererID == 0) {
+        ENGINE_CORE_ERROR("VertexBuffer: glGenBuffers returned 0 (size: {} bytes)", size);
+        return;
+    }
     glBindBuffer(GL_ARRAY_BUFFER, m_RendererID);
     glBufferData(GL_ARRAY_BUFFER, size, vertices, GL_STATIC_DRAW);
     ENGINE_CORE_DEBUG("VertexBuffer created with ID: {} (size: {} bytes)", m_RendererID, size);
@@ -80,6 +98,11 @@ void VertexBuffer::SetData(const void* data, uint32_t size) {
 
 void VertexBuffer::SetSubData(const void* data, uint32_t size, uint32_t offset) {
     if (m_RendererID == 0 || glad_glBindBuffer == nullptr) {
+        return;
+    }
+    if (size > 0 && (!data || offset > m_Capacity || size > m_Capacity - offset)) {
+        ENGINE_CORE_ERROR("VertexBuffer ID {}: Invalid SetSubData range (offset={}, size={}, capacity={})",
+                          m_RendererID, offset, size, m_Capacity);
         return;
     }
     glBindBuffer(GL_ARRAY_BUFFER, m_RendererID);

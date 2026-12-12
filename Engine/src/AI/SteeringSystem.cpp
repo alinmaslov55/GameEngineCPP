@@ -7,6 +7,7 @@
 #include "Engine/Scene/ECS/Transform.h"
 #include "Engine/Terrain/TerrainFireGrid.h"
 #include "Engine/Terrain/Tilemap/Tilemap.h"
+#include "Engine/Utils/Logger.h"
 
 #include <box2d/box2d.h>
 #include <algorithm>
@@ -24,6 +25,7 @@ std::array<glm::vec2, SteeringSystem::SlotCount> BuildSlotDirections() noexcept 
         const float angleRad = static_cast<float>(i) * (std::numbers::pi_v<float> / 6.0f);
         dirs[i] = glm::vec2(std::cos(angleRad), std::sin(angleRad));
     }
+    ENGINE_CORE_TRACE("SteeringSystem: Built {} polar context slot directions", SteeringSystem::SlotCount);
     return dirs;
 }
 
@@ -50,6 +52,8 @@ glm::vec2 SteeringSystem::ComputeContextSteeringXZ(
             const glm::vec3 scale = agent->GetTransform()->GetWorldScale();
             agentRadius = cc->Radius * std::max(std::abs(scale.x), std::abs(scale.z));
         }
+    } else if (agent) {
+        ENGINE_CORE_WARN("SteeringSystem::ComputeContextSteeringXZ: Agent missing Transform component; using origin fallback");
     }
 
     return ComputeContextSteeringXZ(scene, agentPosXZ, agentRadius, targetXZ,
@@ -83,12 +87,19 @@ glm::vec2 SteeringSystem::EvaluateContextMap(
     if (!std::isfinite(agentPositionXZ.x) || !std::isfinite(agentPositionXZ.y) ||
         !std::isfinite(targetXZ.x) || !std::isfinite(targetXZ.y) ||
         !std::isfinite(params.MaxSpeed) || params.MaxSpeed <= 0.0f) {
+        if (!std::isfinite(agentPositionXZ.x) || !std::isfinite(agentPositionXZ.y) ||
+            !std::isfinite(targetXZ.x) || !std::isfinite(targetXZ.y) ||
+            !std::isfinite(params.MaxSpeed)) {
+            ENGINE_CORE_WARN("SteeringSystem::EvaluateContextMap: Non-finite steering input (pos=({}, {}), target=({}, {}), maxSpeed={})",
+                             agentPositionXZ.x, agentPositionXZ.y, targetXZ.x, targetXZ.y, params.MaxSpeed);
+        }
         if (outInterest) outInterest->fill(0.0f);
         if (outDanger) outDanger->fill(0.0f);
         if (outContext) outContext->fill(0.0f);
         return glm::vec2(0.0f);
     }
     if (!std::isfinite(agentRadius) || agentRadius < 0.0f) {
+        ENGINE_CORE_WARN("SteeringSystem::EvaluateContextMap: Invalid agentRadius ({}), falling back to 0.35", agentRadius);
         agentRadius = 0.35f;
     }
 

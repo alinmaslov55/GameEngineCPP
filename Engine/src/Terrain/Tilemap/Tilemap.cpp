@@ -6,6 +6,7 @@ namespace Engine {
 
 Tilemap::Tilemap(uint32_t width, uint32_t height)
     : tileSet(std::make_shared<TileSet>()), m_Width(width), m_Height(height) {
+    ENGINE_CORE_TRACE_FUNC();
     const uint64_t totalTiles = static_cast<uint64_t>(width) * static_cast<uint64_t>(height);
     if (totalTiles > static_cast<uint64_t>(m_Grid.max_size())) {
         ENGINE_CORE_ERROR("Tilemap dimensions {}x{} exceed maximum grid capacity", width, height);

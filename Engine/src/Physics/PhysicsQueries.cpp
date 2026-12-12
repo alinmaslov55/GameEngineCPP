@@ -144,6 +144,7 @@ void PhysicsQueries::OverlapCircleXZ(const Scene& scene, glm::vec2 centerXZ, flo
                               centerXZ.x, centerXZ.y, radius, outHits.size());
             return;
         }
+        ENGINE_CORE_WARN("PhysicsQueries::OverlapCircleXZ: Runtime active with invalid b2WorldId; falling back to ECS scan");
     }
 
     // Fallback for non-runtime or editor queries
@@ -297,7 +298,8 @@ bool PhysicsQueries::RaycastClosestXZ(const Scene& scene, glm::vec2 startXZ, glm
     outHit = RaycastHitXZ{};
     if (!std::isfinite(startXZ.x) || !std::isfinite(startXZ.y) ||
         !std::isfinite(endXZ.x) || !std::isfinite(endXZ.y)) {
-        ENGINE_CORE_TRACE("PhysicsQueries::RaycastClosestXZ skipped non-finite ray endpoints");
+        ENGINE_CORE_WARN("PhysicsQueries::RaycastClosestXZ skipped non-finite ray endpoints ({}, {}) -> ({}, {})",
+                         startXZ.x, startXZ.y, endXZ.x, endXZ.y);
         return false;
     }
     glm::vec2 diff = endXZ - startXZ;
@@ -341,6 +343,7 @@ bool PhysicsQueries::RaycastClosestXZ(const Scene& scene, glm::vec2 startXZ, glm
             }
             return false;
         }
+        ENGINE_CORE_WARN("PhysicsQueries::RaycastClosestXZ: Runtime active with invalid b2WorldId; falling back to ECS scan");
     }
 
     // Fallback for non-runtime or editor queries

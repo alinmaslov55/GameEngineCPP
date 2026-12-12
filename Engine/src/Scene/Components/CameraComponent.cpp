@@ -25,29 +25,36 @@ inline float HashGradient1D(int32_t i) noexcept {
 CameraComponent::CameraComponent()
     : Camera(32.0f, 16.0f / 9.0f, 0.1f, 250.0f),
       m_CurrentDistance(Distance) {
+    ENGINE_CORE_TRACE_FUNC();
     ApplySettings();
 }
 
 void CameraComponent::OnEnable() {
+    ENGINE_CORE_TRACE_FUNC();
     if (auto* go = GetGameObject()) {
         if (auto* scene = go->GetScene()) {
             scene->InvalidateCameraCache();
+            ENGINE_CORE_DEBUG("CameraComponent::OnEnable: Invalidated camera cache on '{}'", go->GetName());
         }
     }
 }
 
 void CameraComponent::OnDisable() {
+    ENGINE_CORE_TRACE_FUNC();
     if (auto* go = GetGameObject()) {
         if (auto* scene = go->GetScene()) {
             scene->InvalidateCameraCache();
+            ENGINE_CORE_DEBUG("CameraComponent::OnDisable: Invalidated camera cache on '{}'", go->GetName());
         }
     }
 }
 
 void CameraComponent::OnDestroy() {
+    ENGINE_CORE_TRACE_FUNC();
     if (auto* go = GetGameObject()) {
         if (auto* scene = go->GetScene()) {
             scene->InvalidateCameraCache();
+            ENGINE_CORE_DEBUG("CameraComponent::OnDestroy: Invalidated camera cache on '{}'", go->GetName());
         }
     }
 }
@@ -65,7 +72,9 @@ void CameraComponent::ApplySettings() {
 }
 
 void CameraComponent::SetViewportSize(uint32_t width, uint32_t height) {
+    ENGINE_CORE_TRACE_FUNC();
     if (width == 0 || height == 0) {
+        ENGINE_CORE_WARN("CameraComponent::SetViewportSize: Ignoring zero viewport dimension ({}x{})", width, height);
         return;
     }
     const float aspectRatio = static_cast<float>(width) / static_cast<float>(height);
@@ -76,6 +85,7 @@ void CameraComponent::SetViewportSize(uint32_t width, uint32_t height) {
 
 void CameraComponent::AddTrauma(float amount01, glm::vec2 directionalKickXZ) noexcept {
     if (!std::isfinite(amount01) || !std::isfinite(directionalKickXZ.x) || !std::isfinite(directionalKickXZ.y)) {
+        ENGINE_CORE_WARN("CameraComponent::AddTrauma: Ignoring non-finite trauma or directional kick");
         return;
     }
     m_Trauma = glm::clamp(m_Trauma + std::max(0.0f, amount01), 0.0f, 1.0f);
@@ -86,6 +96,7 @@ void CameraComponent::AddTrauma(float amount01, glm::vec2 directionalKickXZ) noe
 
 void CameraComponent::SetAimDirectionXZ(const glm::vec2& directionXZ) noexcept {
     if (!std::isfinite(directionXZ.x) || !std::isfinite(directionXZ.y)) {
+        ENGINE_CORE_WARN("CameraComponent::SetAimDirectionXZ: Ignoring non-finite direction");
         return;
     }
     const float len = glm::length(directionXZ);
@@ -98,6 +109,7 @@ void CameraComponent::SetAimDirectionXZ(const glm::vec2& directionXZ) noexcept {
 
 void CameraComponent::SetDynamicZoomFactor(float factor01) noexcept {
     if (!std::isfinite(factor01)) {
+        ENGINE_CORE_WARN("CameraComponent::SetDynamicZoomFactor: Ignoring non-finite zoom factor");
         return;
     }
     m_TargetZoomFactor = glm::clamp(factor01, 0.0f, 1.0f);
@@ -136,6 +148,7 @@ float CameraComponent::GetTargetZoomFactor() const noexcept {
 }
 
 void CameraComponent::ResetToTarget(const glm::vec3& targetPosition) noexcept {
+    ENGINE_CORE_TRACE_FUNC();
     m_SmoothedFocalPoint = targetPosition;
     m_LogicalTargetPoint = targetPosition;
     m_FocalVelocity = glm::vec3(0.0f);
@@ -154,10 +167,14 @@ void CameraComponent::ResetToTarget(const glm::vec3& targetPosition) noexcept {
 
     Camera.SetFocalPoint(targetPosition);
     Camera.SetDistance(Distance);
+    ENGINE_CORE_DEBUG("CameraComponent::ResetToTarget: Reset to ({:.2f}, {:.2f}, {:.2f}), Distance={:.2f}",
+                      targetPosition.x, targetPosition.y, targetPosition.z, Distance);
 }
 
 void CameraComponent::UpdateRig(float scaledDt, float unscaledDt, const glm::vec3& targetPosition) {
     if (!std::isfinite(targetPosition.x) || !std::isfinite(targetPosition.y) || !std::isfinite(targetPosition.z)) {
+        ENGINE_CORE_WARN("CameraComponent::UpdateRig: Ignoring non-finite targetPosition ({}, {}, {})",
+                         targetPosition.x, targetPosition.y, targetPosition.z);
         return;
     }
     if (!std::isfinite(scaledDt)) scaledDt = 0.0f;
@@ -176,6 +193,8 @@ void CameraComponent::UpdateRig(float scaledDt, float unscaledDt, const glm::vec
         m_FirstSync = false;
         Camera.SetFocalPoint(targetPosition);
         Camera.SetDistance(Distance);
+        ENGINE_CORE_DEBUG("CameraComponent::UpdateRig: Initial sync snapped to ({:.2f}, {:.2f}, {:.2f}), Distance={:.2f}",
+                          targetPosition.x, targetPosition.y, targetPosition.z, Distance);
     }
 
     scaledDt = std::clamp(scaledDt, 0.0f, 0.10f);
@@ -265,8 +284,10 @@ void CameraComponent::SyncFromTransform(const Transform& transform) {
 }
 
 void CameraComponent::ForceSyncFromTransform(const Transform* transform) {
+    ENGINE_CORE_TRACE_FUNC();
     m_FirstSync = true;
     m_LastSyncedFrame = std::numeric_limits<uint64_t>::max();
+    ENGINE_CORE_DEBUG("CameraComponent::ForceSyncFromTransform: Forcing immediate sync (hasTransform={})", transform != nullptr);
     SyncFromTransform(transform);
 }
 

@@ -245,10 +245,16 @@ Scene::Scene(const std::string& name)
         [this](const glm::vec2& centerXZ) -> uint64_t {
             if (!m_PoolManager) return 0;
             static const std::shared_ptr<Prefab> s_FirewallPrefab = ProceduralPropFactory::BuildTarFirewallPrefab();
-            if (!s_FirewallPrefab) return 0;
+            if (!s_FirewallPrefab) {
+                ENGINE_CORE_WARN("Scene '{}': Tar firewall prefab is null", m_Name);
+                return 0;
+            }
             GameObject* firewall = m_PoolManager->AcquirePooled(
                 "pool_tar_firewall", *s_FirewallPrefab, glm::vec3(centerXZ.x, 0.45f, centerXZ.y));
-            if (!firewall) return 0;
+            if (!firewall) {
+                ENGINE_CORE_WARN("Scene '{}': Failed to acquire tar firewall from pool", m_Name);
+                return 0;
+            }
             if (auto* t = firewall->GetTransform()) {
                 t->position = glm::vec3(centerXZ.x, 0.45f, centerXZ.y);
                 t->SnapshotPrevious();
@@ -386,7 +392,6 @@ const DecalManager& Scene::GetDecalManager() const noexcept { return *m_DecalMan
 
 GameObject* Scene::CreateGameObject(const std::string& name) {
     AssertMainThreadAffinity("Scene::CreateGameObject");
-    ENGINE_CORE_DEBUG("Scene '{}': Creating GameObject '{}'", m_Name, name);
     auto gameObject = std::make_unique<GameObject>(name);
     GameObject* rawPtr = gameObject.get();
     rawPtr->SetScene(this);
@@ -404,7 +409,6 @@ GameObject* Scene::CreateGameObject(const std::string& name) {
 
 GameObject* Scene::CreateGameObjectWithUUID(uint64_t uuid, const std::string& name) {
     AssertMainThreadAffinity("Scene::CreateGameObjectWithUUID");
-    ENGINE_CORE_DEBUG("Scene '{}': Creating GameObject '{}' with UUID {}", m_Name, name, uuid);
     auto gameObject = std::make_unique<GameObject>(uuid, name);
     GameObject* rawPtr = gameObject.get();
     rawPtr->SetScene(this);
@@ -431,8 +435,6 @@ void Scene::DestroyGameObject(GameObject* gameObject) {
     }
 
     ScopedIterationGuard guard(*this);
-
-    ENGINE_CORE_DEBUG("Scene '{}': Destroying GameObject '{}' (UUID: {})", m_Name, gameObject->GetName(), gameObject->GetUUID());
     const bool wasPendingSpawn = (gameObject->m_LifecycleState == EntityLifecycle::PendingSpawn);
     gameObject->m_LifecycleState = EntityLifecycle::PendingDestroy;
     gameObject->MarkPendingDestroyHierarchyState();
@@ -490,6 +492,9 @@ void Scene::FlushEntityLifecycleQueues() {
     if (m_PendingSpawnQueue.empty() && m_PendingDestroyQueue.empty() && m_PendingFixedUpdateAdditions.empty()) {
         return;
     }
+    ENGINE_CORE_TRACE("Scene '{}': Flushing lifecycle queues (spawns={}, destroys={}, fixedUpdateAdds={})",
+                      m_Name, m_PendingSpawnQueue.size(), m_PendingDestroyQueue.size(),
+                      m_PendingFixedUpdateAdditions.size());
 
     struct FlushDepthGuard {
         uint32_t& depth;
@@ -848,6 +853,10 @@ GameObject* Scene::InstantiatePrefab(const Prefab& prefab, const glm::vec3& worl
         }
     }
 
+    ENGINE_CORE_DEBUG("Scene '{}': Instantiated prefab ({} entity(s)) at ({:.2f}, {:.2f}, {:.2f}), root='{}' (UUID={})",
+                      m_Name, createdList.size(), worldPos.x, worldPos.y, worldPos.z,
+                      rootGameObject ? rootGameObject->GetName() : "<none>",
+                      rootGameObject ? rootGameObject->GetUUID() : 0ULL);
     return rootGameObject;
 }
 
@@ -958,9 +967,11 @@ void Scene::ClearAllPools() {
 
 void Scene::Update(float deltaTime) {
     AssertMainThreadAffinity("Scene::Update");
+    if (!std::isfinite(deltaTime)) {
+        ENGINE_CORE_WARN("Scene '{}': Update received non-finite deltaTime ({})", m_Name, deltaTime);
+    }
     ++m_FrameTick;
     ENGINE_PROFILE_SCOPE(ProfileCategory::SceneUpdate);
-    ENGINE_CORE_TRACE("Scene '{}': Update (deltaTime: {:.4f}s, {} GameObjects)", m_Name, deltaTime, m_GameObjects.size());
 
     {
         ScopedIterationGuard guard(*this);
@@ -1258,6 +1269,15 @@ void Scene::Render(const PerspectiveCamera* overrideCamera) {
 }
 
 void Scene::OnViewportResize(uint32_t width, uint32_t height) {
+    ENGINE_CORE_TRACE_FUNC();
+    if (width == 0 || height == 0) {
+        ENGINE_CORE_WARN("Scene '{}': OnViewportResize with zero dimension ({}x{})", m_Name, width, height);
+    }
+#ifndef NDEBUG
+    else {
+        ENGINE_CORE_DEBUG("Scene '{}': OnViewportResize({}x{})", m_Name, width, height);
+    }
+#endif
     if (m_Renderer) {
         m_Renderer->OnViewportResize(*this, width, height);
     }
@@ -1290,10 +1310,18 @@ void Scene::SetOrthographicSize(float size) {
 // ============================================================================
 
 void Scene::OnRuntimeStart() {
-    if (m_PhysicsWorld) m_PhysicsWorld->OnRuntimeStart();
+    ENGINE_CORE_TRACE_FUNC();
+    ENGINE_CORE_INFO("Scene '{}': Runtime starting ({} GameObjects)", m_Name, m_GameObjects.size());
+    if (m_PhysicsWorld) {
+        m_PhysicsWorld->OnRuntimeStart();
+    } else {
+        ENGINE_CORE_WARN("Scene '{}': OnRuntimeStart called without PhysicsWorld2D", m_Name);
+    }
 }
 
 void Scene::OnRuntimeStop() {
+    ENGINE_CORE_TRACE_FUNC();
+    ENGINE_CORE_INFO("Scene '{}': Runtime stopping", m_Name);
     if (m_PhysicsWorld) m_PhysicsWorld->OnRuntimeStop();
     if (m_DecalManager) m_DecalManager->Clear();
 }
@@ -1674,6 +1702,8 @@ void Scene::RefreshTerrainCache() const noexcept {
     }
 
     m_TerrainCacheDirty = false;
+    ENGINE_CORE_DEBUG("Scene '{}': Refreshed terrain cache (chunkManager={}, finiteTerrain={})",
+                      m_Name, m_CachedChunkManager != nullptr, m_CachedTerrain != nullptr);
 }
 
 const WorldBiomeGenerator* Scene::GetActiveBiomeGenerator() const noexcept {

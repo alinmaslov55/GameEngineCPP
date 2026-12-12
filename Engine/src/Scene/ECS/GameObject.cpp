@@ -80,6 +80,8 @@ void GameObject::SetActive(bool active) noexcept {
     const bool wasActiveInHier = m_ActiveInHierarchy;
     m_Active = active;
     const bool isActiveInHier = ComputeActiveInHierarchy();
+    ENGINE_CORE_TRACE("GameObject '{}' (UUID={}): SetActive({}) (activeInHierarchy={} -> {})",
+                      GetName(), GetUUID(), active, wasActiveInHier, isActiveInHier);
     if (wasActiveInHier != isActiveInHier) {
         NotifyHierarchyActiveChanged();
     }
@@ -301,13 +303,23 @@ uint32_t GameObject::GetComponentRevision() const noexcept {
 }
 
 bool GameObject::RemoveComponent(Component* instance) {
-    if (!instance || instance == &m_Transform || instance->IsPendingRemoval()) {
+    ENGINE_CORE_TRACE_FUNC();
+    if (!instance) {
+        ENGINE_CORE_WARN("GameObject '{}': RemoveComponent called with null component", GetName());
+        return false;
+    }
+    if (instance == &m_Transform) {
+        ENGINE_CORE_WARN("GameObject '{}': Cannot remove inline Transform component", GetName());
+        return false;
+    }
+    if (instance->IsPendingRemoval()) {
         return false;
     }
 
     auto foundIt = std::find_if(m_Components.begin(), m_Components.end(),
         [instance](const std::unique_ptr<Component>& ptr) { return ptr.get() == instance; });
     if (foundIt == m_Components.end()) {
+        ENGINE_CORE_WARN("GameObject '{}': RemoveComponent failed, component not owned by entity", GetName());
         return false;
     }
 
@@ -422,6 +434,11 @@ void GameObject::SetPoolKey(std::string_view key) {
     }
     if (m_Scene) {
         m_PoolId = m_Scene->GetPoolManager().GetOrCreateHandle(key);
+        ENGINE_CORE_DEBUG("GameObject '{}' (UUID={}): SetPoolKey('{}') -> poolId={}",
+                          GetName(), GetUUID(), key, m_PoolId);
+    } else {
+        ENGINE_CORE_WARN("GameObject '{}' (UUID={}): SetPoolKey('{}') ignored without an active Scene",
+                         GetName(), GetUUID(), key);
     }
 }
 
@@ -567,6 +584,8 @@ void GameObject::DispatchTriggerExit2D(GameObject* other) {
 }
 
 void GameObject::OnPoolAcquire() {
+    ENGINE_CORE_TRACE("GameObject '{}' (UUID={}): OnPoolAcquire ({} component(s))",
+                      GetName(), GetUUID(), m_Components.size());
     ScopedComponentIterationGuard guard(*this);
     for (size_t i = 0; i < m_Components.size(); ++i) {
         auto* comp = m_Components[i].get();
@@ -577,6 +596,8 @@ void GameObject::OnPoolAcquire() {
 }
 
 void GameObject::OnPoolRelease() {
+    ENGINE_CORE_TRACE("GameObject '{}' (UUID={}): OnPoolRelease ({} component(s))",
+                      GetName(), GetUUID(), m_Components.size());
     ScopedComponentIterationGuard guard(*this);
     for (size_t i = 0; i < m_Components.size(); ++i) {
         auto* comp = m_Components[i].get();
@@ -597,6 +618,8 @@ void GameObject::SetTag(EntityTag tag) noexcept {
     if (m_Scene) {
         m_Scene->SyncTagBucket(this);
     }
+    ENGINE_CORE_TRACE("GameObject '{}' (UUID={}): Tag changed to '{}'",
+                      GetName(), GetUUID(), EntityTagToString(tag));
 }
 
 void GameObject::SyncSceneHierarchyCaches() noexcept {
@@ -648,6 +671,10 @@ void GameObject::MarkPendingDestroyHierarchyState() noexcept {
 
 void GameObject::SetScene(Scene* scene) noexcept {
     if (m_Scene == scene) return;
+    ENGINE_CORE_TRACE("GameObject '{}' (UUID={}): Scene changed ({} -> {})",
+                      GetName(), GetUUID(),
+                      m_Scene ? m_Scene->GetName() : "<none>",
+                      scene ? scene->GetName() : "<none>");
     const bool hasPointLight = (m_ComponentMask & Detail::GetComponentTypeMask<PointLightComponent>()) != 0;
     if (m_Scene) {
         for (const auto& comp : m_Components) {

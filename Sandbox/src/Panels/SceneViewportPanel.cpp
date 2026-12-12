@@ -121,14 +121,18 @@ void SceneViewportPanel::OnImGuiRender(const std::shared_ptr<Engine::Framebuffer
     int currentAspect = std::clamp(static_cast<int>(m_AspectMode), 0, IM_ARRAYSIZE(aspectNames) - 1);
     if (ImGui::Combo("##AspectModeCombo", &currentAspect, aspectNames, IM_ARRAYSIZE(aspectNames))) {
         m_AspectMode = static_cast<Engine::ViewportAspectMode>(currentAspect);
+        ENGINE_DEBUG("Scene Viewport: Aspect mode changed to '{}' ({})", aspectNames[currentAspect], currentAspect);
     }
     ImGui::SameLine();
-    ImGui::Checkbox("Show 5% Safe Area", &m_ShowSafeArea);
+    if (ImGui::Checkbox("Show 5% Safe Area", &m_ShowSafeArea)) {
+        ENGINE_DEBUG("Scene Viewport: Safe area overlay {}", m_ShowSafeArea ? "enabled" : "disabled");
+    }
 
     ImGui::SameLine();
     bool showGizmos = Engine::SceneRenderer::IsShowingDebugGizmos();
     if (ImGui::Checkbox("Debug Gizmos", &showGizmos)) {
         Engine::SceneRenderer::SetShowDebugGizmos(showGizmos);
+        ENGINE_DEBUG("Scene Viewport: Debug gizmos {}", showGizmos ? "enabled" : "disabled");
     }
 
     // Live display of resolution and aspect ratio in toolbar
@@ -243,6 +247,9 @@ void SceneViewportPanel::OnImGuiRender(const std::shared_ptr<Engine::Framebuffer
                 }
 
                 auto tex = Engine::ResourceManager::LoadTexture(droppedPath.string());
+                if (!tex || !tex->IsLoaded()) {
+                    ENGINE_WARN("Scene Viewport: Dropped texture '{}' failed to load cleanly", droppedPath.string());
+                }
                 const float aspect = (tex && tex->IsLoaded() && tex->GetWidth() > 0 && tex->GetHeight() > 0)
                     ? (static_cast<float>(tex->GetWidth()) / static_cast<float>(tex->GetHeight()))
                     : 1.0f;
@@ -368,10 +375,14 @@ void SceneViewportPanel::OnImGuiRender(const std::shared_ptr<Engine::Framebuffer
                         selectedEntity = spawned;
                         ENGINE_INFO("Scene Viewport: Instantiated prefab '{}' at ({:.2f}, {:.2f}, {:.2f})",
                                     droppedPath.filename().string(), spawnPos.x, spawnPos.y, spawnPos.z);
+                    } else {
+                        ENGINE_ERROR("Scene Viewport: Failed to instantiate prefab '{}' into scene", droppedPath.string());
                     }
                 } else {
                     ENGINE_ERROR("Scene Viewport: Failed to load prefab from '{}'", droppedPath.string());
                 }
+            } else {
+                ENGINE_WARN("Scene Viewport: Ignored unsupported dropped asset '{}'", droppedPath.string());
             }
         }
         ImGui::EndDragDropTarget();
@@ -405,9 +416,11 @@ void SceneViewportPanel::OnImGuiRender(const std::shared_ptr<Engine::Framebuffer
 
             if (ImGui::IsKeyPressed(ImGuiKey_LeftBracket)) {
                 palettePanel.SetBrushRadius(palettePanel.GetBrushRadius() - 0.20f);
+                ENGINE_DEBUG("Scene Viewport: Brush radius resized to {:.2f} m", palettePanel.GetBrushRadius());
             }
             if (ImGui::IsKeyPressed(ImGuiKey_RightBracket)) {
                 palettePanel.SetBrushRadius(palettePanel.GetBrushRadius() + 0.20f);
+                ENGINE_DEBUG("Scene Viewport: Brush radius resized to {:.2f} m", palettePanel.GetBrushRadius());
             }
         }
     }
@@ -477,6 +490,8 @@ void SceneViewportPanel::OnImGuiRender(const std::shared_ptr<Engine::Framebuffer
                             }
                             m_HasActiveSplatStroke = true;
                             m_LastSplatStrokeXZ = hitXZ;
+                            ENGINE_DEBUG("Scene Viewport: Started terrain splat stroke (layer={}, pos=({:.2f}, {:.2f}), radius={:.2f})",
+                                         palettePanel.GetSelectedSplatLayer(), hitXZ.x, hitXZ.y, palettePanel.GetBrushRadius());
                         } else if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && m_HasActiveSplatStroke) {
                             const float stepThreshold = std::max(0.08f, palettePanel.GetBrushRadius() * 0.18f);
                             if (glm::length(hitXZ - m_LastSplatStrokeXZ) >= stepThreshold) {

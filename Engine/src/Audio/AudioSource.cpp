@@ -10,31 +10,39 @@ AudioSource::~AudioSource() {
 }
 
 void AudioSource::OnDisable() {
+    ENGINE_CORE_TRACE_FUNC();
     Stop();
 }
 
 void AudioSource::OnDestroy() {
+    ENGINE_CORE_TRACE_FUNC();
     Stop();
 }
 
 void AudioSource::OnPoolRelease() {
+    ENGINE_CORE_TRACE_FUNC();
     Stop();
 }
 
 void AudioSource::SetClip(const std::shared_ptr<AudioClip>& clip) {
+    ENGINE_CORE_TRACE_FUNC();
     m_Clip = clip;
     if (!m_Clip || !m_Clip->IsValid()) {
         ENGINE_CORE_WARN("AudioSource: SetClip called with invalid or empty clip");
+    } else {
+        ENGINE_CORE_DEBUG("AudioSource: Clip set to '{}'", m_Clip->GetFilepath());
     }
 }
 
 void AudioSource::Play() {
+    ENGINE_CORE_TRACE_FUNC();
     if (!m_Clip || !m_Clip->IsValid()) {
         ENGINE_CORE_WARN("AudioSource::Play failed: No valid clip");
         return;
     }
 
     if (m_ActiveVoice != kInvalidVoiceHandle) {
+        ENGINE_CORE_DEBUG("AudioSource: Stopping previous voice 0x{:X} before replay", m_ActiveVoice);
         AudioManager::StopVoice(m_ActiveVoice);
         m_ActiveVoice = kInvalidVoiceHandle;
     }
@@ -49,23 +57,36 @@ void AudioSource::Play() {
     }
 
     m_ActiveVoice = AudioManager::PlayOneShot(m_Clip, params);
+    if (m_ActiveVoice == kInvalidVoiceHandle) {
+        ENGINE_CORE_ERROR("AudioSource::Play failed to allocate voice for '{}'", m_Clip->GetFilepath());
+    } else {
+        ENGINE_CORE_DEBUG("AudioSource: Playing '{}' on voice 0x{:X} (bus={}, spatial={})",
+                          m_Clip->GetFilepath(), m_ActiveVoice,
+                          static_cast<int>(params.Bus), params.SpatializedXZ);
+    }
 }
 
 void AudioSource::Stop() {
+    ENGINE_CORE_TRACE_FUNC();
     if (m_ActiveVoice != kInvalidVoiceHandle) {
+        ENGINE_CORE_DEBUG("AudioSource: Stopping voice 0x{:X}", m_ActiveVoice);
         AudioManager::StopVoice(m_ActiveVoice);
         m_ActiveVoice = kInvalidVoiceHandle;
     }
 }
 
 void AudioSource::Pause() {
+    ENGINE_CORE_TRACE_FUNC();
     if (m_ActiveVoice != kInvalidVoiceHandle) {
+        ENGINE_CORE_DEBUG("AudioSource: Pausing voice 0x{:X}", m_ActiveVoice);
         AudioManager::PauseVoice(m_ActiveVoice);
     }
 }
 
 void AudioSource::Resume() {
+    ENGINE_CORE_TRACE_FUNC();
     if (m_ActiveVoice != kInvalidVoiceHandle) {
+        ENGINE_CORE_DEBUG("AudioSource: Resuming voice 0x{:X}", m_ActiveVoice);
         AudioManager::ResumeVoice(m_ActiveVoice);
     }
 }

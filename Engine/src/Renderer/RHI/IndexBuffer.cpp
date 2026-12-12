@@ -7,7 +7,12 @@
 namespace Engine {
 
 IndexBuffer::IndexBuffer(const uint32_t* indices, uint32_t count) : m_Count(count) {
+    ENGINE_CORE_TRACE_FUNC();
+    if (count == 0) {
+        ENGINE_CORE_WARN("IndexBuffer created with 0 indices");
+    }
     if (glad_glGenBuffers == nullptr || glad_glBindBuffer == nullptr || glad_glBufferData == nullptr) {
+        ENGINE_CORE_DEBUG("IndexBuffer created in headless mode (count: {})", count);
         return;
     }
 
@@ -18,6 +23,10 @@ IndexBuffer::IndexBuffer(const uint32_t* indices, uint32_t count) : m_Count(coun
 
     // Upload via GL_COPY_WRITE_BUFFER so we never mutate VAO state or bind GL_ELEMENT_ARRAY_BUFFER with VAO == 0
     glGenBuffers(1, &m_RendererID);
+    if (m_RendererID == 0) {
+        ENGINE_CORE_ERROR("IndexBuffer: glGenBuffers returned 0 (count: {})", count);
+        return;
+    }
     glBindBuffer(GL_COPY_WRITE_BUFFER, m_RendererID);
     glBufferData(GL_COPY_WRITE_BUFFER, static_cast<GLsizeiptr>(count) * sizeof(uint32_t), indices, GL_STATIC_DRAW);
     glBindBuffer(GL_COPY_WRITE_BUFFER, static_cast<GLuint>(prevCopyWrite));

@@ -1,4 +1,5 @@
 #include "Engine/Scene/Components/DirectionalLightComponent.h"
+#include "Engine/Utils/Logger.h"
 
 #include <algorithm>
 #include <cmath>
@@ -33,6 +34,11 @@ glm::vec3 DirectionalLightComponent::GetSunRightXZ() const {
 glm::mat4 DirectionalLightComponent::ComputeLightSpaceMatrix(const glm::vec3& focusPoint,
                                                              float orthoRadius,
                                                              uint32_t shadowMapResolution) const {
+    if (!std::isfinite(focusPoint.x) || !std::isfinite(focusPoint.y) || !std::isfinite(focusPoint.z) ||
+        orthoRadius <= 0.0f || shadowMapResolution == 0u) {
+        ENGINE_CORE_WARN("DirectionalLightComponent::ComputeLightSpaceMatrix: Invalid parameters (focus=({:.2f}, {:.2f}, {:.2f}), radius={:.2f}, res={})",
+                         focusPoint.x, focusPoint.y, focusPoint.z, orthoRadius, shadowMapResolution);
+    }
     const float safeRadius = std::max(2.0f, orthoRadius);
     const uint32_t safeRes = std::max(64u, shadowMapResolution);
     const glm::vec3 lightDir = GetLightDirection();

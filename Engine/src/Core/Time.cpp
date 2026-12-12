@@ -23,7 +23,11 @@ uint64_t Time::s_FrameCount = 0;
 double Time::s_InvPerfFreq = 0.0;
 
 void Time::Init() {
+    ENGINE_CORE_TRACE_FUNC();
     const uint64_t freq = SDL_GetPerformanceFrequency();
+    if (freq == 0) {
+        ENGINE_CORE_WARN("Time::Init: SDL_GetPerformanceFrequency returned 0");
+    }
     s_InvPerfFreq = (freq > 0) ? (1.0 / static_cast<double>(freq)) : 0.0;
     s_LastFrameTime = SDL_GetPerformanceCounter();
     s_DeltaTime = 0.0f;
@@ -62,6 +66,7 @@ uint64_t Time::GetFrameCount() noexcept {
 }
 
 void Time::SetTimeScale(float scale) noexcept {
+    ENGINE_CORE_TRACE_FUNC();
     if (!std::isfinite(scale)) {
         ENGINE_CORE_WARN("Time::SetTimeScale ignored non-finite scale {}", scale);
         return;
@@ -90,6 +95,7 @@ float Time::GetBaseTimeScale() noexcept {
 }
 
 void Time::SetFixedDeltaTime(float fixedDt) noexcept {
+    ENGINE_CORE_TRACE_FUNC();
     if (!std::isfinite(fixedDt) || fixedDt <= 0.0001f) {
         ENGINE_CORE_WARN("Time::SetFixedDeltaTime ignored invalid value {}", fixedDt);
         return;
@@ -103,6 +109,7 @@ float Time::GetFixedDeltaTime() noexcept {
 }
 
 void Time::TriggerHitStop(float unscaledDurationSeconds, float hitScale) noexcept {
+    ENGINE_CORE_TRACE_FUNC();
     if (!std::isfinite(unscaledDurationSeconds) || !std::isfinite(hitScale) || unscaledDurationSeconds <= 0.0f) {
         ENGINE_CORE_WARN("Time::TriggerHitStop ignored non-positive or invalid duration/scale {} / {}",
                          unscaledDurationSeconds, hitScale);
@@ -129,6 +136,7 @@ bool Time::IsInHitStop() noexcept {
 }
 
 void Time::SetMockDeltaTime(float dt) noexcept {
+    ENGINE_CORE_TRACE_FUNC();
     if (!std::isfinite(dt) || dt < 0.0f) {
         s_MockDeltaTime = 0.0f;
         s_UseMockDeltaTime = false;
@@ -141,6 +149,7 @@ void Time::SetMockDeltaTime(float dt) noexcept {
 }
 
 void Time::Reset() noexcept {
+    ENGINE_CORE_TRACE_FUNC();
     s_DeltaTime = 0.0f;
     s_UnscaledDeltaTime = 0.0f;
     s_TotalTime = 0.0f;
@@ -174,6 +183,7 @@ void Time::Update() {
 
     // Clamp frame delta to [0.0s, 0.10s] to prevent spiral-of-death on extreme hitches and reject invalid values
     if (!std::isfinite(rawDelta) || rawDelta < 0.0f) {
+        ENGINE_CORE_WARN("Time::Update: Invalid rawDelta ({}), clamping to 0.0", rawDelta);
         rawDelta = 0.0f;
     } else if (rawDelta > 0.10f) {
         ENGINE_CORE_TRACE("Time::Update clamped rawDelta {:.4f}s -> 0.1000s", rawDelta);

@@ -11,6 +11,7 @@
 namespace Sandbox {
 
 void CameraController::Awake() {
+    ENGINE_TRACE_FUNC();
     ENGINE_INFO("CameraController initialized (3D Diorama deadzone: {:.2f}x{:.2f})", deadzone.x, deadzone.y);
 }
 

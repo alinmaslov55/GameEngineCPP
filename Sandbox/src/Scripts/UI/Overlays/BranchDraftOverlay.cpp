@@ -7,18 +7,29 @@
 #include <Engine/Scene/Scene.h>
 #include <Engine/UI/Widgets/UIButtonComponent.h>
 #include <Engine/UI/Widgets/UIPanel.h>
+#include <Engine/Utils/Logger.h>
 
 namespace Sandbox::UI {
 
 void BranchDraftOverlay::Open(Engine::Scene& scene) {
+    ENGINE_TRACE_FUNC();
     Close(&scene);
     m_Open = true;
     SimulationPauseStack::Acquire();
 
     m_Scene = &scene;
     auto* root = scene.CreateGameObject("BranchDraftOverlay");
-    m_RootUUID = root ? root->GetUUID() : 0;
+    if (!root) {
+        ENGINE_ERROR("BranchDraftOverlay::Open failed to create root GameObject");
+        Close(&scene);
+        return;
+    }
+    m_RootUUID = root->GetUUID();
     WidgetBuilder::MakePanel(*root, Engine::UIAnchor::Center, { 0.0f, 0.0f }, { 1920.0f, 1080.0f }, 200, { 0.04f, 0.04f, 0.08f, 0.78f }, true);
+
+    if (Cards.empty()) {
+        ENGINE_WARN("BranchDraftOverlay::Open opened with 0 draft cards");
+    }
 
     for (size_t i = 0; i < Cards.size(); ++i) {
         const auto& card = Cards[i];
@@ -33,6 +44,7 @@ void BranchDraftOverlay::Open(Engine::Scene& scene) {
             card.Name + " [" + card.Rarity + "]",
             1.0f,
             [this, i]() {
+                ENGINE_DEBUG("BranchDraftOverlay: Draft card index {} selected", i);
                 if (OnCardSelected) {
                     OnCardSelected(i);
                 }
@@ -42,12 +54,15 @@ void BranchDraftOverlay::Open(Engine::Scene& scene) {
 
     WidgetBuilder::WireHorizontalFocus(m_CardButtonObjects);
     Engine::UIButtonComponent::SetFocusedButton(nullptr);
+    ENGINE_INFO("BranchDraftOverlay: Opened with {} card(s)", Cards.size());
 }
 
 void BranchDraftOverlay::Close(Engine::Scene* scene) {
+    ENGINE_TRACE_FUNC();
     if (m_Open) {
         m_Open = false;
         SimulationPauseStack::Release();
+        ENGINE_INFO("BranchDraftOverlay: Closed");
     }
     m_CardButtonObjects.clear();
     Engine::Scene* targetScene = scene ? scene : m_Scene;

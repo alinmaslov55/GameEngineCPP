@@ -11,11 +11,13 @@
 #include <Engine/Scene/Prefab.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/ECS/Transform.h>
+#include <Engine/Utils/Logger.h>
 #include <nlohmann/json.hpp>
 
 namespace Sandbox {
 
 void ConsecrationRuneStrategy::Cast(const RuneCastContext& ctx) const {
+    ENGINE_TRACE_FUNC();
     constexpr const char* kZonePool = "pool_consecration_zone";
     static Engine::Prefab s_ZonePrefab([]() {
         nlohmann::json entityJson = {
@@ -29,9 +31,11 @@ void ConsecrationRuneStrategy::Cast(const RuneCastContext& ctx) const {
     auto& poolMgr = ctx.Scene.GetPoolManager();
     if (poolMgr.GetPoolTotalCount(kZonePool) == 0u) {
         poolMgr.PrewarmPool(kZonePool, s_ZonePrefab, 2u);
+        ENGINE_DEBUG("ConsecrationRune: Prewarmed '{}' pool (count=2)", kZonePool);
     }
     auto* zoneGo = poolMgr.AcquirePooled(kZonePool, s_ZonePrefab, { ctx.Origin.x, 0.02f, ctx.Origin.z });
     if (!zoneGo) {
+        ENGINE_WARN("ConsecrationRune: Pool '{}' exhausted; falling back to CreateGameObject", kZonePool);
         zoneGo = ctx.Scene.CreateGameObject("ConsecrationZone");
         zoneGo->GetTransform()->position = { ctx.Origin.x, 0.02f, ctx.Origin.z };
     }
@@ -60,6 +64,8 @@ void ConsecrationRuneStrategy::Cast(const RuneCastContext& ctx) const {
     }
     zone->Radius = ctx.Rune.Radius;
     zone->DurationSec = ctx.Rune.DurationSec;
+    ENGINE_DEBUG("ConsecrationRune: Spawned zone at ({:.2f}, {:.2f}), radius={:.2f}, duration={:.2f}s",
+        ctx.Origin.x, ctx.Origin.z, ctx.Rune.Radius, ctx.Rune.DurationSec);
 }
 
 } // namespace Sandbox

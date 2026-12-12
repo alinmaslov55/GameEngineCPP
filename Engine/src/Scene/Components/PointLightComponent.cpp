@@ -1,5 +1,6 @@
 #include "Engine/Scene/Components/PointLightComponent.h"
 #include "Engine/Scene/ECS/GameObject.h"
+#include "Engine/Utils/Logger.h"
 
 #include <algorithm>
 #include <cmath>
@@ -7,18 +8,24 @@
 namespace Engine {
 
 void PointLightComponent::OnEnable() {
+    ENGINE_CORE_TRACE_FUNC();
     if (auto* go = GetGameObject(); go && go->IsActiveInHierarchy()) {
         go->RegisterPointLight();
+        ENGINE_CORE_DEBUG("PointLightComponent::OnEnable: Registered point light on '{}' (UUID={})",
+                          go->GetName(), go->GetUUID());
     }
 }
 
 void PointLightComponent::OnDisable() {
+    ENGINE_CORE_TRACE_FUNC();
     auto* go = GetGameObject();
     if (!go) {
         return;
     }
     if (!go->IsActiveInHierarchy()) {
         go->UnregisterPointLight();
+        ENGINE_CORE_DEBUG("PointLightComponent::OnDisable: Unregistered point light on inactive '{}' (UUID={})",
+                          go->GetName(), go->GetUUID());
         return;
     }
     bool anyEnabled = false;
@@ -29,6 +36,8 @@ void PointLightComponent::OnDisable() {
     });
     if (!anyEnabled) {
         go->UnregisterPointLight();
+        ENGINE_CORE_DEBUG("PointLightComponent::OnDisable: Unregistered last active point light on '{}' (UUID={})",
+                          go->GetName(), go->GetUUID());
     }
 }
 

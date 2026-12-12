@@ -1,4 +1,5 @@
 #include "Engine/Math/NoiseGenerator.h"
+#include "Engine/Utils/Logger.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,6 +10,7 @@ namespace Engine {
 
 NoiseGenerator::NoiseGenerator(uint64_t seed) noexcept
     : m_Seed(seed) {
+    ENGINE_CORE_TRACE_FUNC();
     std::array<uint8_t, 256> base{};
     std::iota(base.begin(), base.end(), static_cast<uint8_t>(0));
 
@@ -23,9 +25,13 @@ NoiseGenerator::NoiseGenerator(uint64_t seed) noexcept
         m_Perm[i] = base[i];
         m_Perm[i + 256u] = base[i];
     }
+    ENGINE_CORE_DEBUG("NoiseGenerator initialized (seed={})", m_Seed);
 }
 
 float NoiseGenerator::Simplex2D(float x, float z) const noexcept {
+    if (!std::isfinite(x) || !std::isfinite(z)) {
+        ENGINE_CORE_WARN("NoiseGenerator::Simplex2D: Non-finite coordinates ({}, {})", x, z);
+    }
     static constexpr float kF2 = 0.366025403784f; // 0.5 * (sqrt(3) - 1)
     static constexpr float kG2 = 0.211324865405f; // (3 - sqrt(3)) / 6
     static constexpr float kGrad2[8][2] = {
@@ -73,6 +79,10 @@ float NoiseGenerator::Simplex2D(float x, float z) const noexcept {
 }
 
 float NoiseGenerator::FBm2D(float x, float z, int octaves, float lacunarity, float gain) const noexcept {
+    if (!std::isfinite(x) || !std::isfinite(z) || !std::isfinite(lacunarity) || !std::isfinite(gain)) {
+        ENGINE_CORE_WARN("NoiseGenerator::FBm2D: Non-finite parameters (x={}, z={}, lacunarity={}, gain={})",
+                         x, z, lacunarity, gain);
+    }
     const int safeOctaves = std::clamp(octaves, 1, 12);
     float sum = 0.0f;
     float amp = 1.0f;
@@ -90,6 +100,10 @@ float NoiseGenerator::FBm2D(float x, float z, int octaves, float lacunarity, flo
 }
 
 glm::vec2 NoiseGenerator::DomainWarp2D(float x, float z, float amplitude) const noexcept {
+    if (!std::isfinite(x) || !std::isfinite(z) || !std::isfinite(amplitude)) {
+        ENGINE_CORE_WARN("NoiseGenerator::DomainWarp2D: Non-finite parameters (x={}, z={}, amplitude={})",
+                         x, z, amplitude);
+    }
     const float dx = FBm2D(x * 0.025f + 17.3f, z * 0.025f - 29.1f, 3) * amplitude;
     const float dz = FBm2D(x * 0.025f - 53.7f, z * 0.025f + 41.9f, 3) * amplitude;
     return { x + dx, z + dz };

@@ -64,6 +64,7 @@ void AudioStreamTrack::MoveFrom(AudioStreamTrack&& other) noexcept {
 }
 
 bool AudioStreamTrack::OpenFile(const std::string& filepath, bool loop) {
+    ENGINE_CORE_TRACE_FUNC();
     std::lock_guard lock(m_TrackMutex);
     CloseInternal();
 
@@ -77,6 +78,7 @@ bool AudioStreamTrack::OpenFile(const std::string& filepath, bool loop) {
         const std::string candidate = ResourceManager::ResolvePath(filepath);
         if (!candidate.empty()) {
             resolvedPath = candidate;
+            ENGINE_CORE_DEBUG("AudioStreamTrack::OpenFile: Resolved '{}' -> '{}'", filepath, resolvedPath);
         }
     }
 
@@ -102,6 +104,7 @@ bool AudioStreamTrack::OpenFile(const std::string& filepath, bool loop) {
 bool AudioStreamTrack::OpenMemory(std::span<const uint8_t> oggBytes,
                                   bool loop,
                                   const std::string& debugName) {
+    ENGINE_CORE_TRACE_FUNC();
     std::lock_guard lock(m_TrackMutex);
     CloseInternal();
 
@@ -137,7 +140,9 @@ bool AudioStreamTrack::OpenMemory(std::span<const uint8_t> oggBytes,
 }
 
 bool AudioStreamTrack::FinalizeOpen(bool loop) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!m_Vorbis) {
+        ENGINE_CORE_ERROR("AudioStreamTrack::FinalizeOpen called with null vorbis handle");
         return false;
     }
 
@@ -164,11 +169,15 @@ bool AudioStreamTrack::FinalizeOpen(bool loop) {
 }
 
 void AudioStreamTrack::Close() noexcept {
+    ENGINE_CORE_TRACE_FUNC();
     std::lock_guard lock(m_TrackMutex);
     CloseInternal();
 }
 
 void AudioStreamTrack::CloseInternal() noexcept {
+    if (m_Vorbis) {
+        ENGINE_CORE_DEBUG("AudioStreamTrack: Closing '{}'", m_Filepath);
+    }
     ReleaseAudioStreamInternal();
     if (m_Vorbis) {
         stb_vorbis_close(m_Vorbis);
@@ -187,6 +196,7 @@ void AudioStreamTrack::CloseInternal() noexcept {
 }
 
 void AudioStreamTrack::ReleaseAudioStream() noexcept {
+    ENGINE_CORE_TRACE_FUNC();
     std::lock_guard lock(m_TrackMutex);
     ReleaseAudioStreamInternal();
 }
@@ -206,8 +216,11 @@ void AudioStreamTrack::ReleaseAudioStreamInternal() noexcept {
 }
 
 bool AudioStreamTrack::AttachDevice(SDL_AudioDeviceID deviceId) {
+    ENGINE_CORE_TRACE_FUNC();
     std::lock_guard lock(m_TrackMutex);
     if (!m_Vorbis || deviceId == 0) {
+        ENGINE_CORE_WARN("AudioStreamTrack::AttachDevice ignored (open={}, deviceId={})",
+                         m_Vorbis != nullptr, deviceId);
         return false;
     }
     ReleaseAudioStreamInternal();
@@ -223,6 +236,7 @@ bool AudioStreamTrack::AttachDevice(SDL_AudioDeviceID deviceId) {
     m_OwnsDeviceStream = false;
     SDL_SetAudioStreamGain(m_Stream, m_Gain);
     m_LastAppliedGain = m_Gain;
+    ENGINE_CORE_DEBUG("AudioStreamTrack: Attached '{}' to playback device {}", m_Filepath, deviceId);
     return true;
 }
 
@@ -236,6 +250,7 @@ bool AudioStreamTrack::EnsureAudioStream() {
 
     const SDL_AudioDeviceID playbackDevice = AudioManager::GetPlaybackDevice();
     if (playbackDevice == 0) {
+        ENGINE_CORE_DEBUG("AudioStreamTrack::EnsureAudioStream: No playback device available for '{}'", m_Filepath);
         return false;
     }
 
@@ -257,6 +272,7 @@ bool AudioStreamTrack::EnsureAudioStream() {
 }
 
 void AudioStreamTrack::Play() {
+    ENGINE_CORE_TRACE_FUNC();
     std::lock_guard lock(m_TrackMutex);
     if (!m_Vorbis) {
         ENGINE_CORE_WARN("AudioStreamTrack::Play called on unopened track");
@@ -268,6 +284,7 @@ void AudioStreamTrack::Play() {
     }
 
     m_IsPlaying = true;
+    ENGINE_CORE_DEBUG("AudioStreamTrack: Playing '{}'", m_Filepath);
     if (!m_BusPaused && m_AttachedDevice != 0 && m_Stream) {
         if (SDL_GetAudioStreamDevice(m_Stream) == 0) {
             SDL_BindAudioStream(m_AttachedDevice, m_Stream);
@@ -285,8 +302,10 @@ void AudioStreamTrack::Play() {
 }
 
 void AudioStreamTrack::Pause() {
+    ENGINE_CORE_TRACE_FUNC();
     std::lock_guard lock(m_TrackMutex);
     m_IsPlaying = false;
+    ENGINE_CORE_DEBUG("AudioStreamTrack: Paused '{}'", m_Filepath);
     if (m_Stream) {
         if (m_OwnsDeviceStream) {
             SDL_PauseAudioStreamDevice(m_Stream);
@@ -297,8 +316,10 @@ void AudioStreamTrack::Pause() {
 }
 
 void AudioStreamTrack::Stop() {
+    ENGINE_CORE_TRACE_FUNC();
     std::lock_guard lock(m_TrackMutex);
     m_IsPlaying = false;
+    ENGINE_CORE_DEBUG("AudioStreamTrack: Stopped '{}'", m_Filepath);
     if (m_Stream) {
         SDL_ClearAudioStream(m_Stream);
         if (m_OwnsDeviceStream) {
@@ -337,18 +358,22 @@ uint32_t AudioStreamTrack::DecodeFrames(int16_t* outInterleavedPcm, uint32_t fra
         if (m_Looping) {
             if (wrappedOnEmptyPass) {
                 // Guard against empty/corrupt 0-frame streams causing an infinite loop
+                ENGINE_CORE_WARN("AudioStreamTrack: Empty/corrupt stream '{}' produced 0 frames after loop wrap; stopping", m_Filepath);
                 m_EndOfStream = true;
                 break;
             }
             if (!stb_vorbis_seek_start(m_Vorbis)) {
+                ENGINE_CORE_ERROR("AudioStreamTrack: Failed to seek '{}' to start during loop wrap", m_Filepath);
                 m_EndOfStream = true;
                 break;
             }
             m_CurrentFrame = 0;
             ++m_LoopCount;
             wrappedOnEmptyPass = true;
+            ENGINE_CORE_DEBUG("AudioStreamTrack: Track '{}' looped (loopCount={})", m_Filepath, m_LoopCount);
         } else {
             m_EndOfStream = true;
+            ENGINE_CORE_DEBUG("AudioStreamTrack: Track '{}' reached end of stream", m_Filepath);
             break;
         }
     }
@@ -397,6 +422,7 @@ uint32_t AudioStreamTrack::Update() {
     if (m_EndOfStream) {
         if (!m_Stream || GetQueuedFrames() == 0u) {
             m_IsPlaying = false;
+            ENGINE_CORE_DEBUG("AudioStreamTrack: Playback finished for '{}'", m_Filepath);
         }
         return 0u;
     }
@@ -425,6 +451,7 @@ uint32_t AudioStreamTrack::Update() {
 }
 
 bool AudioStreamTrack::SeekToStart() noexcept {
+    ENGINE_CORE_TRACE_FUNC();
     std::lock_guard lock(m_TrackMutex);
     return SeekToStartInternal();
 }
@@ -440,13 +467,17 @@ bool AudioStreamTrack::SeekToStartInternal() noexcept {
         if (m_Stream) {
             SDL_ClearAudioStream(m_Stream);
         }
+    } else {
+        ENGINE_CORE_ERROR("AudioStreamTrack: Failed to seek '{}' to start", m_Filepath);
     }
     return ok;
 }
 
 bool AudioStreamTrack::SeekToFrame(uint64_t frameIndex) noexcept {
+    ENGINE_CORE_TRACE_FUNC();
     std::lock_guard lock(m_TrackMutex);
     if (!m_Vorbis) {
+        ENGINE_CORE_WARN("AudioStreamTrack::SeekToFrame called on unopened track");
         return false;
     }
     const unsigned int clamped = static_cast<unsigned int>(
@@ -459,6 +490,9 @@ bool AudioStreamTrack::SeekToFrame(uint64_t frameIndex) noexcept {
         if (m_Stream) {
             SDL_ClearAudioStream(m_Stream);
         }
+        ENGINE_CORE_DEBUG("AudioStreamTrack: Seeked '{}' to frame {}", m_Filepath, clamped);
+    } else {
+        ENGINE_CORE_ERROR("AudioStreamTrack: Failed to seek '{}' to frame {}", m_Filepath, clamped);
     }
     return ok;
 }
@@ -489,6 +523,7 @@ void AudioStreamTrack::SetBusPaused(bool paused) noexcept {
         return;
     }
     m_BusPaused = paused;
+    ENGINE_CORE_DEBUG("AudioStreamTrack: BusPaused={} for '{}'", paused, m_Filepath);
     if (!m_Stream) {
         return;
     }

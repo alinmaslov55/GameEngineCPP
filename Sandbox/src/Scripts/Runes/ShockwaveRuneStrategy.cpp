@@ -14,15 +14,20 @@
 #include <Engine/Scene/Prefab.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/ECS/Transform.h>
+#include <Engine/Utils/Logger.h>
 #include <glm/glm.hpp>
 #include <nlohmann/json.hpp>
 
 namespace Sandbox {
 
 void ShockwaveRuneStrategy::Cast(const RuneCastContext& ctx) const {
+    ENGINE_TRACE_FUNC();
     const float r = ctx.Rune.Radius;
     const float rSq = r * r;
     constexpr float kShockwaveImpulse = 28.0f;
+#ifndef NDEBUG
+    uint32_t hitCount = 0u;
+#endif
 
     for (Engine::GameObject* enemy : ctx.Scene.GetActiveEntitiesWithTag(Engine::EntityTag::Enemy)) {
         if (!enemy || enemy->IsPendingDestroy()) {
@@ -45,6 +50,9 @@ void ShockwaveRuneStrategy::Cast(const RuneCastContext& ctx) const {
         if (auto* bowling = enemy->GetComponent<KineticBowlingComponent>()) {
             bowling->Launch(0.6f);
         }
+#ifndef NDEBUG
+        ++hitCount;
+#endif
     }
 
     constexpr const char* kRingPool = "pool_shockwave_ring";
@@ -60,9 +68,11 @@ void ShockwaveRuneStrategy::Cast(const RuneCastContext& ctx) const {
     auto& poolMgr = ctx.Scene.GetPoolManager();
     if (poolMgr.GetPoolTotalCount(kRingPool) == 0u) {
         poolMgr.PrewarmPool(kRingPool, s_RingPrefab, 4u);
+        ENGINE_DEBUG("ShockwaveRune: Prewarmed '{}' pool (count=4)", kRingPool);
     }
     auto* ringGo = poolMgr.AcquirePooled(kRingPool, s_RingPrefab, { ctx.Origin.x, 0.02f, ctx.Origin.z });
     if (!ringGo) {
+        ENGINE_WARN("ShockwaveRune: Pool '{}' exhausted; falling back to CreateGameObject", kRingPool);
         ringGo = ctx.Scene.CreateGameObject("ShockwaveRing");
         ringGo->GetTransform()->position = { ctx.Origin.x, 0.02f, ctx.Origin.z };
     }
@@ -83,6 +93,8 @@ void ShockwaveRuneStrategy::Cast(const RuneCastContext& ctx) const {
     if (auto* pc = ctx.Caster.GetComponent<PlayerController>()) {
         pc->TriggerImpactFeedback(0.42f, { 0.0f, -0.25f });
     }
+    ENGINE_DEBUG("ShockwaveRune: Cast completed (hits={}, radius={:.2f}) at ({:.2f}, {:.2f})",
+        hitCount, r, ctx.Origin.x, ctx.Origin.z);
 }
 
 } // namespace Sandbox

@@ -14,6 +14,7 @@
 #include <Engine/UI/Widgets/UIButtonComponent.h>
 #include <Engine/UI/Widgets/UILabel.h>
 #include <Engine/UI/Widgets/UIPanel.h>
+#include <Engine/Utils/Logger.h>
 
 #include <algorithm>
 #include <string>
@@ -69,7 +70,9 @@ void ApplyPortraitOverrideToButton(Engine::GameObject* btnGo) {
 } // namespace
 
 void TitleMenuOverlay::Open(Engine::Scene& scene) {
+    ENGINE_TRACE_FUNC();
     if (m_Built) {
+        ENGINE_DEBUG("TitleMenuOverlay::Open refreshing existing title overlay");
         RefreshSaveState();
         UpdateControlPrompts();
         return;
@@ -79,7 +82,14 @@ void TitleMenuOverlay::Open(Engine::Scene& scene) {
     m_Scene = &scene;
 
     auto* root = scene.CreateGameObject("TitleOverlayRoot");
-    m_RootUUID = root ? root->GetUUID() : 0;
+    if (!root) {
+        ENGINE_ERROR("TitleMenuOverlay::Open failed to create TitleOverlayRoot");
+        m_Built = false;
+        m_Open = false;
+        m_Scene = nullptr;
+        return;
+    }
+    m_RootUUID = root->GetUUID();
     if (auto* rootPanel = WidgetBuilder::MakePanel(
             *root, Engine::UIAnchor::Center, { 0.0f, 0.0f }, { 560.0f, 470.0f }, 220,
             { 0.06f, 0.05f, 0.10f, 0.90f })) {
@@ -201,15 +211,20 @@ void TitleMenuOverlay::Open(Engine::Scene& scene) {
         Engine::UIButtonComponent::EnsureDefaultFocusInNonPointerMode(
             scene, initialGo->GetComponent<Engine::UIButtonComponent>());
     }
+    ENGINE_INFO("TitleMenuOverlay: Opened and built title menu");
 }
 
 void TitleMenuOverlay::Close(Engine::Scene* scene) {
+    ENGINE_TRACE_FUNC();
     Engine::Scene* targetScene = scene ? scene : m_Scene;
     if (m_SettingsOverlay.IsOpen()) {
         m_SettingsOverlay.Close(targetScene);
     }
     if (m_SaveLoadOverlay.IsOpen()) {
         m_SaveLoadOverlay.Close(targetScene);
+    }
+    if (m_Open || m_Built) {
+        ENGINE_INFO("TitleMenuOverlay: Closed");
     }
     m_Built = false;
     m_Open = false;
@@ -234,6 +249,8 @@ void TitleMenuOverlay::Close(Engine::Scene* scene) {
 }
 
 void TitleMenuOverlay::OnResume(Engine::Scene& /*scene*/) {
+    ENGINE_TRACE_FUNC();
+    ENGINE_DEBUG("TitleMenuOverlay: OnResume refreshing save state and prompts");
     RefreshSaveState();
     UpdateControlPrompts();
 }
@@ -253,6 +270,7 @@ void TitleMenuOverlay::UpdateControlPrompts() {
     footerLbl->text = ControlPromptTextForMode(mode);
     m_LastFooterMode = mode;
     m_HasFooterMode = true;
+    ENGINE_DEBUG("TitleMenuOverlay: Updated control prompt footer for input mode {}", static_cast<int>(mode));
 }
 
 bool TitleMenuOverlay::IsOpen() const noexcept {
@@ -274,7 +292,9 @@ Engine::GameObject* TitleMenuOverlay::GetInitialFocusButton(Engine::Scene& scene
 }
 
 void TitleMenuOverlay::RefreshSaveState() {
+    ENGINE_TRACE_FUNC();
     if (!m_Scene || !m_Built) {
+        ENGINE_WARN("TitleMenuOverlay::RefreshSaveState skipped (hasScene={}, built={})", m_Scene != nullptr, m_Built);
         return;
     }
 
@@ -399,6 +419,8 @@ void TitleMenuOverlay::RefreshSaveState() {
     }
 
     WidgetBuilder::WireVerticalFocus(visibleButtons, true);
+    ENGINE_DEBUG("TitleMenuOverlay: Refreshed save state (canContinue={}, continueSlot={}, hasAnyValidSave={})",
+                 canContinue, continueSlot, hasAnyValidSave);
 }
 
 Engine::GameObject* TitleMenuOverlay::GetRootPanel(Engine::Scene& scene) const noexcept {
@@ -458,6 +480,8 @@ bool TitleMenuOverlay::IsSaveLoadOpen() const noexcept {
 }
 
 void TitleMenuOverlay::Dismiss() {
+    ENGINE_TRACE_FUNC();
+    ENGINE_INFO("TitleMenuOverlay: Dismissed");
     if (m_SettingsOverlay.IsOpen()) {
         if (OwnerStack && m_Scene && OwnerStack->Top() == &m_SettingsOverlay) {
             OwnerStack->Pop(*m_Scene);
@@ -481,17 +505,24 @@ void TitleMenuOverlay::Dismiss() {
 }
 
 void TitleMenuOverlay::OpenNewGame() {
+    ENGINE_TRACE_FUNC();
+    ENGINE_INFO("TitleMenuOverlay: Opening New Game slot browser");
     OpenSaveLoadBrowser(SaveLoadMode::NewGame);
 }
 
 void TitleMenuOverlay::OpenLoadGame() {
+    ENGINE_TRACE_FUNC();
+    ENGINE_INFO("TitleMenuOverlay: Opening Load Game slot browser");
     OpenSaveLoadBrowser(SaveLoadMode::Load);
 }
 
 void TitleMenuOverlay::OpenSaveLoadBrowser(SaveLoadMode mode) {
+    ENGINE_TRACE_FUNC();
     if (!m_Scene) {
+        ENGINE_WARN("TitleMenuOverlay::OpenSaveLoadBrowser skipped: no active scene");
         return;
     }
+    ENGINE_DEBUG("TitleMenuOverlay: Opening SaveLoadMenuOverlay (mode={})", static_cast<int>(mode));
     if (m_SaveLoadOverlay.IsOpen()) {
         if (OwnerStack && OwnerStack->Top() == &m_SaveLoadOverlay) {
             OwnerStack->Pop(*m_Scene);
@@ -522,6 +553,8 @@ void TitleMenuOverlay::OpenSaveLoadBrowser(SaveLoadMode mode) {
 }
 
 void TitleMenuOverlay::HandleContinue() {
+    ENGINE_TRACE_FUNC();
+    ENGINE_INFO("TitleMenuOverlay: Continue requested");
     if (OnContinueRequested) {
         OnContinueRequested();
         return;
@@ -535,14 +568,19 @@ void TitleMenuOverlay::HandleContinue() {
 }
 
 void TitleMenuOverlay::HandleExit() {
+    ENGINE_TRACE_FUNC();
+    ENGINE_INFO("TitleMenuOverlay: Exit to desktop requested");
     RunSessionManager::Get().SaveAndExitToDesktop(nullptr, false, OnQuitRequested);
 }
 
 void TitleMenuOverlay::ToggleSettings() {
+    ENGINE_TRACE_FUNC();
     if (!m_Scene) {
+        ENGINE_WARN("TitleMenuOverlay::ToggleSettings skipped: no active scene");
         return;
     }
     if (m_SettingsOverlay.IsOpen()) {
+        ENGINE_DEBUG("TitleMenuOverlay: Closing SettingsMenuOverlay");
         if (OwnerStack && OwnerStack->Top() == &m_SettingsOverlay) {
             OwnerStack->Pop(*m_Scene);
         } else {
@@ -551,6 +589,7 @@ void TitleMenuOverlay::ToggleSettings() {
         return;
     }
 
+    ENGINE_DEBUG("TitleMenuOverlay: Opening SettingsMenuOverlay");
     m_SettingsOverlay.OwnerStack = OwnerStack;
     if (OwnerStack && OwnerStack->Contains(this)) {
         OwnerStack->Push(&m_SettingsOverlay, *m_Scene);
@@ -560,6 +599,9 @@ void TitleMenuOverlay::ToggleSettings() {
 }
 
 void TitleMenuOverlay::ApplySettings(float masterVol, float sfxVol, float musicVol, bool fullscreen, bool vsync) {
+    ENGINE_TRACE_FUNC();
+    ENGINE_INFO("TitleMenuOverlay: Applying settings (master={:.2f}, sfx={:.2f}, music={:.2f}, fullscreen={}, vsync={})",
+                masterVol, sfxVol, musicVol, fullscreen, vsync);
     auto& session = RunSessionManager::Get();
     session.Profile.BusVolumes[0] = std::clamp(masterVol, 0.0f, 1.0f);
     session.Profile.BusVolumes[1] = std::clamp(musicVol, 0.0f, 1.0f);

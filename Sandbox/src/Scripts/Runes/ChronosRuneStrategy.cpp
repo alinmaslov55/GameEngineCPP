@@ -8,12 +8,17 @@
 #include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/ECS/Transform.h>
+#include <Engine/Utils/Logger.h>
 
 namespace Sandbox {
 
 void ChronosRuneStrategy::Cast(const RuneCastContext& ctx) const {
+    ENGINE_TRACE_FUNC();
     const float r = ctx.Rune.Radius;
     const float rSq = r * r;
+#ifndef NDEBUG
+    uint32_t affectedCount = 0u;
+#endif
     for (Engine::GameObject* enemy : ctx.Scene.GetActiveEntitiesWithTag(Engine::EntityTag::Enemy)) {
         if (!enemy || enemy->IsPendingDestroy()) {
             continue;
@@ -37,7 +42,12 @@ void ChronosRuneStrategy::Cast(const RuneCastContext& ctx) const {
             };
         }
         status->ApplyStasis(ctx.Rune.DurationSec);
+#ifndef NDEBUG
+        ++affectedCount;
+#endif
     }
+    ENGINE_DEBUG("ChronosRune: Applied {:.2f}s stasis to {} enemies (radius={:.2f}) at ({:.2f}, {:.2f})",
+        ctx.Rune.DurationSec, affectedCount, r, ctx.Origin.x, ctx.Origin.z);
 }
 
 } // namespace Sandbox

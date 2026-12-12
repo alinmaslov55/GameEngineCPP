@@ -23,6 +23,7 @@ static GameplayDataStorage s_Storage;
 } // namespace
 
 bool GameplayData::Init(const std::string& dataDirectory) {
+    ENGINE_CORE_TRACE_FUNC();
     std::filesystem::path dir(dataDirectory);
     std::error_code ec;
     if (!std::filesystem::exists(dir, ec)) {
@@ -30,6 +31,8 @@ bool GameplayData::Init(const std::string& dataDirectory) {
         if (!resolvedDir.empty()) {
             std::filesystem::path candidate(resolvedDir);
             if (std::filesystem::exists(candidate, ec)) {
+                ENGINE_CORE_DEBUG("GameplayData::Init: Resolved directory '{}' -> '{}'",
+                                  dataDirectory, candidate.string());
                 dir = std::move(candidate);
             }
         }
@@ -82,6 +85,7 @@ bool GameplayData::Init(const std::string& dataDirectory) {
 }
 
 void GameplayData::Shutdown() {
+    ENGINE_CORE_TRACE_FUNC();
     s_Storage.Roots.Clear();
     s_Storage.Branches.Clear();
     s_Storage.Runes.Clear();
@@ -93,6 +97,7 @@ void GameplayData::Shutdown() {
 }
 
 bool GameplayData::ReloadAll() {
+    ENGINE_CORE_TRACE_FUNC();
     if (!s_Storage.Initialized) {
         ENGINE_CORE_WARN("GameplayData::ReloadAll: Not initialized");
         return false;
@@ -114,6 +119,9 @@ bool GameplayData::ReloadAll() {
                      s_Storage.Weapons.Count(),
                      s_Storage.Drops.Count(),
                      s_Storage.Enemies.Count());
+    if (!ok) {
+        ENGINE_CORE_ERROR("GameplayData::ReloadAll: One or more data tables failed to reload");
+    }
     return ok;
 }
 

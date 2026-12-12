@@ -182,10 +182,13 @@ void BuildLayerWorkerTask(uint32_t layerIndex,
         }
     }
 
+    ENGINE_CORE_DEBUG("TerrainRenderer: Worker packed layer {} (compressedAlbedo={}, compressedNormal={})",
+                      layerIndex, loadedCompressedAlbedo, loadedCompressedNormal);
     state.CompletedLayers.fetch_add(1u, std::memory_order_release);
 }
 
 void AllocateLayerSetArrays(TerrainLayerSetEntry& entry, AsyncLayerBuildState& state) {
+    ENGINE_CORE_TRACE_FUNC();
     // Check if all active albedo slices use a uniform pre-compressed BC7 DDS format
     bool hasCompressedAlbedo = false;
     bool compatibleCompressedAlbedo = true;
@@ -226,6 +229,10 @@ void AllocateLayerSetArrays(TerrainLayerSetEntry& entry, AsyncLayerBuildState& s
             albedoW, albedoH, TerrainComponent::MaxLayers, albedoFmt, albedoMips, true, true
         );
     } else {
+        if (hasCompressedAlbedo) {
+            ENGINE_CORE_WARN("TerrainRenderer: Mixed/incompatible compressed albedo layers (fmt=0x{:X}); falling back to RGBA8 array",
+                             albedoFmt);
+        }
         entry.AlbedoHeightArray = std::make_shared<Texture2DArray>(
             Texture2DArray::DefaultWidth, Texture2DArray::DefaultHeight, TerrainComponent::MaxLayers, true, true
         );
@@ -277,6 +284,10 @@ void AllocateLayerSetArrays(TerrainLayerSetEntry& entry, AsyncLayerBuildState& s
             normW, normH, TerrainComponent::MaxLayers, normFmt, normMips, true, true
         );
     } else {
+        if (hasCompressedNormal) {
+            ENGINE_CORE_WARN("TerrainRenderer: Mixed/incompatible compressed normal layers (fmt=0x{:X}); falling back to RGBA8 array",
+                             normFmt);
+        }
         entry.NormalRoughnessArray = std::make_shared<Texture2DArray>(
             Texture2DArray::DefaultWidth, Texture2DArray::DefaultHeight, TerrainComponent::MaxLayers, true, true
         );
@@ -291,7 +302,9 @@ bool DecompressCompressedSliceToRGBA8(const PackedTerrainSlice& slice,
                                        const glm::u8vec4& fallbackColor,
                                        bool reconstructBC5Normal,
                                        std::vector<uint8_t>& outRgba8) {
+    ENGINE_CORE_TRACE_FUNC();
     if (targetW == 0 || targetH == 0) {
+        ENGINE_CORE_WARN("TerrainRenderer::DecompressCompressedSliceToRGBA8: Invalid target dimensions {}x{}", targetW, targetH);
         outRgba8.clear();
         return false;
     }
@@ -316,6 +329,7 @@ bool DecompressCompressedSliceToRGBA8(const PackedTerrainSlice& slice,
         glad_glCompressedTexImage2D == nullptr ||
         glad_glGetTexImage == nullptr ||
         glad_glDeleteTextures == nullptr) {
+        ENGINE_CORE_WARN("TerrainRenderer::DecompressCompressedSliceToRGBA8: Slice or GL decompression functions unavailable; using solid fallback");
         fillSolidFallback();
         return false;
     }
@@ -325,6 +339,8 @@ bool DecompressCompressedSliceToRGBA8(const PackedTerrainSlice& slice,
     const uint32_t mipSize = slice.MipSizes[0];
     const size_t mipOffset = slice.MipOffsets[0];
     if (srcW == 0 || srcH == 0 || mipSize == 0 || mipOffset + mipSize > slice.Data.size()) {
+        ENGINE_CORE_ERROR("TerrainRenderer::DecompressCompressedSliceToRGBA8: Corrupt mip 0 metadata ({}x{}, size={}, bufSize={})",
+                          srcW, srcH, mipSize, slice.Data.size());
         fillSolidFallback();
         return false;
     }
@@ -339,6 +355,7 @@ bool DecompressCompressedSliceToRGBA8(const PackedTerrainSlice& slice,
     GLuint scratchTex = 0;
     glGenTextures(1, &scratchTex);
     if (scratchTex == 0) {
+        ENGINE_CORE_ERROR("TerrainRenderer::DecompressCompressedSliceToRGBA8: glGenTextures returned 0");
         fillSolidFallback();
         return false;
     }
@@ -393,6 +410,8 @@ bool DecompressCompressedSliceToRGBA8(const PackedTerrainSlice& slice,
     glDeleteTextures(1, &scratchTex);
 
     if (glFailed) {
+        ENGINE_CORE_ERROR("TerrainRenderer::DecompressCompressedSliceToRGBA8: OpenGL error during compressed slice readback (fmt=0x{:X})",
+                          slice.CompressedGLFormat);
         fillSolidFallback();
         return false;
     }
@@ -450,6 +469,9 @@ void UploadPackedSliceToLayer(Texture2DArray& array,
         if (!decodedRgba.empty()) {
             array.SetLayerData(layerIndex, decodedRgba.data(), /*generateMips=*/false);
         }
+    } else {
+        ENGINE_CORE_WARN("TerrainRenderer: Empty or mismatched slice data for layer {} (arrayCompressed={}, sliceCompressed={})",
+                         layerIndex, array.IsCompressed(), slice.IsCompressed());
     }
 }
 
@@ -480,6 +502,11 @@ void PumpLayerSetBuild(TerrainLayerSetEntry& entry, uint32_t maxSlicesThisCall) 
         std::vector<uint8_t>().swap(res.AlbedoHeight.Data);
         std::vector<uint8_t>().swap(res.NormalGloss.Data);
         ++uploaded;
+    }
+
+    if (uploaded > 0) {
+        ENGINE_CORE_TRACE("TerrainRenderer: Uploaded {} slice(s) for layer set {:016x} ({}/{})",
+                          uploaded, entry.SetHash, state.NextUploadLayer, TerrainComponent::MaxLayers);
     }
 
     if (state.NextUploadLayer >= TerrainComponent::MaxLayers) {
@@ -545,6 +572,8 @@ void SyncLayerTextureArrays(const std::array<TerrainLayer, TerrainComponent::Max
         }
         auto evictIt = foundOldest ? s_TerrainData->LayerSetCache.find(oldestKey) : s_TerrainData->LayerSetCache.begin();
         if (evictIt != s_TerrainData->LayerSetCache.end()) {
+            ENGINE_CORE_DEBUG("TerrainRenderer: Evicting cached layer set {:016x} (cache capacity={})",
+                              evictIt->first, kMaxCachedLayerSets);
             if (evictIt->second && evictIt->second->AsyncState) {
                 evictIt->second->AsyncState->Cancelled.store(true, std::memory_order_release);
                 if (!evictIt->second->AsyncState->WorkerJobs.empty()) {
@@ -563,6 +592,7 @@ void SyncLayerTextureArrays(const std::array<TerrainLayer, TerrainComponent::Max
     newEntry->AsyncState = asyncState;
 
     const bool useAsyncJobs = JobSystem::IsInitialized();
+    ENGINE_CORE_DEBUG("TerrainRenderer: Building terrain layer set {:016x} (async={})", setHash, useAsyncJobs);
     if (useAsyncJobs) {
         asyncState->WorkerJobs.reserve(TerrainComponent::MaxLayers);
     }
@@ -715,7 +745,9 @@ uint32_t ComputeBoundsLightMask(float minX, float minZ, float maxX, float maxZ, 
 } // namespace
 
 void TerrainRenderer::Init() {
+    ENGINE_CORE_TRACE_FUNC();
     if (s_TerrainData) {
+        ENGINE_CORE_DEBUG("TerrainRenderer::Init: Already initialized");
         return;
     }
 
@@ -778,6 +810,8 @@ void TerrainRenderer::Init() {
         const float fallbackDepth = 1.0f;
         glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, 1, 1, 0, GL_DEPTH_COMPONENT, GL_FLOAT, &fallbackDepth);
         Renderer::BindTexture2D(0);
+    } else {
+        ENGINE_CORE_WARN("TerrainRenderer::Init: OpenGL texture functions unavailable; fallback shadow depth omitted");
     }
 
     std::string shaderPath = ResourceManager::ResolvePath("assets/shaders/TerrainSplatmap.glsl");
@@ -801,10 +835,11 @@ void TerrainRenderer::Init() {
 }
 
 void TerrainRenderer::Shutdown() {
+    ENGINE_CORE_TRACE_FUNC();
     if (!s_TerrainData) {
         return;
     }
-    ENGINE_CORE_INFO("Shutting down TerrainRenderer...");
+    ENGINE_CORE_INFO("Shutting down TerrainRenderer ({} cached layer sets)...", s_TerrainData->LayerSetCache.size());
     for (auto& [key, entryPtr] : s_TerrainData->LayerSetCache) {
         (void)key;
         if (entryPtr && entryPtr->AsyncState) {
@@ -984,10 +1019,12 @@ void TerrainRenderer::RenderChunkManager(TerrainChunkManager& chunkManager,
 }
 
 void TerrainRenderer::SyncLayerTextures(const std::array<TerrainLayer, TerrainComponent::MaxLayers>& layers) {
+    ENGINE_CORE_TRACE_FUNC();
     SyncLayerTextureArrays(layers);
 }
 
 void TerrainRenderer::FlushAsyncLayerLoads() {
+    ENGINE_CORE_TRACE_FUNC();
     if (!s_TerrainData) {
         return;
     }

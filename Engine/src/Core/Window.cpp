@@ -11,6 +11,7 @@
 namespace Engine {
 Window::Window(const std::string& title, int width, int height)
     : m_Width(width), m_Height(height), m_FramebufferWidth(width), m_FramebufferHeight(height) {
+    ENGINE_CORE_TRACE_FUNC();
     ENGINE_CORE_INFO("Creating window '{}' ({}x{})", title, width, height);
 
     if (!SDL_Init(SDL_INIT_VIDEO)) {
@@ -49,10 +50,12 @@ Window::Window(const std::string& title, int width, int height)
 
     m_IsInitialized = true;
     ENGINE_CORE_INFO("OpenGL Context Initialized: Version {}.{}", GLVersion.major, GLVersion.minor);
+    ENGINE_CORE_DEBUG("Window: Framebuffer={}x{}, minimized={}", m_FramebufferWidth, m_FramebufferHeight, m_IsMinimized);
     ENGINE_CORE_INFO("Window '{}' created successfully (VSync enabled)", title);
 }
 
 Window::~Window() {
+    ENGINE_CORE_TRACE_FUNC();
     ENGINE_CORE_INFO("Destroying window...");
     m_IsInitialized = false;
     if (m_GLContext) {
@@ -237,9 +240,16 @@ SDL_GLContext Window::GetGLContext() const {
 }
 
 void Window::SetFullscreen(bool fullscreen) {
+    ENGINE_CORE_TRACE_FUNC();
     m_IsFullscreen = fullscreen;
-    if (m_Window) {
-        SDL_SetWindowFullscreen(m_Window, fullscreen);
+    if (!m_Window) {
+        ENGINE_CORE_WARN("Window::SetFullscreen({}) called with null SDL_Window", fullscreen);
+        return;
+    }
+    if (!SDL_SetWindowFullscreen(m_Window, fullscreen)) {
+        ENGINE_CORE_ERROR("Window::SetFullscreen({}) failed: {}", fullscreen, SDL_GetError());
+    } else {
+        ENGINE_CORE_INFO("Window: Fullscreen set to {}", fullscreen);
     }
 }
 
@@ -251,8 +261,13 @@ bool Window::IsFullscreen() const noexcept {
 }
 
 void Window::SetVSync(bool vsync) {
+    ENGINE_CORE_TRACE_FUNC();
     m_IsVSync = vsync;
-    SDL_GL_SetSwapInterval(vsync ? 1 : 0);
+    if (!SDL_GL_SetSwapInterval(vsync ? 1 : 0)) {
+        ENGINE_CORE_WARN("Window::SetVSync({}) failed: {}", vsync, SDL_GetError());
+    } else {
+        ENGINE_CORE_INFO("Window: VSync set to {}", vsync);
+    }
 }
 
 bool Window::IsVSync() const noexcept {

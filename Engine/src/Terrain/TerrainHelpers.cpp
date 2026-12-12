@@ -1,5 +1,6 @@
 #include "Engine/Terrain/TerrainHelpers.h"
 #include "Engine/Core/Assets/ResourceManager.h"
+#include "Engine/Utils/Logger.h"
 
 #include <algorithm>
 #include <cmath>
@@ -33,7 +34,10 @@ std::string NormalizeLayerPath(const std::string& rawPath) {
 void SetLayerTexture(std::array<TerrainLayer, TerrainComponent::MaxLayers>& layers,
                      uint32_t layerIndex,
                      const std::shared_ptr<Texture>& texture) {
+    ENGINE_CORE_TRACE_FUNC();
     if (layerIndex >= TerrainComponent::MaxLayers) {
+        ENGINE_CORE_WARN("TerrainHelpers::SetLayerTexture: Layer index {} out of range [0, {})",
+                         layerIndex, TerrainComponent::MaxLayers);
         return;
     }
     if (texture) {
@@ -46,7 +50,10 @@ void SetLayerTexture(std::array<TerrainLayer, TerrainComponent::MaxLayers>& laye
 void SetLayerTexturePath(std::array<TerrainLayer, TerrainComponent::MaxLayers>& layers,
                          uint32_t layerIndex,
                          const std::string& path) {
+    ENGINE_CORE_TRACE_FUNC();
     if (layerIndex >= TerrainComponent::MaxLayers) {
+        ENGINE_CORE_WARN("TerrainHelpers::SetLayerTexturePath: Layer index {} out of range [0, {})",
+                         layerIndex, TerrainComponent::MaxLayers);
         return;
     }
     layers[layerIndex].LayerTexture.reset();
@@ -58,6 +65,9 @@ void SetLayerHeightMapPath(std::array<TerrainLayer, TerrainComponent::MaxLayers>
                            const std::string& path) {
     if (layerIndex < TerrainComponent::MaxLayers) {
         layers[layerIndex].HeightMapPath = path;
+    } else {
+        ENGINE_CORE_WARN("TerrainHelpers::SetLayerHeightMapPath: Layer index {} out of range [0, {})",
+                         layerIndex, TerrainComponent::MaxLayers);
     }
 }
 
@@ -66,6 +76,9 @@ void SetLayerNormalMapPath(std::array<TerrainLayer, TerrainComponent::MaxLayers>
                            const std::string& path) {
     if (layerIndex < TerrainComponent::MaxLayers) {
         layers[layerIndex].NormalMapPath = path;
+    } else {
+        ENGINE_CORE_WARN("TerrainHelpers::SetLayerNormalMapPath: Layer index {} out of range [0, {})",
+                         layerIndex, TerrainComponent::MaxLayers);
     }
 }
 
@@ -74,6 +87,9 @@ void SetLayerTilingScale(std::array<TerrainLayer, TerrainComponent::MaxLayers>& 
                          float tilingScale) noexcept {
     if (layerIndex < TerrainComponent::MaxLayers) {
         layers[layerIndex].TilingScale = std::clamp(tilingScale, 0.02f, 20.0f);
+    } else {
+        ENGINE_CORE_WARN("TerrainHelpers::SetLayerTilingScale: Layer index {} out of range [0, {})",
+                         layerIndex, TerrainComponent::MaxLayers);
     }
 }
 
@@ -82,6 +98,9 @@ void SetLayerGlossiness(std::array<TerrainLayer, TerrainComponent::MaxLayers>& l
                         float glossiness) noexcept {
     if (layerIndex < TerrainComponent::MaxLayers) {
         layers[layerIndex].Glossiness = std::clamp(glossiness, 0.0f, 1.0f);
+    } else {
+        ENGINE_CORE_WARN("TerrainHelpers::SetLayerGlossiness: Layer index {} out of range [0, {})",
+                         layerIndex, TerrainComponent::MaxLayers);
     }
 }
 
@@ -151,6 +170,8 @@ bool WriteSplatTexel8(std::vector<uint8_t>& splat0,
                       uint32_t pz,
                       const std::array<uint8_t, TerrainComponent::MaxLayers>& weights) {
     if (px >= width || pz >= height) {
+        ENGINE_CORE_WARN("TerrainHelpers::WriteSplatTexel8: Coordinates ({}, {}) out of bounds ({}x{})",
+                         px, pz, width, height);
         return false;
     }
     std::array<float, TerrainComponent::MaxLayers> floatWeights{};

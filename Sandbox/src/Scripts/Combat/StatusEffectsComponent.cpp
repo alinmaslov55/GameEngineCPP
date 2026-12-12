@@ -5,6 +5,7 @@
 #include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/ECS/Transform.h>
+#include <Engine/Utils/Logger.h>
 #include <glm/glm.hpp>
 
 #include <algorithm>
@@ -13,6 +14,7 @@
 namespace Sandbox {
 
 void StatusEffectsComponent::ResetAll() noexcept {
+    ENGINE_TRACE_FUNC();
     InvulnTimer = 0.0f;
     BurnTimer = 0.0f;
     BurnDPS = 0.0f;
@@ -27,51 +29,80 @@ void StatusEffectsComponent::ResetAll() noexcept {
 }
 
 void StatusEffectsComponent::OnPoolAcquire() {
+    ENGINE_TRACE_FUNC();
     ResetAll();
 }
 
 void StatusEffectsComponent::OnPoolRelease() {
+    ENGINE_TRACE_FUNC();
     ResetAll();
 }
 
 void StatusEffectsComponent::OnDestroy() {
+    ENGINE_TRACE_FUNC();
     if (StasisTimer > 0.0f) {
+        ENGINE_DEBUG("StatusEffectsComponent::OnDestroy clearing active stasis on '{}'",
+                     GetGameObject() ? GetGameObject()->GetName() : "<null>");
         ApplyStasisVisuals(false);
         StasisTimer = 0.0f;
     }
 }
 
 void StatusEffectsComponent::SetInvulnerable(float durationSec) noexcept {
+    ENGINE_TRACE_FUNC();
     if (std::isfinite(durationSec) && durationSec > 0.0f) {
         InvulnTimer = std::max(InvulnTimer, durationSec);
+        ENGINE_DEBUG("Applied invulnerability ({:.2f}s, timer={:.2f}s) to '{}'",
+                     durationSec, InvulnTimer, GetGameObject() ? GetGameObject()->GetName() : "<null>");
+    } else {
+        ENGINE_WARN("SetInvulnerable ignored invalid duration={:.2f}", durationSec);
     }
 }
 
 void StatusEffectsComponent::ApplyBurn(float durationSec, float dps) noexcept {
+    ENGINE_TRACE_FUNC();
     if (std::isfinite(durationSec) && durationSec > 0.0f && std::isfinite(dps) && dps > 0.0f) {
         BurnTimer = std::max(BurnTimer, durationSec);
         BurnDPS = std::max(BurnDPS, dps);
+        ENGINE_DEBUG("Applied burn ({:.2f}s @ {:.1f} DPS) to '{}'",
+                     BurnTimer, BurnDPS, GetGameObject() ? GetGameObject()->GetName() : "<null>");
+    } else {
+        ENGINE_WARN("ApplyBurn ignored invalid duration={:.2f} or dps={:.2f}", durationSec, dps);
     }
 }
 
 void StatusEffectsComponent::ApplyBlind(float durationSec) noexcept {
+    ENGINE_TRACE_FUNC();
     if (std::isfinite(durationSec) && durationSec > 0.0f) {
         BlindTimer = std::max(BlindTimer, durationSec);
+        ENGINE_DEBUG("Applied blind ({:.2f}s, timer={:.2f}s) to '{}'",
+                     durationSec, BlindTimer, GetGameObject() ? GetGameObject()->GetName() : "<null>");
+    } else {
+        ENGINE_WARN("ApplyBlind ignored invalid duration={:.2f}", durationSec);
     }
 }
 
 void StatusEffectsComponent::ApplyStun(float durationSec) noexcept {
+    ENGINE_TRACE_FUNC();
     if (std::isfinite(durationSec) && durationSec > 0.0f) {
         StunTimer = std::max(StunTimer, durationSec);
+        ENGINE_DEBUG("Applied stun ({:.2f}s, timer={:.2f}s) to '{}'",
+                     durationSec, StunTimer, GetGameObject() ? GetGameObject()->GetName() : "<null>");
+    } else {
+        ENGINE_WARN("ApplyStun ignored invalid duration={:.2f}", durationSec);
     }
 }
 
 void StatusEffectsComponent::ApplyStasis(float durationSec) noexcept {
+    ENGINE_TRACE_FUNC();
     if (!std::isfinite(durationSec) || durationSec <= 0.0f) {
+        ENGINE_WARN("ApplyStasis ignored invalid duration={:.2f}", durationSec);
         return;
     }
     StasisTimer = (StasisTimer > 0.0f) ? std::max(StasisTimer, durationSec) : durationSec;
     ApplyStasisVisuals(true);
+    ENGINE_DEBUG("Applied stasis ({:.2f}s, timer={:.2f}s) to '{}'",
+                 durationSec, StasisTimer, GetGameObject() ? GetGameObject()->GetName() : "<null>");
 }
 
 bool StatusEffectsComponent::IsInvulnerable() const noexcept {
@@ -101,17 +132,30 @@ float StatusEffectsComponent::ConsumePendingBurnDamage() noexcept {
 }
 
 void StatusEffectsComponent::Update(float deltaTime) {
-    if (!std::isfinite(deltaTime) || deltaTime <= 0.0f) {
+    if (!std::isfinite(deltaTime)) {
+        ENGINE_WARN("StatusEffectsComponent::Update received non-finite deltaTime");
+        return;
+    }
+    if (deltaTime <= 0.0f) {
         return;
     }
     if (InvulnTimer > 0.0f) {
         InvulnTimer = std::max(0.0f, InvulnTimer - deltaTime);
+        if (InvulnTimer <= 0.0f) {
+            ENGINE_DEBUG("Invulnerability expired on '{}'", GetGameObject() ? GetGameObject()->GetName() : "<null>");
+        }
     }
     if (BlindTimer > 0.0f) {
         BlindTimer = std::max(0.0f, BlindTimer - deltaTime);
+        if (BlindTimer <= 0.0f) {
+            ENGINE_DEBUG("Blind expired on '{}'", GetGameObject() ? GetGameObject()->GetName() : "<null>");
+        }
     }
     if (StunTimer > 0.0f) {
         StunTimer = std::max(0.0f, StunTimer - deltaTime);
+        if (StunTimer <= 0.0f) {
+            ENGINE_DEBUG("Stun expired on '{}'", GetGameObject() ? GetGameObject()->GetName() : "<null>");
+        }
     }
     if (StasisTimer > 0.0f) {
         StasisTimer = std::max(0.0f, StasisTimer - deltaTime);
@@ -139,6 +183,7 @@ void StatusEffectsComponent::Update(float deltaTime) {
             m_BurnTickTimer = 0.0f;
             BurnDPS = 0.0f;
             m_SpreadTimer = 0.0f;
+            ENGINE_DEBUG("Burn expired on '{}'", GetGameObject() ? GetGameObject()->GetName() : "<null>");
         } else {
             m_SpreadTimer += deltaTime;
             if (m_SpreadTimer >= BurnSpreadInterval) {
@@ -157,6 +202,9 @@ void StatusEffectsComponent::Update(float deltaTime) {
 void StatusEffectsComponent::ApplyStasisVisuals(bool frozen) noexcept {
     auto* go = GetGameObject();
     if (!go) {
+        if (frozen) {
+            ENGINE_WARN("ApplyStasisVisuals missing owner GameObject");
+        }
         return;
     }
     if (auto* rb = go->GetComponent<Engine::Rigidbody2D>()) {
@@ -173,8 +221,10 @@ void StatusEffectsComponent::ApplyStasisVisuals(bool frozen) noexcept {
 }
 
 void StatusEffectsComponent::ReleaseStasis() {
+    ENGINE_TRACE_FUNC();
     auto* go = GetGameObject();
     if (!go) {
+        ENGINE_WARN("ReleaseStasis aborted: missing owner GameObject");
         return;
     }
     glm::vec2 queuedImpulse{ 0.0f };
@@ -185,7 +235,11 @@ void StatusEffectsComponent::ReleaseStasis() {
     if (auto* sr = go->GetComponent<Engine::SpriteRenderer>()) {
         sr->SetFlashAmount(0.0f);
     }
+    ENGINE_DEBUG("Released stasis on '{}' (queuedImpulse=({:.2f}, {:.2f}))",
+                 go->GetName(), queuedImpulse.x, queuedImpulse.y);
     if (glm::length(queuedImpulse) >= StasisBowlingThreshold && OnStasisBurst) {
+        ENGINE_INFO("Stasis burst triggered on '{}' (impulseMag={:.2f})",
+                    go->GetName(), glm::length(queuedImpulse));
         OnStasisBurst(*go, queuedImpulse);
     }
 }

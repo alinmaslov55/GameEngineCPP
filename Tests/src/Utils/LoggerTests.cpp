@@ -61,8 +61,40 @@ TEST(LoggerTest, RepeatedInitShutdownAndConcurrentLoggingAreSafe) {
         w.join();
     }
 
+#ifdef NDEBUG
     Engine::Logger::SetLevel(spdlog::level::info);
+#else
+    Engine::Logger::SetLevel(spdlog::level::trace);
+#endif
     Engine::Logger::ClearLogs();
+}
+
+TEST(LoggerTest, DebugDefaultsToTraceAndScopedFunctionTraceEmitsEntryExit) {
+    Engine::Logger::Init();
+#ifdef NDEBUG
+    EXPECT_EQ(Engine::Logger::GetLevel(), spdlog::level::info);
+#else
+    EXPECT_EQ(Engine::Logger::GetLevel(), spdlog::level::trace);
+    Engine::Logger::ClearLogs();
+    {
+        ENGINE_CORE_TRACE_SCOPE("TestCoreScope");
+        ENGINE_TRACE_SCOPE("TestClientScope");
+    }
+    const auto logs = Engine::Logger::GetRecentLogs();
+    bool sawCoreEnter = false, sawCoreExit = false, sawClientEnter = false, sawClientExit = false;
+    for (const auto& entry : logs) {
+        if (entry.Level == spdlog::level::trace) {
+            if (entry.Message.find("[-> TestCoreScope]") != std::string::npos) sawCoreEnter = true;
+            if (entry.Message.find("[<- TestCoreScope]") != std::string::npos) sawCoreExit = true;
+            if (entry.Message.find("[-> TestClientScope]") != std::string::npos) sawClientEnter = true;
+            if (entry.Message.find("[<- TestClientScope]") != std::string::npos) sawClientExit = true;
+        }
+    }
+    EXPECT_TRUE(sawCoreEnter);
+    EXPECT_TRUE(sawCoreExit);
+    EXPECT_TRUE(sawClientEnter);
+    EXPECT_TRUE(sawClientExit);
+#endif
 }
 
 TEST(LoggerTest, PostShutdownLoggingPreservesSessionLog) {

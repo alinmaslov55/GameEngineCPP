@@ -35,11 +35,13 @@ bool EndsWithCaseInsensitive(std::string_view text, std::string_view suffix) noe
 
 AudioClip::AudioClip(const std::string& filepath)
     : m_Filepath(filepath) {
+    ENGINE_CORE_TRACE_FUNC();
     LoadFromFile(filepath);
 }
 
 std::shared_ptr<AudioClip> AudioClip::CreateFromMemory(std::span<const uint8_t> data,
                                                        const std::string& debugName) {
+    ENGINE_CORE_TRACE_FUNC();
     auto clip = std::shared_ptr<AudioClip>(new AudioClip());
     clip->m_Filepath = debugName;
     clip->LoadFromMemory(data, debugName);
@@ -117,6 +119,7 @@ const std::string& AudioClip::GetFilepath() const noexcept {
 }
 
 bool AudioClip::LoadFromFile(const std::string& filepath) {
+    ENGINE_CORE_TRACE_FUNC();
     m_Buffer.clear();
     m_Spec = {};
     m_FrameCount = 0;
@@ -151,6 +154,7 @@ bool AudioClip::LoadFromFile(const std::string& filepath) {
     }
 
     // Fallback: try WAV first, then OGG
+    ENGINE_CORE_WARN("AudioClip: Unrecognized magic/extension for '{}'; probing WAV then OGG decoders", filepath);
     if (DecodeWavFile(filepath)) {
         return true;
     }
@@ -163,6 +167,7 @@ bool AudioClip::LoadFromFile(const std::string& filepath) {
 }
 
 bool AudioClip::LoadFromMemory(std::span<const uint8_t> data, const std::string& debugName) {
+    ENGINE_CORE_TRACE_FUNC();
     m_Buffer.clear();
     m_Spec = {};
     m_FrameCount = 0;
@@ -174,6 +179,8 @@ bool AudioClip::LoadFromMemory(std::span<const uint8_t> data, const std::string&
     }
 
     const AudioFormat format = DetectFormat(data, debugName);
+    ENGINE_CORE_DEBUG("AudioClip: Loading from memory '{}' ({} bytes, format={})",
+                      debugName, data.size(), static_cast<int>(format));
     if (format == AudioFormat::OGG) {
         return DecodeOggMemory(data, debugName);
     }
@@ -186,6 +193,7 @@ bool AudioClip::LoadFromMemory(std::span<const uint8_t> data, const std::string&
 }
 
 bool AudioClip::DecodeWavFile(const std::string& filepath) {
+    ENGINE_CORE_TRACE_FUNC();
     SDL_AudioSpec spec{};
     Uint8* wavBuf = nullptr;
     Uint32 wavLen = 0;
@@ -209,6 +217,9 @@ bool AudioClip::DecodeWavFile(const std::string& filepath) {
     targetSpec.freq = spec.freq;
 
     if (spec.format != targetSpec.format || spec.channels != targetSpec.channels) {
+        ENGINE_CORE_DEBUG("AudioClip: Normalizing WAV '{}' (channels {}->{}, format {}->{})",
+                          filepath, spec.channels, targetSpec.channels,
+                          static_cast<int>(spec.format), static_cast<int>(targetSpec.format));
         Uint8* convertedBuf = nullptr;
         int convertedLen = 0;
         if (!SDL_ConvertAudioSamples(&spec, wavBuf, static_cast<int>(wavLen), &targetSpec, &convertedBuf, &convertedLen)) {
@@ -235,6 +246,7 @@ bool AudioClip::DecodeWavFile(const std::string& filepath) {
 }
 
 bool AudioClip::DecodeWavMemory(std::span<const uint8_t> data, const std::string& debugName) {
+    ENGINE_CORE_TRACE_FUNC();
     SDL_IOStream* io = SDL_IOFromConstMem(data.data(), data.size());
     if (!io) {
         ENGINE_CORE_ERROR("AudioClip: SDL_IOFromConstMem failed for '{}': {}", debugName, SDL_GetError());
@@ -259,6 +271,9 @@ bool AudioClip::DecodeWavMemory(std::span<const uint8_t> data, const std::string
     targetSpec.freq = spec.freq;
 
     if (spec.format != targetSpec.format || spec.channels != targetSpec.channels) {
+        ENGINE_CORE_DEBUG("AudioClip: Normalizing memory WAV '{}' (channels {}->{}, format {}->{})",
+                          debugName, spec.channels, targetSpec.channels,
+                          static_cast<int>(spec.format), static_cast<int>(targetSpec.format));
         Uint8* convertedBuf = nullptr;
         int convertedLen = 0;
         if (!SDL_ConvertAudioSamples(&spec, wavBuf, static_cast<int>(wavLen), &targetSpec, &convertedBuf, &convertedLen)) {
@@ -285,6 +300,7 @@ bool AudioClip::DecodeWavMemory(std::span<const uint8_t> data, const std::string
 }
 
 bool AudioClip::DecodeOggFile(const std::string& filepath) {
+    ENGINE_CORE_TRACE_FUNC();
     int channels = 0;
     int sampleRate = 0;
     short* pcm = nullptr;
@@ -321,6 +337,7 @@ bool AudioClip::DecodeOggFile(const std::string& filepath) {
 }
 
 bool AudioClip::DecodeOggMemory(std::span<const uint8_t> data, const std::string& debugName) {
+    ENGINE_CORE_TRACE_FUNC();
     if (data.size() > static_cast<size_t>(std::numeric_limits<int>::max())) {
         ENGINE_CORE_ERROR("AudioClip: OGG memory buffer '{}' exceeds int size limit", debugName);
         return false;
@@ -368,6 +385,8 @@ void AudioClip::ComputeFrameCount() noexcept {
         m_FrameCount = static_cast<uint64_t>(m_Buffer.size()) / frameBytes;
     } else {
         m_FrameCount = 0u;
+        ENGINE_CORE_WARN("AudioClip::ComputeFrameCount: Invalid frameBytes=0 (channels={}, format={})",
+                         m_Spec.channels, static_cast<int>(m_Spec.format));
     }
 }
 

@@ -25,6 +25,8 @@ void Rigidbody2D::SetAirbornePassThroughActive(bool active) noexcept {
 
 void Rigidbody2D::LaunchVertical(float upwardImpulseVelocity) noexcept {
     if (!std::isfinite(upwardImpulseVelocity)) {
+        ENGINE_CORE_WARN("Rigidbody2D::LaunchVertical ignored non-finite velocity ({}) on '{}'",
+                         upwardImpulseVelocity, GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
         return;
     }
     if (m_IsStasisFrozen) {
@@ -59,6 +61,8 @@ bool Rigidbody2D::IsGrounded() const noexcept {
 void Rigidbody2D::ApplyImpulseXZ(const glm::vec2& impulseXZ, bool wake) {
     AssertPhysicsOwnerThread(this, "Rigidbody2D::ApplyImpulseXZ");
     if (!std::isfinite(impulseXZ.x) || !std::isfinite(impulseXZ.y)) {
+        ENGINE_CORE_WARN("Rigidbody2D::ApplyImpulseXZ ignored non-finite impulse ({}, {}) on '{}'",
+                         impulseXZ.x, impulseXZ.y, GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
         return;
     }
     if (m_IsStasisFrozen) {
@@ -90,6 +94,8 @@ void Rigidbody2D::ApplyImpulseXZ(float ix, float iz, bool wake) {
 void Rigidbody2D::ApplyForceXZ(const glm::vec2& forceXZ, bool wake) {
     AssertPhysicsOwnerThread(this, "Rigidbody2D::ApplyForceXZ");
     if (!std::isfinite(forceXZ.x) || !std::isfinite(forceXZ.y)) {
+        ENGINE_CORE_WARN("Rigidbody2D::ApplyForceXZ ignored non-finite force ({}, {}) on '{}'",
+                         forceXZ.x, forceXZ.y, GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
         return;
     }
     if (m_IsStasisFrozen) {
@@ -116,6 +122,8 @@ void Rigidbody2D::ApplyForceXZ(float fx, float fz, bool wake) {
 void Rigidbody2D::SetVelocityXZ(const glm::vec2& velocityXZ) {
     AssertPhysicsOwnerThread(this, "Rigidbody2D::SetVelocityXZ");
     if (!std::isfinite(velocityXZ.x) || !std::isfinite(velocityXZ.y)) {
+        ENGINE_CORE_WARN("Rigidbody2D::SetVelocityXZ ignored non-finite velocity ({}, {}) on '{}'",
+                         velocityXZ.x, velocityXZ.y, GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
         return;
     }
     if (m_IsStasisFrozen) {
@@ -129,6 +137,8 @@ void Rigidbody2D::SetVelocityXZ(const glm::vec2& velocityXZ) {
             m_InitialVelocityApplied = true;
             return;
         }
+        ENGINE_CORE_WARN("Rigidbody2D::SetVelocityXZ: Invalid Box2D body handle on '{}'",
+                         GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
     }
     InitialLinearVelocityXZ = velocityXZ;
 }
@@ -154,6 +164,7 @@ glm::vec2 Rigidbody2D::GetVelocityXZ() const noexcept {
 void Rigidbody2D::SetStasisFrozen(bool frozen) {
     AssertPhysicsOwnerThread(this, "Rigidbody2D::SetStasisFrozen");
     if (m_IsStasisFrozen == frozen) return;
+    ENGINE_CORE_TRACE_FUNC();
     m_IsStasisFrozen = frozen;
     ENGINE_CORE_DEBUG("Rigidbody2D '{}': StasisFrozen -> {} (hasRuntimeBody={})",
                       GetGameObject() ? GetGameObject()->GetName() : "<unowned>",
@@ -207,6 +218,9 @@ void Rigidbody2D::SetStasisFrozen(bool frozen) {
                     }
                 }
             }
+        } else {
+            ENGINE_CORE_WARN("Rigidbody2D::SetStasisFrozen: Invalid Box2D body handle on '{}'",
+                             GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
         }
     } else {
         if (m_IsStasisFrozen) {
@@ -228,6 +242,8 @@ void Rigidbody2D::SetStasisFrozen(bool frozen) {
 void Rigidbody2D::SetPositionXZ(const glm::vec2& worldXZ) {
     AssertPhysicsOwnerThread(this, "Rigidbody2D::SetPositionXZ");
     if (!std::isfinite(worldXZ.x) || !std::isfinite(worldXZ.y)) {
+        ENGINE_CORE_WARN("Rigidbody2D::SetPositionXZ ignored non-finite position ({}, {}) on '{}'",
+                         worldXZ.x, worldXZ.y, GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
         return;
     }
     if (auto* go = GetGameObject()) {
@@ -253,6 +269,9 @@ void Rigidbody2D::SetPositionXZ(const glm::vec2& worldXZ) {
                     }
                 }
             }
+        } else {
+            ENGINE_CORE_WARN("Rigidbody2D::SetPositionXZ: Invalid Box2D body handle on '{}'",
+                             GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
         }
     }
 }
@@ -264,6 +283,8 @@ void Rigidbody2D::SetPositionXZ(float x, float z) {
 void Rigidbody2D::SetLinearDampingRuntime(float damping) {
     AssertPhysicsOwnerThread(this, "Rigidbody2D::SetLinearDampingRuntime");
     if (!std::isfinite(damping) || damping < 0.0f) {
+        ENGINE_CORE_WARN("Rigidbody2D::SetLinearDampingRuntime clamping invalid damping={} to 0 on '{}'",
+                         damping, GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
         damping = 0.0f;
     }
     LinearDamping = damping;
@@ -292,6 +313,8 @@ float Rigidbody2D::GetLinearDamping() const noexcept {
 void Rigidbody2D::SetAngularDampingRuntime(float damping) {
     AssertPhysicsOwnerThread(this, "Rigidbody2D::SetAngularDampingRuntime");
     if (!std::isfinite(damping) || damping < 0.0f) {
+        ENGINE_CORE_WARN("Rigidbody2D::SetAngularDampingRuntime clamping invalid damping={} to 0 on '{}'",
+                         damping, GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
         damping = 0.0f;
     }
     AngularDamping = damping;
@@ -315,6 +338,8 @@ float Rigidbody2D::GetAngularDamping() const noexcept {
 
 void Rigidbody2D::SetMassMultiplier(float multiplier) {
     if (!std::isfinite(multiplier) || multiplier <= 0.0001f) {
+        ENGINE_CORE_WARN("Rigidbody2D::SetMassMultiplier ignored invalid multiplier={} on '{}'",
+                         multiplier, GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
         return;
     }
     MassMultiplier = multiplier;
@@ -348,6 +373,8 @@ void Rigidbody2D::ApplyMassMultiplierToBody() {
     }
     b2BodyId bodyId = ToB2(RuntimeBody);
     if (!b2Body_IsValid(bodyId)) {
+        ENGINE_CORE_WARN("Rigidbody2D::ApplyMassMultiplierToBody: Invalid Box2D body handle on '{}'",
+                         GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
         return;
     }
     if (m_BaseMass <= 0.0001f || !std::isfinite(m_BaseMass)) {
@@ -357,6 +384,8 @@ void Rigidbody2D::ApplyMassMultiplierToBody() {
     const float effectiveMultiplier = (std::isfinite(MassMultiplier) && MassMultiplier > 0.0001f) ? MassMultiplier : 1.0f;
     const float targetMass = m_BaseMass * effectiveMultiplier;
     if (!std::isfinite(targetMass) || targetMass <= 0.0001f) {
+        ENGINE_CORE_WARN("Rigidbody2D::ApplyMassMultiplierToBody: Invalid targetMass={} on '{}'",
+                         targetMass, GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
         return;
     }
     b2MassData massData = b2Body_GetMassData(bodyId);
@@ -371,12 +400,15 @@ void Rigidbody2D::ApplyMassMultiplierToBody() {
 }
 
 void Rigidbody2D::RefreshMassFromShapes() {
+    ENGINE_CORE_TRACE_FUNC();
     AssertPhysicsOwnerThread(this, "Rigidbody2D::RefreshMassFromShapes");
     if (!RuntimeBody.IsValid() || Type != BodyType::Dynamic || m_IsStasisFrozen) {
         return;
     }
     b2BodyId bodyId = ToB2(RuntimeBody);
     if (!b2Body_IsValid(bodyId)) {
+        ENGINE_CORE_WARN("Rigidbody2D::RefreshMassFromShapes: Invalid Box2D body handle on '{}'",
+                         GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
         return;
     }
     const int shapeCount = b2Body_GetShapeCount(bodyId);
@@ -407,11 +439,18 @@ float Rigidbody2D::GetMass() const noexcept {
 
 void Rigidbody2D::SetBullet(bool bullet) {
     AssertPhysicsOwnerThread(this, "Rigidbody2D::SetBullet");
+    if (IsBullet != bullet) {
+        ENGINE_CORE_DEBUG("Rigidbody2D '{}': IsBullet -> {}",
+                          GetGameObject() ? GetGameObject()->GetName() : "<unowned>", bullet);
+    }
     IsBullet = bullet;
     if (RuntimeBody.IsValid()) {
         b2BodyId bodyId = ToB2(RuntimeBody);
         if (b2Body_IsValid(bodyId)) {
             b2Body_SetBullet(bodyId, bullet);
+        } else {
+            ENGINE_CORE_WARN("Rigidbody2D::SetBullet: Invalid Box2D body handle on '{}'",
+                             GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
         }
     }
 }
@@ -479,9 +518,8 @@ void Rigidbody2D::SetStasisCachedVerticalVelocity(float v) noexcept {
 }
 
 void Rigidbody2D::OnEnable() {
+    ENGINE_CORE_TRACE_FUNC();
     AssertPhysicsOwnerThread(this, "Rigidbody2D::OnEnable");
-    ENGINE_CORE_TRACE("Rigidbody2D::OnEnable on '{}' (hasRuntimeBody={})",
-                      GetGameObject() ? GetGameObject()->GetName() : "<unowned>", RuntimeBody.IsValid());
     if (RuntimeBody.IsValid()) {
         b2BodyId bodyId = ToB2(RuntimeBody);
         if (b2Body_IsValid(bodyId)) {
@@ -503,6 +541,8 @@ void Rigidbody2D::OnEnable() {
             }
             if (!b2Body_IsEnabled(bodyId)) {
                 b2Body_Enable(bodyId);
+                ENGINE_CORE_DEBUG("Rigidbody2D::OnEnable: Enabled Box2D body on '{}'",
+                                  GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
             }
             if (UseTerrainFriction && Type == BodyType::Dynamic) {
                 if (auto* go = GetGameObject()) {
@@ -511,27 +551,36 @@ void Rigidbody2D::OnEnable() {
                     }
                 }
             }
+        } else {
+            ENGINE_CORE_WARN("Rigidbody2D::OnEnable: Invalid Box2D body handle on '{}'",
+                             GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
         }
     } else if (auto* go = GetGameObject()) {
         if (auto* scene = go->GetScene(); scene && scene->IsRuntimeRunning()) {
             scene->MarkPhysicsDirty(go);
+            ENGINE_CORE_DEBUG("Rigidbody2D::OnEnable: Marked '{}' physics dirty for body creation", go->GetName());
         }
     }
 }
 
 void Rigidbody2D::OnDisable() {
+    ENGINE_CORE_TRACE_FUNC();
     AssertPhysicsOwnerThread(this, "Rigidbody2D::OnDisable");
-    ENGINE_CORE_TRACE("Rigidbody2D::OnDisable on '{}' (hasRuntimeBody={})",
-                      GetGameObject() ? GetGameObject()->GetName() : "<unowned>", RuntimeBody.IsValid());
     if (RuntimeBody.IsValid()) {
         b2BodyId bodyId = ToB2(RuntimeBody);
-        if (b2Body_IsValid(bodyId) && b2Body_IsEnabled(bodyId)) {
+        if (!b2Body_IsValid(bodyId)) {
+            ENGINE_CORE_WARN("Rigidbody2D::OnDisable: Invalid Box2D body handle on '{}'",
+                             GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
+        } else if (b2Body_IsEnabled(bodyId)) {
             b2Body_Disable(bodyId);
+            ENGINE_CORE_DEBUG("Rigidbody2D::OnDisable: Disabled Box2D body on '{}'",
+                              GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
         }
     }
 }
 
 void Rigidbody2D::OnDestroy() {
+    ENGINE_CORE_TRACE_FUNC();
     AssertPhysicsOwnerThread(this, "Rigidbody2D::OnDestroy");
     ENGINE_CORE_DEBUG("Rigidbody2D::OnDestroy on '{}'",
                       GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
@@ -545,9 +594,8 @@ void Rigidbody2D::OnDestroy() {
 }
 
 void Rigidbody2D::OnPoolAcquire() {
+    ENGINE_CORE_TRACE_FUNC();
     AssertPhysicsOwnerThread(this, "Rigidbody2D::OnPoolAcquire");
-    ENGINE_CORE_TRACE("Rigidbody2D::OnPoolAcquire on '{}'",
-                      GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
     if (RuntimeBody.IsValid()) {
         b2BodyId bodyId = ToB2(RuntimeBody);
         if (b2Body_IsValid(bodyId)) {
@@ -567,6 +615,11 @@ void Rigidbody2D::OnPoolAcquire() {
             m_InitialVelocityApplied = true;
             b2Body_SetAngularVelocity(bodyId, 0.0f);
             b2Body_SetAwake(bodyId, true);
+            ENGINE_CORE_DEBUG("Rigidbody2D::OnPoolAcquire: Reset and enabled body on '{}'",
+                              GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
+        } else {
+            ENGINE_CORE_WARN("Rigidbody2D::OnPoolAcquire: Invalid Box2D body handle on '{}'",
+                             GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
         }
     }
     VerticalVelocity = 0.0f;
@@ -586,6 +639,7 @@ void Rigidbody2D::OnPoolAcquire() {
 }
 
 void Rigidbody2D::OnPoolRelease() {
+    ENGINE_CORE_TRACE_FUNC();
     AssertPhysicsOwnerThread(this, "Rigidbody2D::OnPoolRelease");
     const bool wasStasisFrozen = m_IsStasisFrozen;
     m_IsStasisFrozen = false;
@@ -611,6 +665,11 @@ void Rigidbody2D::OnPoolRelease() {
             if (b2Body_IsEnabled(bodyId)) {
                 b2Body_Disable(bodyId);
             }
+            ENGINE_CORE_DEBUG("Rigidbody2D::OnPoolRelease: Disabled and zeroed body on '{}'",
+                              GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
+        } else {
+            ENGINE_CORE_WARN("Rigidbody2D::OnPoolRelease: Invalid Box2D body handle on '{}'",
+                             GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
         }
     }
     VerticalVelocity = 0.0f;

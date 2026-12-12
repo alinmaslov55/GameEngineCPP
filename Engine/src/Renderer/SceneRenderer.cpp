@@ -115,13 +115,16 @@ SceneWindData SceneRenderContext::BuildWindUniforms(const glm::vec3& swayRightAx
 
 SceneRenderer::SceneRenderer()
     : m_Camera(32.0f, 16.0f / 9.0f, 0.1f, 250.0f) {
+    ENGINE_CORE_TRACE_FUNC();
     m_Camera.SetFocalPoint({ 6.5f, 0.0f, 6.5f });
     m_Camera.SetDistance(15.0f);
     m_Camera.SetPitchDegrees(40.0f);
     m_Camera.SetYawDegrees(0.0f);
+    ENGINE_CORE_DEBUG("SceneRenderer created (default viewport={}x{})", m_ViewportWidth, m_ViewportHeight);
 }
 
 void SceneRenderer::OnViewportResize(Scene& scene, uint32_t width, uint32_t height) {
+    ENGINE_CORE_TRACE_FUNC();
     if (width == 0 || height == 0) {
         ENGINE_CORE_WARN("SceneRenderer::OnViewportResize ignored zero dimension ({}x{})", width, height);
         return;
@@ -1147,7 +1150,10 @@ void SceneRenderer::RenderPassScreenUI() {
 }
 
 void SceneRenderer::SetShowDebugGizmos(bool show) noexcept {
-    s_ShowDebugGizmos = show;
+    if (s_ShowDebugGizmos != show) {
+        s_ShowDebugGizmos = show;
+        ENGINE_CORE_DEBUG("SceneRenderer: Debug gizmos {}", show ? "enabled" : "disabled");
+    }
 }
 
 bool SceneRenderer::IsShowingDebugGizmos() noexcept {
@@ -1163,6 +1169,8 @@ void SceneRenderer::AddDebugHitboxArc(const glm::vec3& origin, const glm::vec2& 
     entry.HalfAngleDeg = halfAngleDeg;
     entry.RemainingLifetime = lifetimeSec;
     s_DebugHitboxes.push_back(entry);
+    ENGINE_CORE_TRACE("SceneRenderer: Queued debug arc hitbox at ({:.2f}, {:.2f}, {:.2f}) r={:.2f}",
+                      origin.x, origin.y, origin.z, radius);
 }
 
 void SceneRenderer::AddDebugHitboxBox(const glm::vec3& center, const glm::vec2& sizeXZ, float yawRad, float lifetimeSec) {
@@ -1173,6 +1181,8 @@ void SceneRenderer::AddDebugHitboxBox(const glm::vec3& center, const glm::vec2& 
     entry.YawRad = yawRad;
     entry.RemainingLifetime = lifetimeSec;
     s_DebugHitboxes.push_back(entry);
+    ENGINE_CORE_TRACE("SceneRenderer: Queued debug box hitbox at ({:.2f}, {:.2f}, {:.2f}) size=({:.2f}, {:.2f})",
+                      center.x, center.y, center.z, sizeXZ.x, sizeXZ.y);
 }
 
 void SceneRenderer::AddDebugHitboxCircle(const glm::vec3& center, float radius, float lifetimeSec) {
@@ -1182,9 +1192,14 @@ void SceneRenderer::AddDebugHitboxCircle(const glm::vec3& center, float radius, 
     entry.Radius = radius;
     entry.RemainingLifetime = lifetimeSec;
     s_DebugHitboxes.push_back(entry);
+    ENGINE_CORE_TRACE("SceneRenderer: Queued debug circle hitbox at ({:.2f}, {:.2f}, {:.2f}) r={:.2f}",
+                      center.x, center.y, center.z, radius);
 }
 
 void SceneRenderer::ClearDebugHitboxes() {
+    if (!s_DebugHitboxes.empty()) {
+        ENGINE_CORE_DEBUG("SceneRenderer: Cleared {} debug hitbox(es)", s_DebugHitboxes.size());
+    }
     s_DebugHitboxes.clear();
 }
 

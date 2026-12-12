@@ -1,5 +1,6 @@
 #include "Engine/Terrain/Streaming/TerrainChunk.h"
 #include "Engine/Terrain/TerrainHelpers.h"
+#include "Engine/Utils/Logger.h"
 
 #include <algorithm>
 
@@ -46,6 +47,9 @@ void TerrainChunk::SetSplatTexel(uint32_t px, uint32_t pz, const glm::u8vec4& we
 void TerrainChunk::SetSplatTexel8(uint32_t px, uint32_t pz, const std::array<uint8_t, TerrainComponent::MaxLayers>& weights) noexcept {
     if (TerrainHelpers::WriteSplatTexel8(SplatData, SplatData1, SplatResolution, SplatResolution, px, pz, weights)) {
         MarkDirtyRect(px, pz, px, pz, true);
+    } else {
+        ENGINE_CORE_WARN("TerrainChunk ({}, {}): SetSplatTexel8 out of bounds ({}, {}) for res={}",
+                         Coord.cx, Coord.cz, px, pz, SplatResolution);
     }
 }
 
@@ -75,33 +79,39 @@ void TerrainChunk::MarkDirtyRect(uint32_t minX, uint32_t minY, uint32_t maxX, ui
 }
 
 const std::shared_ptr<Texture>& TerrainChunk::SyncGpuSplatTexture() {
-    if (GpuDirty0 || !GpuSplatTexture) {
-        TerrainComponent::SyncRgbaGpuTexture(
-            GpuSplatTexture,
-            UploadScratch,
-            SplatData,
-            SplatResolution,
-            SplatResolution,
-            GpuDirty0,
-            DirtyMinX,
-            DirtyMinY,
-            DirtyMaxX,
-            DirtyMaxY
-        );
-    }
-    if (GpuDirty1 || !GpuSplatTexture1) {
-        TerrainComponent::SyncRgbaGpuTexture(
-            GpuSplatTexture1,
-            UploadScratch,
-            SplatData1,
-            SplatResolution,
-            SplatResolution,
-            GpuDirty1,
-            DirtyMinX,
-            DirtyMinY,
-            DirtyMaxX,
-            DirtyMaxY
-        );
+    if (GpuDirty0 || !GpuSplatTexture || GpuDirty1 || !GpuSplatTexture1) {
+        if (GpuDirty0 || !GpuSplatTexture) {
+            TerrainComponent::SyncRgbaGpuTexture(
+                GpuSplatTexture,
+                UploadScratch,
+                SplatData,
+                SplatResolution,
+                SplatResolution,
+                GpuDirty0,
+                DirtyMinX,
+                DirtyMinY,
+                DirtyMaxX,
+                DirtyMaxY
+            );
+        }
+        if (GpuDirty1 || !GpuSplatTexture1) {
+            TerrainComponent::SyncRgbaGpuTexture(
+                GpuSplatTexture1,
+                UploadScratch,
+                SplatData1,
+                SplatResolution,
+                SplatResolution,
+                GpuDirty1,
+                DirtyMinX,
+                DirtyMinY,
+                DirtyMaxX,
+                DirtyMaxY
+            );
+        }
+        ENGINE_CORE_TRACE("TerrainChunk ({}, {}): Synced GPU splat textures (res={}x{}, id0={}, id1={})",
+                          Coord.cx, Coord.cz, SplatResolution, SplatResolution,
+                          GpuSplatTexture ? GpuSplatTexture->GetRendererID() : 0u,
+                          GpuSplatTexture1 ? GpuSplatTexture1->GetRendererID() : 0u);
     }
     return GpuSplatTexture;
 }

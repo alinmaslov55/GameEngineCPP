@@ -343,8 +343,13 @@ void WorldBiomeGenerator::GenerateChunkData(int32_t cx,
                                             std::vector<BiomeType>& outBiomeMap,
                                             std::vector<PropSpawnDesc>& outProps,
                                             std::vector<POISpawnDesc>& outPOIs) const {
+    ENGINE_CORE_TRACE_FUNC();
     const float safeSize = std::max(1.0f, chunkSizeMeters);
     const uint32_t res = std::clamp(splatResolution, 5u, 513u);
+    if (chunkSizeMeters < 1.0f || splatResolution != res) {
+        ENGINE_CORE_WARN("WorldBiomeGenerator::GenerateChunkData ({}, {}): Clamped inputs (size={:.2f}->{:.2f}, res={}->{})",
+                         cx, cz, chunkSizeMeters, safeSize, splatResolution, res);
+    }
     const uint32_t cellSpan = res - 1u;
     const float texelStep = safeSize / static_cast<float>(cellSpan);
 

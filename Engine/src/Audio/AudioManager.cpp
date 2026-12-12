@@ -299,6 +299,7 @@ void PutVoiceData(VoiceSlot& slot,
                   const glm::vec3& listenerRight)
 {
     if (!slot.Clip || !slot.Clip->IsValid() || !slot.Stream) {
+        ENGINE_CORE_WARN("AudioManager::PutVoiceData: Invalid clip or stream for voice handle=0x{:X}", slot.Handle);
         return;
     }
 
@@ -315,6 +316,8 @@ void PutVoiceData(VoiceSlot& slot,
     }
     slot.PitchRatio = pitchRatio;
     SDL_SetAudioStreamFrequencyRatio(slot.Stream, pitchRatio);
+    ENGINE_CORE_TRACE("AudioManager::PutVoiceData: handle=0x{:X}, spatial={}, pitch={:.3f}, gain={:.3f}",
+                      slot.Handle, slot.Params.SpatializedXZ, slot.PitchRatio, slot.EffectiveGain);
 
     const SDL_AudioSpec& clipSpec = slot.Clip->GetSpec();
     const uint8_t* clipBuffer = slot.Clip->GetBuffer();
@@ -347,6 +350,7 @@ void PutVoiceData(VoiceSlot& slot,
 }
 
 void StreamThreadMain() {
+    ENGINE_CORE_DEBUG("AudioManager: Background streaming thread started");
     std::vector<AudioStreamTrack*> trackSnapshot;
     for (;;) {
         std::function<void()> task;
@@ -420,6 +424,7 @@ void StreamThreadMain() {
             }
         }
     }
+    ENGINE_CORE_DEBUG("AudioManager: Background streaming thread exiting");
 }
 
 void UpdateInternal(const glm::vec3& listenerWorldPos, const glm::vec3& listenerRightXZ, bool overrideListener) {
@@ -539,8 +544,10 @@ void AudioManager::SetClockForTesting(uint64_t (*clockFn)() noexcept) noexcept {
 }
 
 void AudioManager::Init(uint32_t maxVoices) {
+    ENGINE_CORE_TRACE_FUNC();
     std::lock_guard lifecycleLock(s_AudioLifecycleMutex);
     if (s_AudioInitialized.load(std::memory_order_acquire)) {
+        ENGINE_CORE_WARN("AudioManager::Init called while already initialized");
         return;
     }
 
@@ -569,6 +576,9 @@ void AudioManager::Init(uint32_t maxVoices) {
         s_ListenerRight = glm::vec3(1.0f, 0.0f, 0.0f);
 
         const uint32_t clampedVoices = std::clamp(maxVoices, 1u, kVoiceIndexMask + 1u);
+        if (clampedVoices != maxVoices) {
+            ENGINE_CORE_WARN("AudioManager::Init clamped maxVoices {} -> {}", maxVoices, clampedVoices);
+        }
         s_VoicePool.resize(clampedVoices);
         s_ActiveVoiceIndices.clear();
         s_ActiveVoiceIndices.reserve(clampedVoices);
@@ -618,10 +628,12 @@ void AudioManager::Init(uint32_t maxVoices) {
 }
 
 void AudioManager::Shutdown() {
+    ENGINE_CORE_TRACE_FUNC();
     std::lock_guard lifecycleLock(s_AudioLifecycleMutex);
     ENGINE_CORE_INFO("Shutting down AudioManager...");
 
     if (!s_AudioInitialized.exchange(false, std::memory_order_acq_rel)) {
+        ENGINE_CORE_DEBUG("AudioManager::Shutdown called when not initialized");
         ENGINE_CORE_INFO("AudioManager shut down");
         return;
     }
@@ -704,13 +716,17 @@ bool AudioManager::IsInitialized() noexcept {
 }
 
 void AudioManager::SetBusVolume(AudioBus bus, float volume01) {
+    ENGINE_CORE_TRACE_FUNC();
     const auto busIdx = static_cast<size_t>(bus);
     if (busIdx >= static_cast<size_t>(AudioBus::Count)) {
+        ENGINE_CORE_WARN("AudioManager::SetBusVolume: Invalid bus index {}", static_cast<int>(bus));
         return;
     }
 
+    const float clampedVol = std::clamp(volume01, 0.0f, 1.0f);
     std::lock_guard lock(s_AudioMutex);
-    s_BusVolumes[busIdx].store(std::clamp(volume01, 0.0f, 1.0f), std::memory_order_relaxed);
+    s_BusVolumes[busIdx].store(clampedVol, std::memory_order_relaxed);
+    ENGINE_CORE_DEBUG("AudioManager: Bus {} volume set to {:.3f}", static_cast<int>(bus), clampedVol);
 
     for (uint32_t slotIdx : s_ActiveVoiceIndices) {
         auto& slot = s_VoicePool[slotIdx];
@@ -738,10 +754,13 @@ bool AudioManager::IsBusPaused(AudioBus bus) noexcept {
 }
 
 void AudioManager::StopBus(AudioBus bus) {
+    ENGINE_CORE_TRACE_FUNC();
     const auto busIdx = static_cast<size_t>(bus);
     if (busIdx >= static_cast<size_t>(AudioBus::Count)) {
+        ENGINE_CORE_WARN("AudioManager::StopBus: Invalid bus index {}", static_cast<int>(bus));
         return;
     }
+    ENGINE_CORE_DEBUG("AudioManager: Stopping bus {}", static_cast<int>(bus));
 
     {
         std::lock_guard lock(s_AudioMutex);
@@ -777,10 +796,13 @@ void AudioManager::StopBus(AudioBus bus) {
 }
 
 void AudioManager::PauseBus(AudioBus bus) {
+    ENGINE_CORE_TRACE_FUNC();
     const auto busIdx = static_cast<size_t>(bus);
     if (busIdx >= static_cast<size_t>(AudioBus::Count)) {
+        ENGINE_CORE_WARN("AudioManager::PauseBus: Invalid bus index {}", static_cast<int>(bus));
         return;
     }
+    ENGINE_CORE_DEBUG("AudioManager: Pausing bus {}", static_cast<int>(bus));
 
     {
         std::lock_guard lock(s_AudioMutex);
@@ -810,10 +832,13 @@ void AudioManager::PauseBus(AudioBus bus) {
 }
 
 void AudioManager::ResumeBus(AudioBus bus) {
+    ENGINE_CORE_TRACE_FUNC();
     const auto busIdx = static_cast<size_t>(bus);
     if (busIdx >= static_cast<size_t>(AudioBus::Count)) {
+        ENGINE_CORE_WARN("AudioManager::ResumeBus: Invalid bus index {}", static_cast<int>(bus));
         return;
     }
+    ENGINE_CORE_DEBUG("AudioManager: Resuming bus {}", static_cast<int>(bus));
 
     bool musicBusPaused = false;
     {
@@ -850,6 +875,7 @@ void AudioManager::ResumeBus(AudioBus bus) {
 }
 
 VoiceHandle AudioManager::PlayOneShot(const std::shared_ptr<AudioClip>& clip, const SoundPlayParams& params) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!clip || !clip->IsValid()) {
         ENGINE_CORE_WARN("AudioManager::PlayOneShot: invalid or null clip");
         return kInvalidVoiceHandle;
@@ -861,6 +887,7 @@ VoiceHandle AudioManager::PlayOneShot(const std::shared_ptr<AudioClip>& clip, co
 
     std::lock_guard lock(s_AudioMutex);
     if (s_VoicePool.empty()) {
+        ENGINE_CORE_ERROR("AudioManager::PlayOneShot: Voice pool is empty");
         return kInvalidVoiceHandle;
     }
 
@@ -921,6 +948,8 @@ VoiceHandle AudioManager::PlayOneShot(const std::shared_ptr<AudioClip>& clip, co
         }
 
         auto& stolen = s_VoicePool[static_cast<size_t>(chosenIndex)];
+        ENGINE_CORE_WARN("AudioManager::PlayOneShot: Voice pool saturated ({} active); stealing slot {} (handle=0x{:X})",
+                         s_ActiveVoiceIndices.size(), chosenIndex, stolen.Handle);
         if (stolen.Stream) {
             SDL_ClearAudioStream(stolen.Stream);
             SetStreamPaused(stolen.Stream, true);
@@ -948,12 +977,17 @@ VoiceHandle AudioManager::PlayOneShot(const std::shared_ptr<AudioClip>& clip, co
         SDL_ClearAudioStream(slot.Stream);
     }
     PutVoiceData(slot, s_ListenerPos, s_ListenerRight);
+    ENGINE_CORE_DEBUG("AudioManager::PlayOneShot: Started '{}' (handle=0x{:X}, bus={}, vol={:.2f}, loop={}, spatial={})",
+                      clip->GetFilepath(), slot.Handle, static_cast<int>(params.Bus),
+                      params.Volume, params.Loop, params.SpatializedXZ);
     return slot.Handle;
 }
 
 VoiceHandle AudioManager::PlayRandomVariation(std::span<const std::shared_ptr<AudioClip>> variations,
                                               const SoundPlayParams& params) {
+    ENGINE_CORE_TRACE_FUNC();
     if (variations.empty()) {
+        ENGINE_CORE_WARN("AudioManager::PlayRandomVariation: Empty variations span");
         return kInvalidVoiceHandle;
     }
     if (variations.size() == 1) {
@@ -970,6 +1004,7 @@ VoiceHandle AudioManager::PlayRandomVariation(std::span<const std::shared_ptr<Au
     }
 
     if (validCount == 0) {
+        ENGINE_CORE_WARN("AudioManager::PlayRandomVariation: No valid clips in {} variations", variations.size());
         return kInvalidVoiceHandle;
     }
 
@@ -983,6 +1018,7 @@ VoiceHandle AudioManager::PlayRandomVariation(std::span<const std::shared_ptr<Au
 }
 
 void AudioManager::StopVoice(VoiceHandle handle) {
+    ENGINE_CORE_TRACE_FUNC();
     if (handle == kInvalidVoiceHandle) {
         return;
     }
@@ -990,11 +1026,13 @@ void AudioManager::StopVoice(VoiceHandle handle) {
     const uint32_t index = handle & kVoiceIndexMask;
     const uint32_t gen = handle >> kVoiceIndexBits;
     if (index >= s_VoicePool.size()) {
+        ENGINE_CORE_WARN("AudioManager::StopVoice: Out-of-range handle 0x{:X}", handle);
         return;
     }
 
     auto& slot = s_VoicePool[index];
     if (slot.Active && slot.Generation == gen) {
+        ENGINE_CORE_DEBUG("AudioManager: Stopping voice handle=0x{:X}", handle);
         if (slot.Stream) {
             SDL_ClearAudioStream(slot.Stream);
             SetStreamPaused(slot.Stream, true);
@@ -1004,6 +1042,7 @@ void AudioManager::StopVoice(VoiceHandle handle) {
 }
 
 void AudioManager::PauseVoice(VoiceHandle handle) {
+    ENGINE_CORE_TRACE_FUNC();
     if (handle == kInvalidVoiceHandle) {
         return;
     }
@@ -1011,6 +1050,7 @@ void AudioManager::PauseVoice(VoiceHandle handle) {
     const uint32_t index = handle & kVoiceIndexMask;
     const uint32_t gen = handle >> kVoiceIndexBits;
     if (index >= s_VoicePool.size()) {
+        ENGINE_CORE_WARN("AudioManager::PauseVoice: Out-of-range handle 0x{:X}", handle);
         return;
     }
 
@@ -1018,10 +1058,12 @@ void AudioManager::PauseVoice(VoiceHandle handle) {
     if (slot.Active && slot.Generation == gen && !slot.UserPaused) {
         slot.UserPaused = true;
         SetStreamPaused(slot.Stream, true);
+        ENGINE_CORE_DEBUG("AudioManager: Paused voice handle=0x{:X}", handle);
     }
 }
 
 void AudioManager::ResumeVoice(VoiceHandle handle) {
+    ENGINE_CORE_TRACE_FUNC();
     if (handle == kInvalidVoiceHandle) {
         return;
     }
@@ -1029,6 +1071,7 @@ void AudioManager::ResumeVoice(VoiceHandle handle) {
     const uint32_t index = handle & kVoiceIndexMask;
     const uint32_t gen = handle >> kVoiceIndexBits;
     if (index >= s_VoicePool.size()) {
+        ENGINE_CORE_WARN("AudioManager::ResumeVoice: Out-of-range handle 0x{:X}", handle);
         return;
     }
 
@@ -1036,6 +1079,7 @@ void AudioManager::ResumeVoice(VoiceHandle handle) {
     if (slot.Active && slot.Generation == gen && slot.UserPaused) {
         slot.UserPaused = false;
         SetStreamPaused(slot.Stream, IsSlotPaused(slot));
+        ENGINE_CORE_DEBUG("AudioManager: Resumed voice handle=0x{:X}", handle);
     }
 }
 
@@ -1047,6 +1091,7 @@ void AudioManager::SetVoiceWorldPosition(VoiceHandle handle, const glm::vec3& wo
     const uint32_t index = handle & kVoiceIndexMask;
     const uint32_t gen = handle >> kVoiceIndexBits;
     if (index >= s_VoicePool.size()) {
+        ENGINE_CORE_WARN("AudioManager::SetVoiceWorldPosition: Out-of-range handle 0x{:X}", handle);
         return;
     }
 
@@ -1129,6 +1174,7 @@ glm::vec3 AudioManager::GetListenerRight() noexcept {
 }
 
 void AudioManager::RegisterStreamTrack(AudioStreamTrack* track) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!track || s_TrackRegistryDestroyed.load(std::memory_order_acquire)) {
         return;
     }
@@ -1143,6 +1189,7 @@ void AudioManager::RegisterStreamTrack(AudioStreamTrack* track) {
         std::lock_guard lock(registry.Mutex);
         if (std::find(registry.Tracks.begin(), registry.Tracks.end(), track) == registry.Tracks.end()) {
             registry.Tracks.push_back(track);
+            ENGINE_CORE_DEBUG("AudioManager: Registered stream track (count={})", registry.Tracks.size());
         }
     }
     if (musicBusPaused) {
@@ -1151,6 +1198,7 @@ void AudioManager::RegisterStreamTrack(AudioStreamTrack* track) {
 }
 
 void AudioManager::UnregisterStreamTrack(AudioStreamTrack* track) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!track || s_TrackRegistryDestroyed.load(std::memory_order_acquire)) {
         return;
     }
@@ -1166,6 +1214,7 @@ void AudioManager::UnregisterStreamTrack(AudioStreamTrack* track) {
         std::remove(registry.Tracks.begin(), registry.Tracks.end(), track),
         registry.Tracks.end()
     );
+    ENGINE_CORE_DEBUG("AudioManager: Unregistered stream track (count={})", registry.Tracks.size());
 }
 
 SDL_AudioDeviceID AudioManager::GetPlaybackDevice() noexcept {
@@ -1180,6 +1229,7 @@ float AudioManager::GetMusicBusGain() noexcept {
 
 void AudioManager::EnqueueStreamingTask(std::function<void()> task) {
     if (!task) {
+        ENGINE_CORE_WARN("AudioManager::EnqueueStreamingTask ignored empty task");
         return;
     }
     bool enqueued = false;
@@ -1193,6 +1243,7 @@ void AudioManager::EnqueueStreamingTask(std::function<void()> task) {
     if (enqueued) {
         s_StreamCV.notify_one();
     } else {
+        ENGINE_CORE_DEBUG("AudioManager::EnqueueStreamingTask executing task inline (streaming thread inactive)");
         try {
             task();
         } catch (const std::exception& e) {

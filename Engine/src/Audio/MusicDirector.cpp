@@ -169,6 +169,7 @@ void SlewWeightsInternal(MusicState& state, float unscaledDt) noexcept {
 
     if (state.InTransition && allTargetsReached) {
         state.InTransition = false;
+        ENGINE_CORE_DEBUG("MusicDirector: Transition completed (mode={})", static_cast<int>(state.Mode));
     }
 }
 
@@ -278,6 +279,7 @@ void CommitSynchronizedStemsLocked(
     std::array<std::shared_ptr<AudioStreamTrack>, MusicDirector::kNumStems>& stagedStems,
     float fadeInSec)
 {
+    ENGINE_CORE_TRACE_FUNC();
     for (size_t i = 0; i < MusicDirector::kNumStems; ++i) {
         if (state.Stems[i]) {
             state.Stems[i]->Close();
@@ -316,6 +318,7 @@ void CommitSingleTrackLocked(
     std::unique_ptr<AudioStreamTrack>& stagedTrack,
     float crossfadeSec)
 {
+    ENGINE_CORE_TRACE_FUNC();
     if (state.SingleTrack) {
         state.SingleTrack->Close();
     }
@@ -346,6 +349,7 @@ void CommitSingleTrackLocked(
 } // namespace
 
 void MusicDirector::PlaySynchronizedStems(const std::array<std::string, kNumStems>& oggFilepaths, float fadeInSec) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!AudioManager::IsInitialized()) {
         AudioManager::Init();
     }
@@ -377,6 +381,7 @@ void MusicDirector::PlaySynchronizedStems(const std::array<std::string, kNumStem
         std::array<std::shared_ptr<AudioStreamTrack>, kNumStems> staged;
         for (size_t i = 0; i < kNumStems; ++i) {
             if (GetMusicState().ActiveLoadGeneration.load(std::memory_order_acquire) != loadGen) {
+                ENGINE_CORE_DEBUG("MusicDirector: Cancelled superseded stem load (gen={})", loadGen);
                 return;
             }
             staged[i] = std::make_shared<AudioStreamTrack>();
@@ -395,6 +400,7 @@ void MusicDirector::PlaySynchronizedStems(const std::array<std::string, kNumStem
         auto& s = GetMusicState();
         std::lock_guard lock(s.Mutex);
         if (s.LoadGeneration != loadGen) {
+            ENGINE_CORE_DEBUG("MusicDirector: Discarded superseded stem load before commit (gen={})", loadGen);
             return;
         }
         CommitSynchronizedStemsLocked(s, staged, fadeInSec);
@@ -407,6 +413,7 @@ void MusicDirector::PlaySynchronizedStemsFromMemory(
     float fadeInSec,
     const std::array<std::string, kNumStems>& debugNames)
 {
+    ENGINE_CORE_TRACE_FUNC();
     if (!AudioManager::IsInitialized()) {
         AudioManager::Init();
     }
@@ -438,6 +445,7 @@ void MusicDirector::PlaySynchronizedStemsFromMemory(
 }
 
 void MusicDirector::PlaySingleTrack(const std::string& oggFilepath, float crossfadeSec) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!AudioManager::IsInitialized()) {
         AudioManager::Init();
     }
@@ -479,6 +487,8 @@ void MusicDirector::PlaySingleTrack(const std::string& oggFilepath, float crossf
         auto& s = GetMusicState();
         std::lock_guard lock(s.Mutex);
         if (s.LoadGeneration != loadGen) {
+            ENGINE_CORE_DEBUG("MusicDirector: Discarded superseded single track '{}' before commit (gen={})",
+                              oggFilepath, loadGen);
             return;
         }
         CommitSingleTrackLocked(s, staged, crossfadeSec);
@@ -490,6 +500,7 @@ void MusicDirector::PlaySingleTrackFromMemory(std::span<const uint8_t> oggBuffer
                                               float crossfadeSec,
                                               const std::string& debugName)
 {
+    ENGINE_CORE_TRACE_FUNC();
     if (!AudioManager::IsInitialized()) {
         AudioManager::Init();
     }
@@ -524,7 +535,17 @@ void MusicDirector::UpdateCombatState(float torchFuel01, uint32_t nearbyEnemyCou
         state.TorchFuel = std::clamp(torchFuel01, 0.0f, 1.0f);
         state.NearbyEnemyCount = nearbyEnemyCount;
 
+#ifndef NDEBUG
+        const CombatMusicTier prevTier = state.CombatTier;
+#endif
         state.CombatTier = EvaluateCombatTier(state.TorchFuel, state.NearbyEnemyCount);
+#ifndef NDEBUG
+        if (state.CombatTier != prevTier) {
+            ENGINE_CORE_DEBUG("MusicDirector: Combat tier transitioned {} -> {} (fuel={:.2f}, enemies={})",
+                              static_cast<int>(prevTier), static_cast<int>(state.CombatTier),
+                              state.TorchFuel, state.NearbyEnemyCount);
+        }
+#endif
         if (state.Mode == MusicMode::SynchronizedStems) {
             state.StemTargetWeights = GetTierTargetWeights(state.CombatTier);
         }
@@ -549,6 +570,8 @@ void MusicDirector::Update(float unscaledDt) {
 }
 
 void MusicDirector::Stop(float fadeOutSec) {
+    ENGINE_CORE_TRACE_FUNC();
+    ENGINE_CORE_INFO("MusicDirector: Stopping music (fadeOutSec={:.2f})", fadeOutSec);
     auto& state = GetMusicState();
     if (fadeOutSec <= 0.0f) {
         {
@@ -591,6 +614,8 @@ void MusicDirector::Stop(float fadeOutSec) {
 }
 
 void MusicDirector::Shutdown() {
+    ENGINE_CORE_TRACE_FUNC();
+    ENGINE_CORE_INFO("Shutting down MusicDirector...");
     auto& state = GetMusicState();
     {
         std::lock_guard lock(state.Mutex);
@@ -625,6 +650,7 @@ void MusicDirector::Shutdown() {
     state.CurrentTransitionSlewRate = kDefaultSlewRate;
     state.InTransition = false;
     state.MasterVolume = 1.0f;
+    ENGINE_CORE_INFO("MusicDirector shut down");
 }
 
 MusicMode MusicDirector::GetMode() noexcept {
@@ -719,6 +745,7 @@ void MusicDirector::SetSlewRate(float rate) noexcept {
     auto& state = GetMusicState();
     std::lock_guard lock(state.Mutex);
     state.SlewRate = std::max(0.01f, rate);
+    ENGINE_CORE_DEBUG("MusicDirector: SlewRate set to {:.3f}", state.SlewRate);
 }
 
 float MusicDirector::GetSlewRate() noexcept {
@@ -732,6 +759,7 @@ void MusicDirector::SetMasterMusicVolume(float volume01) noexcept {
     std::lock_guard lock(state.Mutex);
     state.MasterVolume = std::clamp(volume01, 0.0f, 1.0f);
     ApplyGainsInternal(state);
+    ENGINE_CORE_DEBUG("MusicDirector: MasterMusicVolume set to {:.3f}", state.MasterVolume);
 }
 
 float MusicDirector::GetMasterMusicVolume() noexcept {

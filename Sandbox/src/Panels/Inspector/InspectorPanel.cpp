@@ -200,12 +200,14 @@ void InspectorPanel::DrawEntityHeader(Engine::GameObject* entity) {
     if (ImGui::InputText("Name", nameBuffer, sizeof(nameBuffer))) {
         if (nameBuffer[0] != '\0') {
             entity->SetName(nameBuffer);
+            ENGINE_TRACE("Inspector: Renamed entity {} to '{}'", entity->GetUUID(), nameBuffer);
         }
     }
 
     bool active = entity->IsActive();
     if (ImGui::Checkbox("Active", &active)) {
         entity->SetActive(active);
+        ENGINE_DEBUG("Inspector: Set '{}' active={}", entity->GetName(), active);
     }
     ImGui::SameLine();
     ImGui::TextDisabled("UUID: %llu", static_cast<unsigned long long>(entity->GetUUID()));
@@ -218,6 +220,7 @@ void InspectorPanel::DrawEntityHeader(Engine::GameObject* entity) {
     int currentTagIdx = std::clamp(static_cast<int>(entity->GetTag()), 0, IM_ARRAYSIZE(kTagLabels) - 1);
     if (ImGui::Combo("Tag", &currentTagIdx, kTagLabels, IM_ARRAYSIZE(kTagLabels))) {
         entity->SetTag(static_cast<Engine::EntityTag>(currentTagIdx));
+        ENGINE_DEBUG("Inspector: Set '{}' tag to '{}' ({})", entity->GetName(), kTagLabels[currentTagIdx], currentTagIdx);
     }
 
     ImGui::Separator();
@@ -235,6 +238,8 @@ void InspectorPanel::DrawTransform(Engine::Transform* transform) {
             ImGui::SameLine();
             if (ImGui::SmallButton("Unparent")) {
                 transform->SetParent(nullptr, /*keepWorldTransform=*/true);
+                ENGINE_INFO("Inspector: Unparented '{}' to scene root",
+                            transform->GetGameObject() ? transform->GetGameObject()->GetName() : "<unknown>");
             }
             transformChanged |= ImGui::DragFloat3("Position (Local)", &transform->position.x, 0.1f);
             transformChanged |= ImGui::DragFloat3("Rotation (Local)", &transform->rotation.x, 1.0f);
@@ -261,6 +266,7 @@ void InspectorPanel::DrawTransform(Engine::Transform* transform) {
 
 void InspectorPanel::DrawAddComponentMenu(Engine::GameObject* entity) {
     if (ImGui::Button("Add Component")) {
+        ENGINE_DEBUG("Inspector: Opened Add Component popup for '{}'", entity->GetName());
         ImGui::OpenPopup("AddComponentPopup");
     }
 

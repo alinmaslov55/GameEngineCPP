@@ -5,6 +5,7 @@
 #include <Engine/Scene/ECS/Transform.h>
 #include <Engine/UI/Widgets/UIButtonComponent.h>
 #include <Engine/UI/Widgets/UILabel.h>
+#include <Engine/Utils/Logger.h>
 
 #include <cstdint>
 #include <utility>
@@ -18,6 +19,7 @@ Engine::UIPanel* WidgetBuilder::MakePanel(Engine::GameObject& go,
                                           int zOrder,
                                           const glm::vec4& color,
                                           bool ignoreSafeArea) {
+    ENGINE_TRACE_FUNC();
     auto* panel = go.AddComponent<Engine::UIPanel>();
     panel->useRectTransform = true;
     panel->rectTransform.Anchor = anchor;
@@ -35,6 +37,7 @@ Engine::UILabel* WidgetBuilder::MakeLabel(Engine::GameObject& go,
                                           float scale,
                                           Engine::TextAlignH alignH,
                                           Engine::TextAlignV alignV) {
+    ENGINE_TRACE_FUNC();
     auto* label = go.AddComponent<Engine::UILabel>();
     label->text = text;
     label->scale = scale;
@@ -63,7 +66,12 @@ Engine::GameObject* WidgetBuilder::MakeButton(Engine::Scene& scene,
                                               const std::string& labelText,
                                               float labelScale,
                                               std::function<void()> onClick) {
+    ENGINE_TRACE_FUNC();
     auto* bGo = scene.CreateGameObject(name);
+    if (!bGo) {
+        ENGINE_ERROR("UIWidgetBuilder::MakeButton failed to create GameObject '{}'", name);
+        return nullptr;
+    }
     if (parent) {
         bGo->GetTransform()->SetParent(parent->GetTransform(), false);
     }
@@ -85,15 +93,20 @@ Engine::GameObject* WidgetBuilder::MakeToggleButton(Engine::Scene& scene,
                                                     bool initialState,
                                                     float labelScale,
                                                     std::function<void(bool newState)> onToggle) {
+    ENGINE_TRACE_FUNC();
     auto statePtr = std::make_shared<bool>(initialState);
     auto makeText = [labelPrefix](bool on) {
         return labelPrefix + (on ? ": [ON]" : ": [OFF]");
     };
     Engine::GameObject* bGo = MakeButton(scene, name, parent, offset, size, zOrder, color,
                                          makeText(initialState), labelScale, nullptr);
+    if (!bGo) {
+        return nullptr;
+    }
     if (auto* btn = bGo->GetComponent<Engine::UIButtonComponent>()) {
         btn->OnClick = [bGo, statePtr, makeText, onToggle = std::move(onToggle)]() {
             *statePtr = !(*statePtr);
+            ENGINE_DEBUG("UIWidgetBuilder: Toggle '{}' switched to {}", bGo->GetName(), *statePtr ? "ON" : "OFF");
             if (auto* lbl = bGo->GetComponent<Engine::UILabel>()) {
                 lbl->text = makeText(*statePtr);
             }
@@ -117,8 +130,13 @@ StepperRowWidgets WidgetBuilder::MakeStepperRow(Engine::Scene& scene,
                                                 float labelScale,
                                                 std::function<void(Engine::UILabel* valueLabel)> onDecrement,
                                                 std::function<void(Engine::UILabel* valueLabel)> onIncrement) {
+    ENGINE_TRACE_FUNC();
     StepperRowWidgets widgets;
     auto* rowGo = scene.CreateGameObject(name);
+    if (!rowGo) {
+        ENGINE_ERROR("UIWidgetBuilder::MakeStepperRow failed to create GameObject '{}'", name);
+        return widgets;
+    }
     widgets.Root = rowGo;
     if (parent) {
         rowGo->GetTransform()->SetParent(parent->GetTransform(), false);
@@ -169,6 +187,7 @@ StepperRowWidgets WidgetBuilder::MakeStepperRow(Engine::Scene& scene,
 }
 
 void WidgetBuilder::WireHorizontalFocus(const std::vector<Engine::GameObject*>& buttons) {
+    ENGINE_TRACE_FUNC();
     for (size_t i = 0; i < buttons.size(); ++i) {
         if (!buttons[i]) {
             continue;
@@ -182,6 +201,7 @@ void WidgetBuilder::WireHorizontalFocus(const std::vector<Engine::GameObject*>& 
 }
 
 void WidgetBuilder::WireVerticalFocus(const std::vector<Engine::GameObject*>& buttons, bool wrapAround) {
+    ENGINE_TRACE_FUNC();
     const size_t count = buttons.size();
     for (size_t i = 0; i < count; ++i) {
         if (!buttons[i]) {
@@ -208,6 +228,7 @@ void WidgetBuilder::WireVerticalFocus(const std::vector<Engine::GameObject*>& bu
 void WidgetBuilder::WireGridFocus(const std::vector<std::vector<Engine::GameObject*>>& rows,
                                   bool wrapHorizontal,
                                   bool wrapVertical) {
+    ENGINE_TRACE_FUNC();
     const size_t rowCount = rows.size();
     for (size_t r = 0; r < rowCount; ++r) {
         const size_t colCount = rows[r].size();

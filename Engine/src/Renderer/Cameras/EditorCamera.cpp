@@ -8,6 +8,11 @@ namespace Engine {
 EditorCamera::EditorCamera(float aspectRatio, float distance)
     : m_DefaultDistance(std::clamp(distance, 3.0f, 60.0f)),
       m_Camera(32.0f, aspectRatio, 0.1f, 250.0f) {
+    ENGINE_CORE_TRACE_FUNC();
+    if (!std::isfinite(aspectRatio) || aspectRatio <= 0.0f || !std::isfinite(distance)) {
+        ENGINE_CORE_WARN("EditorCamera: Non-finite or invalid initial parameters (aspectRatio={}, distance={})",
+                         aspectRatio, distance);
+    }
     m_Camera.SetFocalPoint(m_DefaultFocalPoint);
     m_Camera.SetDistance(m_DefaultDistance);
     m_Camera.SetPitchDegrees(m_DefaultPitchDegrees);
@@ -17,7 +22,9 @@ EditorCamera::EditorCamera(float aspectRatio, float distance)
 }
 
 void EditorCamera::OnViewportResize(uint32_t width, uint32_t height) {
+    ENGINE_CORE_TRACE_FUNC();
     if (width == 0 || height == 0) {
+        ENGINE_CORE_WARN("EditorCamera::OnViewportResize ignored zero-sized viewport ({}x{})", width, height);
         return;
     }
     const float aspectRatio = static_cast<float>(width) / static_cast<float>(height);
@@ -26,13 +33,21 @@ void EditorCamera::OnViewportResize(uint32_t width, uint32_t height) {
 }
 
 void EditorCamera::OnMouseScroll(float yOffset) {
+    if (!std::isfinite(yOffset)) {
+        ENGINE_CORE_WARN("EditorCamera::OnMouseScroll ignored non-finite yOffset={}", yOffset);
+        return;
+    }
     float nextDistance = m_Camera.GetDistance() - yOffset * 0.12f * m_Camera.GetDistance();
     nextDistance = std::clamp(nextDistance, 3.0f, 60.0f);
     m_Camera.SetDistance(nextDistance);
 }
 
 void EditorCamera::Pan(const glm::vec2& pixelDelta, const glm::vec2& viewportSize) {
-    if (viewportSize.x <= 0.0f || viewportSize.y <= 0.0f) {
+    if (!std::isfinite(pixelDelta.x) || !std::isfinite(pixelDelta.y) ||
+        !std::isfinite(viewportSize.x) || !std::isfinite(viewportSize.y) ||
+        viewportSize.x <= 0.0f || viewportSize.y <= 0.0f) {
+        ENGINE_CORE_WARN("EditorCamera::Pan ignored invalid delta=({}, {}) or viewport=({}, {})",
+                         pixelDelta.x, pixelDelta.y, viewportSize.x, viewportSize.y);
         return;
     }
 
@@ -53,6 +68,11 @@ void EditorCamera::Pan(const glm::vec2& pixelDelta, const glm::vec2& viewportSiz
 }
 
 void EditorCamera::Orbit(float deltaYawDegrees, float deltaPitchDegrees) {
+    if (!std::isfinite(deltaYawDegrees) || !std::isfinite(deltaPitchDegrees)) {
+        ENGINE_CORE_WARN("EditorCamera::Orbit ignored non-finite delta (yaw={}, pitch={})",
+                         deltaYawDegrees, deltaPitchDegrees);
+        return;
+    }
     m_Camera.SetYawDegrees(m_Camera.GetYawDegrees() + deltaYawDegrees);
     if (std::abs(deltaPitchDegrees) > 1e-5f) {
         const float nextPitch = std::clamp(m_Camera.GetPitchDegrees() + deltaPitchDegrees, 15.0f, 80.0f);
@@ -61,6 +81,7 @@ void EditorCamera::Orbit(float deltaYawDegrees, float deltaPitchDegrees) {
 }
 
 void EditorCamera::Reset() {
+    ENGINE_CORE_TRACE_FUNC();
     m_Camera.SetFocalPoint(m_DefaultFocalPoint);
     m_Camera.SetDistance(m_DefaultDistance);
     m_Camera.SetPitchDegrees(m_DefaultPitchDegrees);
@@ -70,10 +91,19 @@ void EditorCamera::Reset() {
 }
 
 void EditorCamera::SetFocalPoint(const glm::vec3& focalPoint) {
+    if (!std::isfinite(focalPoint.x) || !std::isfinite(focalPoint.y) || !std::isfinite(focalPoint.z)) {
+        ENGINE_CORE_WARN("EditorCamera::SetFocalPoint ignored non-finite point ({}, {}, {})",
+                         focalPoint.x, focalPoint.y, focalPoint.z);
+        return;
+    }
     m_Camera.SetFocalPoint(focalPoint);
 }
 
 void EditorCamera::SetDistance(float distance) {
+    if (!std::isfinite(distance)) {
+        ENGINE_CORE_WARN("EditorCamera::SetDistance ignored non-finite distance={}", distance);
+        return;
+    }
     m_Camera.SetDistance(std::clamp(distance, 3.0f, 60.0f));
 }
 

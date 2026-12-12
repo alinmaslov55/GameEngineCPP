@@ -41,7 +41,11 @@ json SerializeTerrainLayers(const TerrainLike* terrainLike) {
 
 template<typename TerrainLike>
 void DeserializeTerrainLayers(TerrainLike* terrainLike, const json& parentJson) {
-    if (!parentJson.contains("Layers") || !parentJson["Layers"].is_array()) {
+    if (!parentJson.contains("Layers")) {
+        return;
+    }
+    if (!parentJson["Layers"].is_array()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeTerrainLayers: Expected 'Layers' array");
         return;
     }
     const auto& layersArr = parentJson["Layers"];
@@ -70,6 +74,7 @@ void DeserializeTerrainLayers(TerrainLike* terrainLike, const json& parentJson) 
 void SerializeTilemap(const GameObject* go, json& compsJson) {
     auto* tilemap = go->GetComponent<Tilemap>();
     if (!tilemap) return;
+    ENGINE_CORE_TRACE_FUNC();
 
     json tilemapJson;
     tilemapJson["Enabled"] = tilemap->IsEnabled();
@@ -120,12 +125,15 @@ void SerializeTilemap(const GameObject* go, json& compsJson) {
     }
 
     compsJson["Tilemap"] = std::move(tilemapJson);
+    ENGINE_CORE_DEBUG("SceneSerializer: Serialized Tilemap on '{}' ({}x{})",
+                      go->GetName(), tilemap->GetWidth(), tilemap->GetHeight());
 }
 
 
 void SerializeTerrain(const GameObject* go, json& compsJson) {
     auto* terrain = go->GetComponent<TerrainComponent>();
     if (!terrain) return;
+    ENGINE_CORE_TRACE_FUNC();
 
     json terrainJson;
     terrainJson["Enabled"] = terrain->IsEnabled();
@@ -150,11 +158,14 @@ void SerializeTerrain(const GameObject* go, json& compsJson) {
 
     terrainJson["Layers"] = SerializeTerrainLayers(terrain);
     compsJson["Terrain"] = std::move(terrainJson);
+    ENGINE_CORE_DEBUG("SceneSerializer: Serialized TerrainComponent on '{}' ({:.1f}x{:.1f}m)",
+                      go->GetName(), terrain->GetWidth(), terrain->GetDepth());
 }
 
 void SerializeTerrainChunkManager(const GameObject* go, json& compsJson) {
     auto* mgr = go->GetComponent<TerrainChunkManager>();
     if (!mgr) return;
+    ENGINE_CORE_TRACE_FUNC();
 
     json tcmJson;
     tcmJson["Enabled"] = mgr->IsEnabled();
@@ -196,16 +207,25 @@ void SerializeTerrainChunkManager(const GameObject* go, json& compsJson) {
         }
         modChunksJson.push_back(std::move(chunkJson));
     }
+#ifndef NDEBUG
+    const size_t modifiedChunkCount = modChunksJson.size();
+#endif
     if (!modChunksJson.empty()) {
         tcmJson["ModifiedChunks"] = std::move(modChunksJson);
     }
+    ENGINE_CORE_DEBUG("SceneSerializer: Serialized TerrainChunkManager on '{}' (ModifiedChunks={})",
+                      go->GetName(), modifiedChunkCount);
 
     compsJson["TerrainChunkManager"] = std::move(tcmJson);
 }
 
 
-void DeserializeTilemap(GameObject* go, const json& tmJson, const std::string&) {
-    if (!tmJson.is_object()) return;
+void DeserializeTilemap(GameObject* go, const json& tmJson, const std::string& name) {
+    ENGINE_CORE_TRACE_FUNC();
+    if (!tmJson.is_object()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeTilemap: Expected JSON object for '{}'", name);
+        return;
+    }
     uint32_t width = tmJson.value("Width", 10u);
     uint32_t height = tmJson.value("Height", 10u);
     auto* tilemap = go->AddComponent<Tilemap>(width, height);
@@ -217,6 +237,9 @@ void DeserializeTilemap(GameObject* go, const json& tmJson, const std::string&) 
             if (id != 0 && entry.contains("SubTexture")) {
                 if (auto subTex = DeserializeSubTexture(entry["SubTexture"])) {
                     tilemap->tileSet->AddTile(id, subTex);
+                } else {
+                    ENGINE_CORE_WARN("SceneSerializer::DeserializeTilemap: Failed to restore SubTexture for tile ID {} on '{}'",
+                                     id, name);
                 }
             }
         }
@@ -241,10 +264,15 @@ void DeserializeTilemap(GameObject* go, const json& tmJson, const std::string&) 
             }
         }
     }
+    ENGINE_CORE_DEBUG("SceneSerializer: Restored Tilemap on '{}' ({}x{})", name, width, height);
 }
 
 void DeserializeTerrain(GameObject* go, const json& trJson, const std::string& name) {
-    if (!trJson.is_object()) return;
+    ENGINE_CORE_TRACE_FUNC();
+    if (!trJson.is_object()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeTerrain: Expected JSON object for '{}'", name);
+        return;
+    }
     const float width = trJson.value("Width", 14.0f);
     const float depth = trJson.value("Depth", 14.0f);
     const uint32_t splatW = trJson.value("SplatWidth", 128u);
@@ -265,12 +293,21 @@ void DeserializeTerrain(GameObject* go, const json& trJson, const std::string& n
         loadedFromBase64 = terrain->DecodeSplatBase64(
             trJson["SplatDataBase64"].get<std::string>(), splatW, splatH
         );
+        if (!loadedFromBase64) {
+            ENGINE_CORE_WARN("SceneSerializer::DeserializeTerrain: Failed to decode SplatDataBase64 on '{}'", name);
+        }
         if (loadedFromBase64 && trJson.contains("SplatData1Base64") && trJson["SplatData1Base64"].is_string()) {
-            terrain->DecodeSplat1Base64(trJson["SplatData1Base64"].get<std::string>(), splatW, splatH);
+            if (!terrain->DecodeSplat1Base64(trJson["SplatData1Base64"].get<std::string>(), splatW, splatH)) {
+                ENGINE_CORE_WARN("SceneSerializer::DeserializeTerrain: Failed to decode SplatData1Base64 on '{}'", name);
+            }
         }
     }
     if (!loadedFromBase64 && !splatPath.empty()) {
-        terrain->LoadSplatmapFromPNG(ResourceManager::ResolvePath(splatPath));
+        const std::string resolvedSplat = ResourceManager::ResolvePath(splatPath);
+        if (!terrain->LoadSplatmapFromPNG(resolvedSplat)) {
+            ENGINE_CORE_WARN("SceneSerializer::DeserializeTerrain: Failed to load splatmap PNG '{}' on '{}'",
+                             resolvedSplat, name);
+        }
     }
 
     DeserializeTerrainLayers(terrain, trJson);
@@ -279,7 +316,11 @@ void DeserializeTerrain(GameObject* go, const json& trJson, const std::string& n
 }
 
 void DeserializeTerrainChunkManager(GameObject* go, const json& tcmJson, const std::string& name) {
-    if (!tcmJson.is_object()) return;
+    ENGINE_CORE_TRACE_FUNC();
+    if (!tcmJson.is_object()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeTerrainChunkManager: Expected JSON object for '{}'", name);
+        return;
+    }
 
     const float chunkSize = tcmJson.value("ChunkSizeMeters", 16.0f);
     const uint32_t splatRes = tcmJson.value("SplatResolution", 65u);
@@ -309,11 +350,15 @@ void DeserializeTerrainChunkManager(GameObject* go, const json& tcmJson, const s
 
     if (tcmJson.contains("ModifiedChunks") && tcmJson["ModifiedChunks"].is_array()) {
         for (const auto& mcJson : tcmJson["ModifiedChunks"]) {
-            if (!mcJson.is_object()) continue;
+            if (!mcJson.is_object()) {
+                ENGINE_CORE_WARN("SceneSerializer::DeserializeTerrainChunkManager: Skipping non-object ModifiedChunk on '{}'", name);
+                continue;
+            }
             const int32_t cx = mcJson.value("cx", 0);
             const int32_t cz = mcJson.value("cz", 0);
             const uint32_t cRes = std::clamp(mcJson.value("Resolution", mgr->SplatResolution), 5u, 513u);
             if (!mcJson.contains("SplatDataBase64") || !mcJson["SplatDataBase64"].is_string()) {
+                ENGINE_CORE_WARN("SceneSerializer::DeserializeTerrainChunkManager: Missing SplatDataBase64 on chunk ({}, {})", cx, cz);
                 continue;
             }
             std::vector<uint8_t> decodedSplat;

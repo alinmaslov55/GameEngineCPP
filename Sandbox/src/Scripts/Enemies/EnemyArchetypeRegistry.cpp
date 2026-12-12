@@ -7,12 +7,15 @@
 #include "Scripts/Enemies/WendigoArchetype.h"
 #include "Scripts/Enemies/WispArchetype.h"
 
+#include <Engine/Utils/Logger.h>
+
 #include <unordered_map>
 
 namespace Sandbox {
 
 const IEnemyArchetype& EnemyArchetypeRegistry::Resolve(std::string_view enemyId,
                                                        std::string_view archetypeTag) {
+    ENGINE_TRACE_FUNC();
     static const GhoulArchetype s_Ghoul;
     static const ThrallArchetype s_Thrall;
     static const JiangshiArchetype s_Jiangshi;
@@ -27,10 +30,19 @@ const IEnemyArchetype& EnemyArchetypeRegistry::Resolve(std::string_view enemyId,
         { "enemy_wendigo", &s_Wendigo },
     };
     if (const auto it = kById.find(enemyId); it != kById.end()) {
+        ENGINE_DEBUG("EnemyArchetypeRegistry resolved id='{}'", enemyId);
         return *it->second;
     }
-    if (archetypeTag == "Jumper") return s_Jiangshi;
-    if (archetypeTag == "EliteStalker") return s_Wendigo;
+    if (archetypeTag == "Jumper") {
+        ENGINE_DEBUG("EnemyArchetypeRegistry resolved unknown id='{}' via tag='{}'", enemyId, archetypeTag);
+        return s_Jiangshi;
+    }
+    if (archetypeTag == "EliteStalker") {
+        ENGINE_DEBUG("EnemyArchetypeRegistry resolved unknown id='{}' via tag='{}'", enemyId, archetypeTag);
+        return s_Wendigo;
+    }
+    ENGINE_WARN("EnemyArchetypeRegistry unknown id='{}', tag='{}'; falling back to GhoulArchetype",
+                enemyId, archetypeTag);
     return s_Ghoul;
 }
 

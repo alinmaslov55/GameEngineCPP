@@ -1,6 +1,7 @@
 #include "Engine/UI/Widgets/UIRadialWheelComponent.h"
 #include "Engine/Core/Input/Input.h"
 #include "Engine/Core/Time.h"
+#include "Engine/Utils/Logger.h"
 #include <cmath>
 #include <numbers>
 
@@ -13,11 +14,13 @@ constexpr float kThreeQuarterPi = 2.35619449019234492885f; // 135 deg
 } // namespace
 
 UIRadialWheelComponent::UIRadialWheelComponent() {
+    ENGINE_CORE_TRACE_FUNC();
     rectTransform.Anchor = UIAnchor::Center;
     rectTransform.Pivot = { 0.5f, 0.5f };
     rectTransform.AnchoredOffset = { 0.0f, 0.0f };
     rectTransform.Size = { 360.0f, 360.0f };
     rectTransform.ZOrder = 100; // Render above HUD
+    ENGINE_CORE_DEBUG("UIRadialWheelComponent initialized");
 }
 
 UIRadialWheelComponent::~UIRadialWheelComponent() {
@@ -25,19 +28,23 @@ UIRadialWheelComponent::~UIRadialWheelComponent() {
 }
 
 void UIRadialWheelComponent::OnDisable() {
+    ENGINE_CORE_TRACE_FUNC();
     Close();
 }
 
 void UIRadialWheelComponent::OnPoolRelease() {
+    ENGINE_CORE_TRACE_FUNC();
     Close();
 }
 
 void UIRadialWheelComponent::OnDestroy() {
+    ENGINE_CORE_TRACE_FUNC();
     Close();
 }
 
 int UIRadialWheelComponent::ResolveWedgeFromAngle(float angleRad) noexcept {
     if (!std::isfinite(angleRad)) {
+        ENGINE_CORE_WARN("UIRadialWheelComponent::ResolveWedgeFromAngle ignored non-finite angle");
         return -1;
     }
     // Normalize to [-PI, PI] in O(1)
@@ -60,6 +67,11 @@ int UIRadialWheelComponent::ResolveWedgeFromAngle(float angleRad) noexcept {
 }
 
 int UIRadialWheelComponent::ResolveWedgeFromVector(const glm::vec2& dir, float deadzone) noexcept {
+    if (!std::isfinite(dir.x) || !std::isfinite(dir.y) || !std::isfinite(deadzone)) {
+        ENGINE_CORE_WARN("UIRadialWheelComponent::ResolveWedgeFromVector ignored non-finite dir=({}, {}) or deadzone={}",
+                         dir.x, dir.y, deadzone);
+        return -1;
+    }
     const float len = glm::length(dir);
     if (len <= deadzone || len < 1e-5f) {
         return -1;
@@ -73,24 +85,31 @@ bool UIRadialWheelComponent::WasClosedByCancelThisFrame() const noexcept {
 
 void UIRadialWheelComponent::Open() {
     if (IsOpen) return;
+    ENGINE_CORE_TRACE_FUNC();
     PreviousTimeScale = Time::GetBaseTimeScale();
     Time::SetTimeScale(SlowMoTimeScale);
     IsOpen = true;
     ActiveWedge = -1;
     WasStickDeflected = false;
     Input::SetGameplayInputBlocked(true);
+    ENGINE_CORE_DEBUG("UIRadialWheelComponent::Open: Opened radial wheel (prevTimeScale={:.2f}, slowMo={:.2f})",
+                      PreviousTimeScale, SlowMoTimeScale);
 }
 
 void UIRadialWheelComponent::Close() {
     if (!IsOpen) return;
+    ENGINE_CORE_TRACE_FUNC();
     Time::SetTimeScale(PreviousTimeScale);
     IsOpen = false;
     ActiveWedge = -1;
     WasStickDeflected = false;
     Input::SetGameplayInputBlocked(false);
+    ENGINE_CORE_DEBUG("UIRadialWheelComponent::Close: Closed radial wheel (restoredTimeScale={:.2f})",
+                      PreviousTimeScale);
 }
 
 void UIRadialWheelComponent::Toggle() {
+    ENGINE_CORE_TRACE_FUNC();
     if (IsOpen) {
         Close();
     } else {
@@ -99,15 +118,21 @@ void UIRadialWheelComponent::Toggle() {
 }
 
 bool UIRadialWheelComponent::ConfirmSelection(int wedgeIndex) {
+    ENGINE_CORE_TRACE_FUNC();
     if (wedgeIndex < 0 || wedgeIndex >= static_cast<int>(Slots.size())) {
+        ENGINE_CORE_WARN("UIRadialWheelComponent::ConfirmSelection ignored invalid wedgeIndex={}", wedgeIndex);
         return false;
     }
 
     if (AvailableWood < Slots[wedgeIndex].WoodCost) {
+        ENGINE_CORE_WARN("UIRadialWheelComponent::ConfirmSelection blocked: insufficient wood ({} < {}) for wedge {} (item={})",
+                         AvailableWood, Slots[wedgeIndex].WoodCost, wedgeIndex, static_cast<int>(Slots[wedgeIndex].Item));
         return false;
     }
 
     const RadialWheelItem item = Slots[wedgeIndex].Item;
+    ENGINE_CORE_DEBUG("UIRadialWheelComponent::ConfirmSelection: Confirmed wedge {} (item={}, cost={}, availableWood={})",
+                      wedgeIndex, static_cast<int>(item), Slots[wedgeIndex].WoodCost, AvailableWood);
     auto confirmCb = OnConfirmDrop;
     // Close BEFORE invoking callback so TimeScale restore / wheel destruction cannot clobber or UAF
     Close();
@@ -126,6 +151,7 @@ void UIRadialWheelComponent::Update(float deltaTime) {
     // Close on Escape or Gamepad B
     if (Input::IsKeyJustPressed(SDL_SCANCODE_ESCAPE) ||
         Input::IsGamepadButtonJustPressed(SDL_GAMEPAD_BUTTON_EAST)) {
+        ENGINE_CORE_DEBUG("UIRadialWheelComponent::Update: Cancelled radial wheel via input");
         m_ClosedByCancelInputFrame = Input::GetInputFrameCount();
         Close();
         return;
@@ -218,6 +244,13 @@ void UIRadialWheelComponent::GenerateQuads(const glm::vec2& resolvedPos,
                                            float borderScale,
                                            std::vector<UIQuad>& outQuads) const {
     if (!IsOpen) return;
+    if (!std::isfinite(resolvedPos.x) || !std::isfinite(resolvedPos.y) ||
+        !std::isfinite(resolvedSize.x) || !std::isfinite(resolvedSize.y) ||
+        !std::isfinite(borderScale)) {
+        ENGINE_CORE_WARN("UIRadialWheelComponent::GenerateQuads ignored non-finite layout (pos=({}, {}), size=({}, {}), scale={})",
+                         resolvedPos.x, resolvedPos.y, resolvedSize.x, resolvedSize.y, borderScale);
+        return;
+    }
 
     const glm::vec2 center = resolvedPos + resolvedSize * 0.5f;
     const float radius = std::min(resolvedSize.x, resolvedSize.y) * 0.5f;

@@ -74,6 +74,7 @@ const Prefab::CompiledTemplate* Prefab::GetCompiledTemplate() const noexcept {
 }
 
 void Prefab::CompileTemplate() const {
+    ENGINE_CORE_TRACE_FUNC();
     auto tmpl = std::make_shared<CompiledTemplate>();
     const auto& entitiesArray = m_Json["Entities"];
     tmpl->Entities.reserve(entitiesArray.size());
@@ -85,6 +86,7 @@ void Prefab::CompileTemplate() const {
 
     for (const auto& entityJson : entitiesArray) {
         if (!entityJson.is_object()) {
+            ENGINE_CORE_WARN("Prefab::CompileTemplate: Skipping non-object entry in Entities array");
             continue;
         }
         const int32_t idx = static_cast<int32_t>(tmpl->Entities.size());
@@ -153,14 +155,20 @@ void Prefab::CompileTemplate() const {
             if (auto it = uuidToIndex.find(pUuid); it != uuidToIndex.end()) {
                 tmpl->Entities[i].ParentIndex = it->second;
                 tmpl->HasParentLinks = true;
+            } else {
+                ENGINE_CORE_WARN("Prefab::CompileTemplate: Entity '{}' references missing ParentUUID {}",
+                                 tmpl->Entities[i].Name, pUuid);
             }
         }
     }
 
+    ENGINE_CORE_DEBUG("Prefab::CompileTemplate: Compiled {} entity(s) (RootIndex={}, HasParentLinks={}, NeedsUUIDRemap={})",
+                      tmpl->Entities.size(), tmpl->RootIndex, tmpl->HasParentLinks, tmpl->NeedsUUIDRemap);
     m_CompiledTemplate = std::move(tmpl);
 }
 
 std::shared_ptr<Prefab> Prefab::LoadFromFile(const std::string& path) {
+    ENGINE_CORE_TRACE_FUNC();
     std::string resolvedPath = ResourceManager::ResolvePath(path);
     std::ifstream file(resolvedPath);
     if (!file.is_open()) {
@@ -176,10 +184,18 @@ std::shared_ptr<Prefab> Prefab::LoadFromFile(const std::string& path) {
         return nullptr;
     }
 
-    return std::make_shared<Prefab>(std::move(parsedJson));
+    auto prefab = std::make_shared<Prefab>(std::move(parsedJson));
+    if (!prefab->IsValid()) {
+        ENGINE_CORE_WARN("Prefab::LoadFromFile: Loaded prefab from '{}' is empty or invalid", resolvedPath);
+    } else {
+        ENGINE_CORE_INFO("Prefab loaded successfully from '{}' ({} entities)",
+                         resolvedPath, prefab->GetJson()["Entities"].size());
+    }
+    return prefab;
 }
 
 bool Prefab::SaveToFile(const std::string& path) const {
+    ENGINE_CORE_TRACE_FUNC();
     if (!IsValid()) {
         ENGINE_CORE_ERROR("Prefab::SaveToFile failed: Prefab JSON is invalid or empty");
         return false;
@@ -190,6 +206,10 @@ bool Prefab::SaveToFile(const std::string& path) const {
     auto parentDir = std::filesystem::path(resolvedPath).parent_path();
     if (!parentDir.empty() && !std::filesystem::exists(parentDir, ec)) {
         std::filesystem::create_directories(parentDir, ec);
+        if (ec) {
+            ENGINE_CORE_WARN("Prefab::SaveToFile: Failed to create parent directory '{}': {}",
+                             parentDir.string(), ec.message());
+        }
     }
 
     std::ofstream file(resolvedPath);
@@ -199,12 +219,17 @@ bool Prefab::SaveToFile(const std::string& path) const {
     }
 
     file << m_Json.dump(4);
+    if (!file.good()) {
+        ENGINE_CORE_ERROR("Prefab::SaveToFile failed: Write error while saving '{}'", resolvedPath);
+        return false;
+    }
     file.close();
     ENGINE_CORE_INFO("Prefab saved successfully to '{}'", resolvedPath);
     return true;
 }
 
 std::shared_ptr<Prefab> Prefab::CreateFromGameObject(const GameObject* root, bool zeroRootPosition) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!root) {
         ENGINE_CORE_ERROR("Prefab::CreateFromGameObject: root GameObject is null");
         return nullptr;
@@ -249,6 +274,8 @@ std::shared_ptr<Prefab> Prefab::CreateFromGameObject(const GameObject* root, boo
     }
 
     prefabJson["Entities"] = std::move(entitiesArray);
+    ENGINE_CORE_DEBUG("Prefab::CreateFromGameObject: Captured '{}' (UUID={}) with {} entity(s) (zeroRootPos={})",
+                      root->GetName(), root->GetUUID(), entities.size(), zeroRootPosition);
     return std::make_shared<Prefab>(std::move(prefabJson));
 }
 

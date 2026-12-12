@@ -18,6 +18,7 @@
 #include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/ECS/Transform.h>
+#include <Engine/Utils/Logger.h>
 #include <glm/glm.hpp>
 
 #include <algorithm>
@@ -26,14 +27,22 @@
 namespace Sandbox {
 
 void HealthComponent::ResetHealth(float maxHp) noexcept {
+    ENGINE_TRACE_FUNC();
     MaxHP = std::max(1.0f, std::isfinite(maxHp) ? maxHp : 100.0f);
     CurrentHP = MaxHP;
     m_FlashTimer = 0.0f;
     m_Dying = false;
     m_DissolveTimer = 0.0f;
+    if (!std::isfinite(maxHp) || maxHp < 1.0f) {
+        ENGINE_WARN("HealthComponent::ResetHealth clamped invalid maxHp={:.2f} -> {:.1f}", maxHp, MaxHP);
+    } else {
+        ENGINE_DEBUG("HealthComponent::ResetHealth on '{}' (MaxHP={:.1f})",
+                     GetGameObject() ? GetGameObject()->GetName() : "<unattached>", MaxHP);
+    }
 }
 
 void HealthComponent::OnPoolAcquire() {
+    ENGINE_TRACE_FUNC();
     ResetHealth(MaxHP);
     if (auto* go = GetGameObject()) {
         if (auto* sr = go->GetComponent<Engine::SpriteRenderer>()) {
@@ -43,10 +52,15 @@ void HealthComponent::OnPoolAcquire() {
         if (auto* col = go->GetComponent<Engine::Collider2D>()) {
             col->SetEnabled(true);
         }
+        ENGINE_DEBUG("HealthComponent::OnPoolAcquire restored '{}' (HP={:.1f}/{:.1f})",
+                     go->GetName(), CurrentHP, MaxHP);
+    } else {
+        ENGINE_WARN("HealthComponent::OnPoolAcquire called without owner GameObject");
     }
 }
 
 void HealthComponent::OnPoolRelease() {
+    ENGINE_TRACE_FUNC();
     m_FlashTimer = 0.0f;
     m_Dying = false;
     m_DissolveTimer = 0.0f;
@@ -61,23 +75,37 @@ bool HealthComponent::IsDying() const noexcept {
 }
 
 bool HealthComponent::ApplyDamage(const DamageEvent& evt) {
-    if (m_Dying || CurrentHP <= 0.0f || !std::isfinite(evt.Amount) || evt.Amount <= 0.0f) {
+    ENGINE_TRACE_FUNC();
+    auto* go = GetGameObject();
+    if (!std::isfinite(evt.Amount)) {
+        ENGINE_ERROR("HealthComponent::ApplyDamage rejected non-finite damage on '{}'",
+                     go ? go->GetName() : "<null>");
+        return false;
+    }
+    if (m_Dying || CurrentHP <= 0.0f || evt.Amount <= 0.0f) {
+        ENGINE_DEBUG("HealthComponent::ApplyDamage ignored on '{}' (dying={}, hp={:.1f}, amount={:.2f})",
+                     go ? go->GetName() : "<null>", m_Dying, CurrentHP, evt.Amount);
         return false;
     }
 
-    auto* go = GetGameObject();
     auto* status = go ? go->GetComponent<StatusEffectsComponent>() : nullptr;
     if (status && !evt.BypassInvuln && status->IsInvulnerable()) {
+        ENGINE_DEBUG("HealthComponent::ApplyDamage blocked by invulnerability on '{}'",
+                     go ? go->GetName() : "<null>");
         return false;
     }
 
     const float clampedDR = std::clamp(std::isfinite(DamageReduction) ? DamageReduction : 0.0f, 0.0f, 0.90f);
     const float finalDamage = evt.Amount * (1.0f - clampedDR);
     if (finalDamage <= 0.0f) {
+        ENGINE_DEBUG("HealthComponent::ApplyDamage mitigated to 0 on '{}'",
+                     go ? go->GetName() : "<null>");
         return false;
     }
 
     CurrentHP = std::max(0.0f, CurrentHP - finalDamage);
+    ENGINE_DEBUG("'{}' took {:.2f} damage (raw={:.2f}, DR={:.2f}, HP={:.1f}/{:.1f}, dot={})",
+                 go ? go->GetName() : "<null>", finalDamage, evt.Amount, clampedDR, CurrentHP, MaxHP, evt.IsDotTick);
 
     if (status) {
         if (evt.StunDuration > 0.0f) {
@@ -172,12 +200,17 @@ bool HealthComponent::ApplyDamage(const DamageEvent& evt) {
 }
 
 void HealthComponent::Update(float deltaTime) {
-    if (!std::isfinite(deltaTime) || deltaTime <= 0.0f) {
+    if (!std::isfinite(deltaTime)) {
+        ENGINE_WARN("HealthComponent::Update received non-finite deltaTime");
+        return;
+    }
+    if (deltaTime <= 0.0f) {
         return;
     }
 
     auto* go = GetGameObject();
     if (!go) {
+        ENGINE_WARN("HealthComponent::Update missing owner GameObject");
         return;
     }
 
@@ -220,12 +253,22 @@ void HealthComponent::Update(float deltaTime) {
 }
 
 void HealthComponent::BeginDeathSequence(const DamageEvent& evt) {
+    ENGINE_TRACE_FUNC();
     m_Dying = true;
     m_DissolveTimer = 0.0f;
 
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
-    if (go && scene) {
+    if (!go || !scene) {
+        ENGINE_WARN("HealthComponent::BeginDeathSequence missing GameObject or Scene");
+    } else {
+        if (go->GetTag() == Engine::EntityTag::Player) {
+            ENGINE_INFO("Player '{}' died -> beginning death sequence (fire={}, radiant={})",
+                        go->GetName(), evt.IsFire, evt.IsRadiant);
+        } else {
+            ENGINE_DEBUG("'{}' killed -> beginning death sequence (fire={}, radiant={}, dissolve={:.2f}s)",
+                         go->GetName(), evt.IsFire, evt.IsRadiant, DissolveDuration);
+        }
         // Spawn ground decal (ichor splatter or scorch mark)
         Engine::GroundDecal decal;
         decal.Position = go->GetTransform()->GetWorldPosition();
@@ -255,14 +298,18 @@ void HealthComponent::BeginDeathSequence(const DamageEvent& evt) {
 }
 
 void HealthComponent::FinishDeath() {
+    ENGINE_TRACE_FUNC();
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
     if (!go || !scene) {
+        ENGINE_ERROR("HealthComponent::FinishDeath aborted: missing GameObject or Scene");
         return;
     }
     if (!PoolKey.empty()) {
+        ENGINE_DEBUG("HealthComponent::FinishDeath releasing '{}' to pool '{}'", go->GetName(), PoolKey);
         scene->GetPoolManager().ReleaseToPool(PoolKey, go);
     } else if (DestroyOnDeath) {
+        ENGINE_DEBUG("HealthComponent::FinishDeath destroying '{}'", go->GetName());
         scene->DestroyGameObject(go);
     }
 }

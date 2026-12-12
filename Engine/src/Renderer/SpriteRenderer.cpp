@@ -59,7 +59,6 @@ SpriteRenderer::BillboardMode SpriteRenderer::GetBillboardMode() const {
 
 void SpriteRenderer::SetBillboardMode(BillboardMode mode) {
     m_BillboardMode = mode;
-    ENGINE_CORE_DEBUG("SpriteRenderer: SetBillboardMode {}", static_cast<int>(mode));
 }
 
 float SpriteRenderer::GetAlphaCutoff() const {
@@ -68,7 +67,6 @@ float SpriteRenderer::GetAlphaCutoff() const {
 
 void SpriteRenderer::SetAlphaCutoff(float cutoff) {
     m_AlphaCutoff = std::clamp(cutoff, 0.0f, 1.0f);
-    ENGINE_CORE_TRACE("SpriteRenderer: SetAlphaCutoff {:.2f}", m_AlphaCutoff);
 }
 
 bool SpriteRenderer::GetCastShadows() const {
@@ -77,7 +75,6 @@ bool SpriteRenderer::GetCastShadows() const {
 
 void SpriteRenderer::SetCastShadows(bool castShadows) {
     m_CastShadows = castShadows;
-    ENGINE_CORE_TRACE("SpriteRenderer: SetCastShadows {}", castShadows);
 }
 
 bool SpriteRenderer::GetReceiveLighting() const {
@@ -86,7 +83,6 @@ bool SpriteRenderer::GetReceiveLighting() const {
 
 void SpriteRenderer::SetReceiveLighting(bool receiveLighting) {
     m_ReceiveLighting = receiveLighting;
-    ENGINE_CORE_TRACE("SpriteRenderer: SetReceiveLighting {}", receiveLighting);
 }
 
 float SpriteRenderer::GetEmissive() const {
@@ -95,7 +91,6 @@ float SpriteRenderer::GetEmissive() const {
 
 void SpriteRenderer::SetEmissive(float emissive) {
     m_Emissive = std::clamp(emissive, 0.0f, 5.0f);
-    ENGINE_CORE_TRACE("SpriteRenderer: SetEmissive {:.2f}", m_Emissive);
 }
 
 float SpriteRenderer::GetWindSwayWeight() const {
@@ -170,6 +165,7 @@ void SpriteRenderer::SetFlashColor(const glm::vec3& rgb) {
 
 glm::vec3 SpriteRenderer::GetFlashColor() const {
     if (!std::isfinite(m_FlashColorMode)) {
+        ENGINE_CORE_WARN("SpriteRenderer::GetFlashColor: Non-finite FlashColorMode; returning white");
         return glm::vec3(1.0f, 1.0f, 1.0f);
     }
     // Negative presets (-1: Pure White, -2: Crimson, -3: Spectral Blue, -4: Divine Gold)

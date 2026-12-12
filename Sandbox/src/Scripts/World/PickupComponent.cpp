@@ -16,6 +16,7 @@
 #include <Engine/Scene/Prefab.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/ECS/Transform.h>
+#include <Engine/Utils/Logger.h>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -81,7 +82,11 @@ const Sandbox::PickupSpec& PickupComponent::GetSpec(PickupKind kind) noexcept {
         }
     } };
     const size_t idx = static_cast<size_t>(kind);
-    return kSpecs[idx < kSpecs.size() ? idx : 0u];
+    if (idx >= kSpecs.size()) {
+        ENGINE_WARN("PickupComponent::GetSpec unknown kind={}, falling back to WoodLog", static_cast<int>(kind));
+        return kSpecs[0];
+    }
+    return kSpecs[idx];
 }
 
 Engine::GameObject* PickupComponent::SpawnPickup(Engine::Scene& scene,
@@ -89,6 +94,7 @@ Engine::GameObject* PickupComponent::SpawnPickup(Engine::Scene& scene,
                                                  const glm::vec3& originPos,
                                                  const glm::vec2& scatterVelXZ,
                                                  float launchVerticalVel) {
+    ENGINE_TRACE_FUNC();
     const auto& spec = GetSpec(kind);
     static std::array<std::shared_ptr<Engine::Prefab>, 3> s_Prefabs;
     const size_t specIdx = static_cast<size_t>(kind) < 3u ? static_cast<size_t>(kind) : 0u;
@@ -123,13 +129,19 @@ Engine::GameObject* PickupComponent::SpawnPickup(Engine::Scene& scene,
         } else if (kind == PickupKind::WoodLog) {
             prewarmCount = 16u;
         }
+        ENGINE_DEBUG("PickupComponent: Prewarming pool '{}' with {} instances", spec.PoolName, prewarmCount);
         poolMgr.PrewarmPool(spec.PoolName, *s_Prefabs[specIdx], prewarmCount);
     }
 
     const glm::vec3 spawnPos{ originPos.x, std::max(0.15f, originPos.y), originPos.z };
     Engine::GameObject* go = poolMgr.AcquirePooled(spec.PoolName, *s_Prefabs[specIdx], spawnPos);
     if (!go) {
+        ENGINE_WARN("PickupComponent::SpawnPickup pool '{}' unavailable; creating unpooled '{}'", spec.PoolName, spec.Name);
         go = scene.CreateGameObject(spec.Name);
+        if (!go) {
+            ENGINE_ERROR("PickupComponent::SpawnPickup failed to create GameObject '{}'", spec.Name);
+            return nullptr;
+        }
         go->AddComponent<Engine::SpriteRenderer>();
         go->AddComponent<Engine::Rigidbody2D>();
         go->AddComponent<Engine::CircleCollider2D>();
@@ -141,6 +153,9 @@ Engine::GameObject* PickupComponent::SpawnPickup(Engine::Scene& scene,
     go->GetTransform()->scale = spec.Scale;
 
     auto pickupTexture = Engine::ResourceManager::Load<Engine::Texture>(spec.TexturePath);
+    if (!pickupTexture) {
+        ENGINE_WARN("PickupComponent::SpawnPickup failed to load texture '{}'", spec.TexturePath);
+    }
     if (auto* sr = go->GetComponent<Engine::SpriteRenderer>()) {
         sr->SetBillboardMode(Engine::SpriteRenderer::BillboardMode::ViewPlane);
         sr->SetColor(spec.Tint);
@@ -178,15 +193,19 @@ Engine::GameObject* PickupComponent::SpawnPickup(Engine::Scene& scene,
     pickup->HealAmount = spec.DefaultHealAmount;
     pickup->m_Age = 0.0f;
     pickup->m_Collected = false;
+    ENGINE_DEBUG("PickupComponent: Spawned '{}' (kind={}) at ({:.2f}, {:.2f}, {:.2f})",
+                 spec.Name, static_cast<int>(kind), spawnPos.x, spawnPos.y, spawnPos.z);
     return go;
 }
 
 void PickupComponent::OnPoolAcquire() {
+    ENGINE_TRACE_FUNC();
     m_Age = 0.0f;
     m_Collected = false;
 }
 
 void PickupComponent::OnPoolRelease() {
+    ENGINE_TRACE_FUNC();
     m_Collected = true;
 }
 
@@ -260,6 +279,8 @@ void PickupComponent::OnTriggerEnter2D(Engine::GameObject* other) {
     }
 
     m_Collected = true;
+    ENGINE_INFO("PickupComponent: Player collected '{}' (kind={}, amount={}, secondary={}, heal={:.1f})",
+                spec.Name, static_cast<int>(Kind), Amount, SecondaryAmount, HealAmount);
     if (auto* go = GetGameObject()) {
         if (auto* scene = go->GetScene()) {
             if (go->IsPooled()) {
@@ -267,6 +288,8 @@ void PickupComponent::OnTriggerEnter2D(Engine::GameObject* other) {
             } else {
                 scene->DestroyGameObject(go);
             }
+        } else {
+            ENGINE_WARN("PickupComponent::OnTriggerEnter2D collected without active scene for cleanup");
         }
     }
 }

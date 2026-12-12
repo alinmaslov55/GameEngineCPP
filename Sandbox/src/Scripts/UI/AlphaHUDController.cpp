@@ -23,6 +23,7 @@
 #include <Engine/UI/Widgets/UIMinimapComponent.h>
 #include <Engine/UI/Widgets/UIPanel.h>
 #include <Engine/UI/Widgets/UIRadialWheelComponent.h>
+#include <Engine/Utils/Logger.h>
 #include <glm/glm.hpp>
 
 #include <algorithm>
@@ -135,12 +136,14 @@ void AlphaHUDController::Update(float deltaTime) {
                 if (!m_LastHasBoss) {
                     m_LastHasBoss = true;
                     m_BossLabel->text = "APEX WENDIGO";
+                    ENGINE_DEBUG("AlphaHUD: Active boss bar shown for '{}'", boss->GetName());
                 }
             } else if (m_LastHasBoss) {
                 m_LastHasBoss = false;
                 m_BossBar->fillAmount = 0.0f;
                 m_BossBar->color = { 0.0f, 0.0f, 0.0f, 0.0f };
                 m_BossLabel->text.clear();
+                ENGINE_DEBUG("AlphaHUD: Active boss bar cleared");
             }
         }
     }
@@ -268,16 +271,22 @@ void AlphaHUDController::Update(float deltaTime) {
         m_SummaryOverlay.Victory = victory;
         m_SummaryOverlay.OnRetry = [this]() { TriggerRetryRun(); };
         m_SummaryOverlay.OnReturnToSanctuary = [this]() { TriggerReturnToSanctuary(); };
+        ENGINE_INFO("AlphaHUD: Triggering RunSummaryOverlay (victory={}, elapsed={:.1f}s, slain={}, domino={}, ashes={})",
+                    victory, elapsed, session.EnemiesSlain, session.DominoKills, static_cast<unsigned long long>(ashes));
         m_SummaryOverlay.Open(*scene);
     }
 }
 
 void AlphaHUDController::TriggerRetryRun() {
+    ENGINE_TRACE_FUNC();
+    ENGINE_INFO("AlphaHUD: Triggering retry run");
     CloseSummary();
     RunTransitionService::StartNewRun(0.45f);
 }
 
 void AlphaHUDController::TriggerReturnToSanctuary() {
+    ENGINE_TRACE_FUNC();
+    ENGINE_INFO("AlphaHUD: Saving and returning to Sanctuary from run summary");
     CloseSummary();
     auto& session = RunSessionManager::Get();
     session.SaveCurrentGame(nullptr);
@@ -286,13 +295,19 @@ void AlphaHUDController::TriggerReturnToSanctuary() {
 }
 
 void AlphaHUDController::OnDestroy() {
+    ENGINE_TRACE_FUNC();
     CloseSummary();
 }
 
 void AlphaHUDController::BuildHUD() {
+    ENGINE_TRACE_FUNC();
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
-    if (!scene || m_Built) {
+    if (m_Built) {
+        return;
+    }
+    if (!scene) {
+        ENGINE_WARN("AlphaHUDController::BuildHUD skipped: no active scene");
         return;
     }
     m_Built = true;
@@ -390,6 +405,7 @@ void AlphaHUDController::BuildHUD() {
 
     m_PromptLabel = makeLabel("HUD_Prompt", Engine::UIAnchor::BottomCenter, { 0.5f, 0.0f },
                               { 0.0f, 96.0f }, "", 0.85f, 102);
+    ENGINE_DEBUG("AlphaHUD: Built HUD widgets and minimap fog system");
 }
 
 const char* AlphaHUDController::PhaseToString(NightPhase phase) noexcept {
@@ -412,6 +428,10 @@ WaveDirectorComponent* AlphaHUDController::FindWaveDirector(Engine::Scene& scene
 }
 
 void AlphaHUDController::CloseSummary() {
+    ENGINE_TRACE_FUNC();
+    if (m_SummaryOverlay.IsOpen()) {
+        ENGINE_DEBUG("AlphaHUD: Closing RunSummaryOverlay");
+    }
     auto* go = GetGameObject();
     m_SummaryOverlay.Close(go ? go->GetScene() : nullptr);
 }

@@ -18,6 +18,7 @@
 #include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/ECS/Transform.h>
+#include <Engine/Utils/Logger.h>
 #include <glm/glm.hpp>
 
 #include <algorithm>
@@ -27,8 +28,13 @@
 namespace Sandbox {
 
 void KineticBowlingComponent::Launch(float durationSec) noexcept {
+    ENGINE_TRACE_FUNC();
     if (std::isfinite(durationSec) && durationSec > 0.0f) {
         m_LaunchedTimer = std::max(m_LaunchedTimer, durationSec);
+        ENGINE_DEBUG("KineticBowlingComponent launched '{}' for {:.2f}s (timer={:.2f}s)",
+                     GetGameObject() ? GetGameObject()->GetName() : "<null>", durationSec, m_LaunchedTimer);
+    } else {
+        ENGINE_WARN("KineticBowlingComponent::Launch ignored invalid duration={:.2f}", durationSec);
     }
 }
 
@@ -46,7 +52,11 @@ bool KineticBowlingComponent::IsLaunched() const noexcept {
 }
 
 void KineticBowlingComponent::Update(float deltaTime) {
-    if (!std::isfinite(deltaTime) || deltaTime <= 0.0f) {
+    if (!std::isfinite(deltaTime)) {
+        ENGINE_WARN("KineticBowlingComponent::Update received non-finite deltaTime");
+        return;
+    }
+    if (deltaTime <= 0.0f) {
         return;
     }
     if (m_LaunchedTimer > 0.0f) {
@@ -108,7 +118,10 @@ void KineticBowlingComponent::OnCollisionEnter2D(const Engine::Collision2DInfo& 
 }
 
 void KineticBowlingComponent::TriggerPlayerMicroFeedback(Engine::Scene* scene, float trauma01, const glm::vec2& kickXZ) {
-    if (!scene) return;
+    if (!scene) {
+        ENGINE_WARN("KineticBowlingComponent::TriggerPlayerMicroFeedback missing Scene");
+        return;
+    }
     if (auto* player = Sandbox::SceneContext::GetPlayer(*scene)) {
         if (auto* cam = player->GetComponent<Engine::CameraComponent>()) {
             cam->AddTrauma(trauma01, kickXZ);
@@ -120,7 +133,10 @@ void KineticBowlingComponent::HandleEnemyDomino(Engine::GameObject* self,
                                                 Engine::GameObject* other,
                                                 float selfMass,
                                                 const Engine::Collision2DInfo& info) {
+    ENGINE_TRACE_FUNC();
     const float collateralDamage = CollateralDamageFactor * selfMass * info.ApproachSpeed;
+    ENGINE_DEBUG("Bowling domino impact: '{}' -> '{}' (speed={:.2f}, dmg={:.1f})",
+                 self->GetName(), other->GetName(), info.ApproachSpeed, collateralDamage);
 
     Sandbox::ApplyImpactDamage(self, other, collateralDamage, 0.25f);
     const glm::vec2 pushDir = Sandbox::SafeNormalizeXZ(info.NormalXZ);
@@ -146,7 +162,10 @@ void KineticBowlingComponent::HandleEnemyDomino(Engine::GameObject* self,
 void KineticBowlingComponent::HandleWallSlam(Engine::GameObject* self,
                                              Engine::GameObject* other,
                                              const Engine::Collision2DInfo& info) {
+    ENGINE_TRACE_FUNC();
     const float wallDamage = WallSlamBaseDamage + 1.5f * info.ApproachSpeed;
+    ENGINE_DEBUG("Bowling wall slam: '{}' into '{}' (speed={:.2f}, dmg={:.1f})",
+                 self->GetName(), other->GetName(), info.ApproachSpeed, wallDamage);
     Sandbox::ApplyImpactDamage(self, other, wallDamage, WallSlamStunDuration, { 0.0f, 0.0f }, false);
     Sandbox::ApplyImpactDamage(other, self, wallDamage * 0.5f, 0.0f, { 0.0f, 0.0f }, false);
     if (auto* otherSS = other->GetComponent<Engine::SquashStretchComponent>()) {
@@ -159,9 +178,11 @@ void KineticBowlingComponent::HandleWallSlam(Engine::GameObject* self,
 void KineticBowlingComponent::HandleBarricadeImpact(Engine::GameObject* self,
                                                     Engine::GameObject* barricade,
                                                     const Engine::Collision2DInfo& info) {
+    ENGINE_TRACE_FUNC();
     const float structDamage = BarricadeStructureDamage + 2.5f * info.ApproachSpeed;
     auto* barricadeHealth = barricade->GetComponent<HealthComponent>();
     if (!barricadeHealth) {
+        ENGINE_WARN("Bowling barricade impact skipped: '{}' lacks HealthComponent", barricade->GetName());
         return;
     }
 
@@ -172,6 +193,8 @@ void KineticBowlingComponent::HandleBarricadeImpact(Engine::GameObject* self,
     evt.Source = self;
     evt.ImpulseXZ = impactDir;
     barricadeHealth->ApplyDamage(evt);
+    ENGINE_DEBUG("Bowling barricade impact: '{}' hit '{}' (speed={:.2f}, dmg={:.1f}, destroyed={})",
+                 self->GetName(), barricade->GetName(), info.ApproachSpeed, structDamage, (wasAlive && !barricadeHealth->IsAlive()));
     if (wasAlive && !barricadeHealth->IsAlive()) {
         if (!barricadeHealth->OnKilled) {
             SpawnBarricadeSplinters(barricade, info);
@@ -187,11 +210,14 @@ void KineticBowlingComponent::HandleBarricadeImpact(Engine::GameObject* self,
 }
 
 void KineticBowlingComponent::SpawnBarricadeSplinters(Engine::GameObject* barricade, const Engine::Collision2DInfo& info) {
+    ENGINE_TRACE_FUNC();
     auto* scene = barricade ? barricade->GetScene() : nullptr;
     auto* bTransform = barricade ? barricade->GetTransform() : nullptr;
     if (!scene || !bTransform) {
+        ENGINE_ERROR("SpawnBarricadeSplinters aborted: missing Scene or Transform");
         return;
     }
+    ENGINE_DEBUG("Spawning {} barricade splinters from '{}'", BarricadeSplinterCount, barricade->GetName());
     SplinterProjectileComponent::SpawnBurst(
         *scene,
         bTransform->GetWorldPosition(),

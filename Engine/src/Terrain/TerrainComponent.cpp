@@ -47,6 +47,12 @@ TerrainComponent::TerrainComponent(float width,
       m_Depth(std::isfinite(depth) ? std::max(depth, 0.5f) : 20.0f),
       m_SplatWidth(std::clamp(splatWidth, 4u, 2048u)),
       m_SplatHeight(std::clamp(splatHeight, 4u, 2048u)) {
+    ENGINE_CORE_TRACE_FUNC();
+    if (!std::isfinite(width) || !std::isfinite(depth) || width < 0.5f || depth < 0.5f ||
+        splatWidth != m_SplatWidth || splatHeight != m_SplatHeight) {
+        ENGINE_CORE_WARN("TerrainComponent: Adjusted constructor bounds ({:.2f}x{:.2f}m, {}x{} -> {:.2f}x{:.2f}m, {}x{})",
+                         width, depth, splatWidth, splatHeight, m_Width, m_Depth, m_SplatWidth, m_SplatHeight);
+    }
     for (uint32_t i = 0; i < MaxLayers; ++i) {
         m_Layers[i].Glossiness = DefaultLayerGlossiness(i);
     }
@@ -63,7 +69,10 @@ float TerrainComponent::GetWidth() const {
 }
 
 void TerrainComponent::SetWidth(float width) {
-    if (!std::isfinite(width)) return;
+    if (!std::isfinite(width)) {
+        ENGINE_CORE_WARN("TerrainComponent::SetWidth ignored non-finite width");
+        return;
+    }
     m_Width = std::max(width, 0.5f);
 }
 
@@ -72,7 +81,10 @@ float TerrainComponent::GetDepth() const {
 }
 
 void TerrainComponent::SetDepth(float depth) {
-    if (!std::isfinite(depth)) return;
+    if (!std::isfinite(depth)) {
+        ENGINE_CORE_WARN("TerrainComponent::SetDepth ignored non-finite depth");
+        return;
+    }
     m_Depth = std::max(depth, 0.5f);
 }
 
@@ -85,6 +97,7 @@ uint32_t TerrainComponent::GetSplatHeight() const {
 }
 
 void TerrainComponent::ResizeSplatmap(uint32_t newWidth, uint32_t newHeight) {
+    ENGINE_CORE_TRACE_FUNC();
     newWidth = std::clamp(newWidth, 4u, 2048u);
     newHeight = std::clamp(newHeight, 4u, 2048u);
     if (newWidth == m_SplatWidth && newHeight == m_SplatHeight) {
@@ -129,7 +142,10 @@ float TerrainComponent::GetBlendSharpness() const {
 }
 
 void TerrainComponent::SetBlendSharpness(float sharpness) {
-    if (!std::isfinite(sharpness)) return;
+    if (!std::isfinite(sharpness)) {
+        ENGINE_CORE_WARN("TerrainComponent::SetBlendSharpness ignored non-finite value");
+        return;
+    }
     m_BlendSharpness = std::clamp(sharpness, 0.0f, 1.0f);
 }
 
@@ -138,7 +154,10 @@ float TerrainComponent::GetEdgeDarkening() const {
 }
 
 void TerrainComponent::SetEdgeDarkening(float darkening) {
-    if (!std::isfinite(darkening)) return;
+    if (!std::isfinite(darkening)) {
+        ENGINE_CORE_WARN("TerrainComponent::SetEdgeDarkening ignored non-finite value");
+        return;
+    }
     m_EdgeDarkening = std::clamp(darkening, 0.0f, 0.5f);
 }
 
@@ -161,11 +180,17 @@ void TerrainComponent::SetLayerTexturePath(uint32_t layerIndex, const std::strin
 void TerrainComponent::SetLayerHeightMapPath(uint32_t layerIndex, const std::string& path) {
     TerrainHelpers::SetLayerHeightMapPath(m_Layers, layerIndex, path);
     m_LayerSetHashDirty = true;
+    if (layerIndex < MaxLayers) {
+        ENGINE_CORE_DEBUG("TerrainComponent: Set layer {} height map path '{}'", layerIndex, path);
+    }
 }
 
 void TerrainComponent::SetLayerNormalMapPath(uint32_t layerIndex, const std::string& path) {
     TerrainHelpers::SetLayerNormalMapPath(m_Layers, layerIndex, path);
     m_LayerSetHashDirty = true;
+    if (layerIndex < MaxLayers) {
+        ENGINE_CORE_DEBUG("TerrainComponent: Set layer {} normal map path '{}'", layerIndex, path);
+    }
 }
 
 void TerrainComponent::SetLayerTilingScale(uint32_t layerIndex, float tilingScale) {
@@ -277,6 +302,10 @@ void TerrainComponent::MarkDirtyRect(uint32_t minX, uint32_t minY, uint32_t maxX
 }
 
 void TerrainComponent::FillLayer(uint32_t layerIndex) {
+    ENGINE_CORE_TRACE_FUNC();
+    if (layerIndex >= MaxLayers) {
+        ENGINE_CORE_WARN("TerrainComponent::FillLayer: Layer index {} out of range; clamping to {}", layerIndex, MaxLayers - 1u);
+    }
     const uint32_t clampedLayer = std::min(layerIndex, MaxLayers - 1u);
     std::fill(m_SplatData.begin(), m_SplatData.end(), static_cast<uint8_t>(0));
     std::fill(m_SplatData1.begin(), m_SplatData1.end(), static_cast<uint8_t>(0));
@@ -310,6 +339,9 @@ void TerrainComponent::SetSplatTexel(uint32_t px, uint32_t pz, const glm::u8vec4
 void TerrainComponent::SetSplatTexel8(uint32_t px, uint32_t pz, const std::array<uint8_t, MaxLayers>& weights) {
     if (TerrainHelpers::WriteSplatTexel8(m_SplatData, m_SplatData1, m_SplatWidth, m_SplatHeight, px, pz, weights)) {
         MarkDirtyRect(px, pz, px, pz, true);
+    } else {
+        ENGINE_CORE_WARN("TerrainComponent::SetSplatTexel8: Coordinates ({}, {}) out of bounds ({}x{})",
+                         px, pz, m_SplatWidth, m_SplatHeight);
     }
 }
 
@@ -514,6 +546,8 @@ void TerrainComponent::PaintWorldSegment(const glm::vec2& startXZ,
         !std::isfinite(endXZ.x) || !std::isfinite(endXZ.y) ||
         !std::isfinite(radiusWorld) || radiusWorld <= 0.0f ||
         !std::isfinite(falloff) || !std::isfinite(strength) || strength <= 0.0f) {
+        ENGINE_CORE_WARN("TerrainComponent::PaintWorldSegment ignored invalid params (layer={}, radius={:.2f}, strength={:.2f})",
+                         layerIndex, radiusWorld, strength);
         return;
     }
     const float segLen = glm::length(endXZ - startXZ);
@@ -525,6 +559,8 @@ void TerrainComponent::PaintWorldSegment(const glm::vec2& startXZ,
         const glm::vec2 pt = glm::mix(startXZ, endXZ, t);
         PaintWorldBrush(pt.x, pt.y, terrainOrigin, terrainScale, layerIndex, radiusWorld, falloff, strength);
     }
+    ENGINE_CORE_TRACE("TerrainComponent::PaintWorldSegment: Painted layer={} across {} step(s) (r={:.2f})",
+                      layerIndex, steps + 1, radiusWorld);
 }
 
 SurfaceSample TerrainComponent::SampleSurfaceAtXZ(float worldX,
@@ -552,14 +588,20 @@ SurfaceSample TerrainComponent::SampleSurfaceAtXZ(float worldX,
 }
 
 bool TerrainComponent::SaveSplatmapToPNG(const std::string& resolvedFilepath) {
+    ENGINE_CORE_TRACE_FUNC();
     if (resolvedFilepath.empty() || m_SplatData.empty()) {
+        ENGINE_CORE_WARN("TerrainComponent::SaveSplatmapToPNG skipped: empty filepath or splat data");
         return false;
     }
 
     std::error_code ec;
     const auto parentDir = std::filesystem::path(resolvedFilepath).parent_path();
     if (!parentDir.empty() && !std::filesystem::exists(parentDir, ec)) {
-        std::filesystem::create_directories(parentDir, ec);
+        if (!std::filesystem::create_directories(parentDir, ec) && ec) {
+            ENGINE_CORE_ERROR("TerrainComponent::SaveSplatmapToPNG: Failed to create directory '{}': {}",
+                              parentDir.string(), ec.message());
+            return false;
+        }
     }
 
     // Encode normalized 4-layer weights (w0+w1+w2+w3 == 255) as 100% opaque RGBA (R=w0, G=w1, B=w2, A=255)
@@ -603,8 +645,10 @@ bool TerrainComponent::SaveSplatmapToPNG(const std::string& resolvedFilepath) {
             ENGINE_CORE_ERROR("TerrainComponent::SaveSplatmapToPNG: Failed to write secondary splatmap '{}'", secondaryPath.string());
             return false;
         }
+        ENGINE_CORE_DEBUG("TerrainComponent: Saved companion secondary splatmap '{}'", secondaryPath.string());
     } else if (std::filesystem::exists(secondaryPath, ec)) {
         std::filesystem::remove(secondaryPath, ec);
+        ENGINE_CORE_DEBUG("TerrainComponent: Removed unused secondary splatmap '{}'", secondaryPath.string());
     }
 
     m_HasUnsavedMemoryEdits = false;
@@ -613,7 +657,9 @@ bool TerrainComponent::SaveSplatmapToPNG(const std::string& resolvedFilepath) {
 }
 
 bool TerrainComponent::LoadSplatmapFromPNG(const std::string& resolvedFilepath) {
+    ENGINE_CORE_TRACE_FUNC();
     if (resolvedFilepath.empty()) {
+        ENGINE_CORE_WARN("TerrainComponent::LoadSplatmapFromPNG skipped: empty filepath");
         return false;
     }
 
@@ -648,6 +694,10 @@ bool TerrainComponent::LoadSplatmapFromPNG(const std::string& resolvedFilepath) 
     m_SplatData1.assign(byteCount, 0u);
 
     const bool useSecondary = (secPixels != nullptr && w1 == w && h1 == h);
+    if (secPixels != nullptr && !useSecondary) {
+        ENGINE_CORE_WARN("TerrainComponent::LoadSplatmapFromPNG: Companion '{}' dimension mismatch ({}x{} vs {}x{}); ignoring",
+                         secondaryPath.string(), w1, h1, w, h);
+    }
 
     for (size_t idx = 0; idx < byteCount; idx += 4u) {
         const int r = pixels[idx + 0];
@@ -691,6 +741,8 @@ bool TerrainComponent::LoadSplatmapFromPNG(const std::string& resolvedFilepath) 
     m_GpuSplatTexture1.reset();
     MarkDirtyRect(0, 0, m_SplatWidth - 1u, m_SplatHeight - 1u, false);
     m_HasUnsavedMemoryEdits = false;
+    ENGINE_CORE_INFO("TerrainComponent: Loaded {}x{} splatmap PNG from '{}' (secondaryLayers4to7={})",
+                     m_SplatWidth, m_SplatHeight, resolvedFilepath, useSecondary);
     return true;
 }
 
@@ -733,7 +785,10 @@ bool TerrainComponent::DecodeRGBABase64(const std::string& base64Data,
                                         uint32_t width,
                                         uint32_t height,
                                         std::vector<uint8_t>& outRgbaData) {
+    ENGINE_CORE_TRACE_FUNC();
     if (width == 0 || height == 0 || base64Data.empty()) {
+        ENGINE_CORE_WARN("TerrainComponent::DecodeRGBABase64 skipped: invalid dims ({}x{}) or empty payload",
+                         width, height);
         return false;
     }
 
@@ -775,6 +830,7 @@ std::string TerrainComponent::EncodeSplatBase64() const {
 }
 
 bool TerrainComponent::DecodeSplatBase64(const std::string& base64Data, uint32_t width, uint32_t height) {
+    ENGINE_CORE_TRACE_FUNC();
     if (width < 4u || height < 4u || width > 2048u || height > 2048u) {
         ENGINE_CORE_ERROR("TerrainComponent::DecodeSplatBase64: Invalid dimensions {}x{} (must be in [4, 2048])", width, height);
         return false;
@@ -802,6 +858,7 @@ std::string TerrainComponent::EncodeSplat1Base64() const {
 }
 
 bool TerrainComponent::DecodeSplat1Base64(const std::string& base64Data, uint32_t width, uint32_t height) {
+    ENGINE_CORE_TRACE_FUNC();
     if (width < 4u || height < 4u || width > 2048u || height > 2048u) {
         ENGINE_CORE_ERROR("TerrainComponent::DecodeSplat1Base64: Invalid dimensions {}x{} (must be in [4, 2048])", width, height);
         return false;
@@ -812,11 +869,15 @@ bool TerrainComponent::DecodeSplat1Base64(const std::string& base64Data, uint32_
         return false;
     }
     if (width != m_SplatWidth || height != m_SplatHeight) {
+        ENGINE_CORE_ERROR("TerrainComponent::DecodeSplat1Base64: Dimension mismatch ({}x{} vs primary {}x{})",
+                          width, height, m_SplatWidth, m_SplatHeight);
         return false;
     }
     m_SplatData1 = std::move(decoded);
     m_GpuSplatTexture1.reset();
     MarkDirtyRect(0, 0, m_SplatWidth - 1u, m_SplatHeight - 1u, true);
+    ENGINE_CORE_DEBUG("TerrainComponent: Decoded base64 secondary splatmap ({} bytes, {}x{})",
+                      m_SplatData1.size(), m_SplatWidth, m_SplatHeight);
     return true;
 }
 
@@ -846,6 +907,8 @@ const std::shared_ptr<Texture>& TerrainComponent::SyncRgbaGpuTexture(std::shared
             /*repeatWrap=*/false
         );
         inOutGpuDirty = false;
+        ENGINE_CORE_TRACE("TerrainComponent: Allocated GPU splat texture ID {} ({}x{})",
+                          gpuTex->GetRendererID(), splatWidth, splatHeight);
         return gpuTex;
     }
 
@@ -870,6 +933,8 @@ const std::shared_ptr<Texture>& TerrainComponent::SyncRgbaGpuTexture(std::shared
             gpuTex->SetSubData(minX, minY, subW, subH, uploadScratch.data());
         }
         inOutGpuDirty = false;
+        ENGINE_CORE_TRACE("TerrainComponent: Uploaded dirty splat rect ({}, {}, {}x{}) to GPU texture ID {}",
+                          minX, minY, subW, subH, gpuTex->GetRendererID());
     }
 
     return gpuTex;

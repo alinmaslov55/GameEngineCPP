@@ -19,8 +19,11 @@ namespace Engine::Serialization {
 
 namespace {
 
-void DeserializeSingleUIPanel(GameObject* go, const json& panelJson) {
-    if (!panelJson.is_object()) return;
+void DeserializeSingleUIPanel(GameObject* go, const json& panelJson, const std::string& name) {
+    if (!panelJson.is_object()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeUIPanels: Expected JSON object for '{}'", name);
+        return;
+    }
     glm::vec2 pos = panelJson.contains("Position") ? AsVec2(panelJson["Position"]) : glm::vec2(0.0f);
     glm::vec2 sz  = panelJson.contains("Size") ? AsVec2(panelJson["Size"]) : glm::vec2(100.0f, 100.0f);
     glm::vec4 col = panelJson.contains("Color") ? AsVec4(panelJson["Color"], glm::vec4(1.0f)) : glm::vec4(1.0f);
@@ -30,6 +33,9 @@ void DeserializeSingleUIPanel(GameObject* go, const json& panelJson) {
         std::string texPath = panelJson["TexturePath"].get<std::string>();
         if (!texPath.empty()) {
             panel->texture = ResourceManager::Load<Texture>(texPath);
+            if (!panel->texture) {
+                ENGINE_CORE_WARN("SceneSerializer::DeserializeUIPanels: Failed to load texture '{}' on '{}'", texPath, name);
+            }
         }
     }
     panel->useRectTransform = panelJson.value("UseRectTransform", false);
@@ -50,10 +56,15 @@ void DeserializeSingleUIPanel(GameObject* go, const json& panelJson) {
     }
     panel->fillAmount = panelJson.value("FillAmount", 1.0f);
     panel->invertFill = panelJson.value("InvertFill", false);
+    ENGINE_CORE_TRACE("SceneSerializer: Restored UIPanel on '{}' (UseRectTransform={}, RenderMode={})",
+                      name, panel->useRectTransform, static_cast<int>(panel->renderMode));
 }
 
-void DeserializeSingleUILabel(GameObject* go, const json& labelJson) {
-    if (!labelJson.is_object()) return;
+void DeserializeSingleUILabel(GameObject* go, const json& labelJson, const std::string& name) {
+    if (!labelJson.is_object()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeUILabels: Expected JSON object for '{}'", name);
+        return;
+    }
     std::string text = labelJson.value("Text", "");
     glm::vec2 pos = labelJson.contains("Position") ? AsVec2(labelJson["Position"]) : glm::vec2(0.0f);
 
@@ -85,11 +96,17 @@ void DeserializeSingleUILabel(GameObject* go, const json& labelJson) {
             }
         }
 
-        if (!font && !bmFontPath.empty() && std::filesystem::exists(bmFontPath)) {
-            font = Font::LoadBMFont(bmFontPath);
-            if (font && !cacheKey.empty()) {
-                std::lock_guard<std::mutex> lock(s_FontCacheMutex);
-                s_FontCache[cacheKey] = font;
+        if (!font && !bmFontPath.empty()) {
+            if (std::filesystem::exists(bmFontPath)) {
+                font = Font::LoadBMFont(bmFontPath);
+                if (!font) {
+                    ENGINE_CORE_WARN("SceneSerializer::DeserializeUILabels: Failed to load BMFont '{}' on '{}'", bmFontPath, name);
+                } else if (!cacheKey.empty()) {
+                    std::lock_guard<std::mutex> lock(s_FontCacheMutex);
+                    s_FontCache[cacheKey] = font;
+                }
+            } else {
+                ENGINE_CORE_WARN("SceneSerializer::DeserializeUILabels: BMFont file '{}' not found for '{}'", bmFontPath, name);
             }
         }
 
@@ -97,6 +114,9 @@ void DeserializeSingleUILabel(GameObject* go, const json& labelJson) {
             font = std::make_shared<Font>();
             if (!atlasPath.empty()) {
                 font->atlasTexture = ResourceManager::Load<Texture>(atlasPath);
+                if (!font->atlasTexture) {
+                    ENGINE_CORE_WARN("SceneSerializer::DeserializeUILabels: Failed to load atlas texture '{}' on '{}'", atlasPath, name);
+                }
             }
             if (fontJson.contains("Characters") && fontJson["Characters"].is_array()) {
                 for (const auto& chJson : fontJson["Characters"]) {
@@ -152,6 +172,8 @@ void DeserializeSingleUILabel(GameObject* go, const json& labelJson) {
         label->rectTransform.ZOrder = rtJson.value("ZOrder", 0);
         label->rectTransform.IgnoreSafeArea = rtJson.value("IgnoreSafeArea", false);
     }
+    ENGINE_CORE_TRACE("SceneSerializer: Restored UILabel on '{}' (HasFont={}, UseRectTransform={})",
+                      name, font != nullptr, label->useRectTransform);
 }
 
 } // namespace
@@ -191,6 +213,7 @@ void SerializeUIPanels(const GameObject* go, json& compsJson) {
         panelsJson.push_back(std::move(panelJson));
     }
     compsJson["UIPanels"] = std::move(panelsJson);
+    ENGINE_CORE_TRACE("SceneSerializer: Serialized {} UIPanel(s) on '{}'", uiPanels.size(), go->GetName());
 }
 
 void SerializeUIButtonComponent(const GameObject* go, json& compsJson) {
@@ -211,6 +234,7 @@ void SerializeUIButtonComponent(const GameObject* go, json& compsJson) {
         {"LeftNeighborUUID", btn->LeftNeighborUUID},
         {"RightNeighborUUID", btn->RightNeighborUUID}
     };
+    ENGINE_CORE_TRACE("SceneSerializer: Serialized UIButtonComponent on '{}'", go->GetName());
 }
 
 void SerializeUIMinimapComponent(const GameObject* go, json& compsJson) {
@@ -240,6 +264,7 @@ void SerializeUIMinimapComponent(const GameObject* go, json& compsJson) {
         minimapJson["FrameTexturePath"] = ResourceManager::ToRelativePath(minimap->frameTexture->GetFilepath());
     }
     compsJson["UIMinimapComponent"] = std::move(minimapJson);
+    ENGINE_CORE_TRACE("SceneSerializer: Serialized UIMinimapComponent on '{}'", go->GetName());
 }
 
 void SerializeUIRadialWheelComponent(const GameObject* go, json& compsJson) {
@@ -288,6 +313,7 @@ void SerializeUIRadialWheelComponent(const GameObject* go, json& compsJson) {
     }
     wheelJson["Slots"] = std::move(slotsJson);
     compsJson["UIRadialWheelComponent"] = std::move(wheelJson);
+    ENGINE_CORE_TRACE("SceneSerializer: Serialized UIRadialWheelComponent on '{}'", go->GetName());
 }
 
 void SerializeUILabels(const GameObject* go, json& compsJson) {
@@ -360,10 +386,14 @@ void SerializeUILabels(const GameObject* go, json& compsJson) {
         labelsJson.push_back(std::move(labelJson));
     }
     compsJson["UILabels"] = std::move(labelsJson);
+    ENGINE_CORE_TRACE("SceneSerializer: Serialized {} UILabel(s) on '{}'", uiLabels.size(), go->GetName());
 }
 
-void DeserializeUIButtonComponent(GameObject* go, const json& j, const std::string&) {
-    if (!j.is_object()) return;
+void DeserializeUIButtonComponent(GameObject* go, const json& j, const std::string& name) {
+    if (!j.is_object()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeUIButtonComponent: Expected JSON object for '{}'", name);
+        return;
+    }
     auto* btn = go->AddComponent<UIButtonComponent>();
     btn->SetEnabled(j.value("Enabled", true));
     if (j.contains("NormalTint")) btn->NormalTint = AsVec4(j["NormalTint"], btn->NormalTint);
@@ -377,10 +407,14 @@ void DeserializeUIButtonComponent(GameObject* go, const json& j, const std::stri
     btn->DownNeighborUUID = j.value("DownNeighborUUID", uint64_t(0));
     btn->LeftNeighborUUID = j.value("LeftNeighborUUID", uint64_t(0));
     btn->RightNeighborUUID = j.value("RightNeighborUUID", uint64_t(0));
+    ENGINE_CORE_TRACE("SceneSerializer: Restored UIButtonComponent on '{}' (Interactable={})", name, btn->Interactable);
 }
 
-void DeserializeUIMinimapComponent(GameObject* go, const json& j, const std::string&) {
-    if (!j.is_object()) return;
+void DeserializeUIMinimapComponent(GameObject* go, const json& j, const std::string& name) {
+    if (!j.is_object()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeUIMinimapComponent: Expected JSON object for '{}'", name);
+        return;
+    }
     auto* minimap = go->AddComponent<UIMinimapComponent>();
     minimap->SetEnabled(j.value("Enabled", true));
     minimap->useRectTransform = j.value("UseRectTransform", true);
@@ -402,12 +436,20 @@ void DeserializeUIMinimapComponent(GameObject* go, const json& j, const std::str
         std::string path = j["FrameTexturePath"].get<std::string>();
         if (!path.empty()) {
             minimap->frameTexture = ResourceManager::Load<Texture>(path);
+            if (!minimap->frameTexture) {
+                ENGINE_CORE_WARN("SceneSerializer::DeserializeUIMinimapComponent: Failed to load frame texture '{}' on '{}'",
+                                 path, name);
+            }
         }
     }
+    ENGINE_CORE_TRACE("SceneSerializer: Restored UIMinimapComponent on '{}' (PinSize={:.1f})", name, minimap->pinSize);
 }
 
-void DeserializeUIRadialWheelComponent(GameObject* go, const json& j, const std::string&) {
-    if (!j.is_object()) return;
+void DeserializeUIRadialWheelComponent(GameObject* go, const json& j, const std::string& name) {
+    if (!j.is_object()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeUIRadialWheelComponent: Expected JSON object for '{}'", name);
+        return;
+    }
     auto* wheel = go->AddComponent<UIRadialWheelComponent>();
     wheel->SetEnabled(j.value("Enabled", true));
     wheel->useRectTransform = j.value("UseRectTransform", true);
@@ -428,15 +470,27 @@ void DeserializeUIRadialWheelComponent(GameObject* go, const json& j, const std:
         const std::string texPath = j["WheelTexturePath"].get<std::string>();
         if (!texPath.empty()) {
             wheel->WheelTexture = ResourceManager::Load<Texture>(texPath);
+            if (!wheel->WheelTexture) {
+                ENGINE_CORE_WARN("SceneSerializer::DeserializeUIRadialWheelComponent: Failed to load WheelTexture '{}' on '{}'",
+                                 texPath, name);
+            }
         }
     }
     if (j.contains("HighlightTexturePath") && j["HighlightTexturePath"].is_string()) {
         const std::string texPath = j["HighlightTexturePath"].get<std::string>();
         if (!texPath.empty()) {
             wheel->HighlightTexture = ResourceManager::Load<Texture>(texPath);
+            if (!wheel->HighlightTexture) {
+                ENGINE_CORE_WARN("SceneSerializer::DeserializeUIRadialWheelComponent: Failed to load HighlightTexture '{}' on '{}'",
+                                 texPath, name);
+            }
         }
     }
     if (j.contains("Slots") && j["Slots"].is_array()) {
+        if (j["Slots"].size() > wheel->Slots.size()) {
+            ENGINE_CORE_WARN("SceneSerializer::DeserializeUIRadialWheelComponent: Truncating {} slots to max {} on '{}'",
+                             j["Slots"].size(), wheel->Slots.size(), name);
+        }
         size_t idx = 0;
         for (const auto& slotJson : j["Slots"]) {
             if (idx >= wheel->Slots.size()) break;
@@ -448,34 +502,48 @@ void DeserializeUIRadialWheelComponent(GameObject* go, const json& j, const std:
                 const std::string iconPath = slotJson["IconPath"].get<std::string>();
                 if (!iconPath.empty()) {
                     wheel->Slots[idx].Icon = ResourceManager::Load<Texture>(iconPath);
+                    if (!wheel->Slots[idx].Icon) {
+                        ENGINE_CORE_WARN("SceneSerializer::DeserializeUIRadialWheelComponent: Failed to load slot {} Icon '{}' on '{}'",
+                                         idx, iconPath, name);
+                    }
                 }
             }
             if (slotJson.contains("IconSubTexture") && slotJson["IconSubTexture"].is_object()) {
                 wheel->Slots[idx].IconSubTex = DeserializeSubTexture(slotJson["IconSubTexture"]);
+                if (!wheel->Slots[idx].IconSubTex) {
+                    ENGINE_CORE_WARN("SceneSerializer::DeserializeUIRadialWheelComponent: Failed to load slot {} SubTexture on '{}'",
+                                     idx, name);
+                }
             }
             idx++;
         }
     }
+    ENGINE_CORE_DEBUG("SceneSerializer: Restored UIRadialWheelComponent on '{}' (SlowMo={:.2f})",
+                      name, wheel->SlowMoTimeScale);
 }
 
-void DeserializeUIPanels(GameObject* go, const json& j, const std::string&) {
+void DeserializeUIPanels(GameObject* go, const json& j, const std::string& name) {
     if (j.is_array()) {
         for (const auto& panelJson : j) {
-            DeserializeSingleUIPanel(go, panelJson);
+            DeserializeSingleUIPanel(go, panelJson, name);
         }
     } else if (j.is_object()) {
-        DeserializeSingleUIPanel(go, j);
+        DeserializeSingleUIPanel(go, j, name);
+    } else {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeUIPanels: Expected object or array for '{}'", name);
     }
 }
 
 
-void DeserializeUILabels(GameObject* go, const json& j, const std::string&) {
+void DeserializeUILabels(GameObject* go, const json& j, const std::string& name) {
     if (j.is_array()) {
         for (const auto& labelJson : j) {
-            DeserializeSingleUILabel(go, labelJson);
+            DeserializeSingleUILabel(go, labelJson, name);
         }
     } else if (j.is_object()) {
-        DeserializeSingleUILabel(go, j);
+        DeserializeSingleUILabel(go, j, name);
+    } else {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeUILabels: Expected object or array for '{}'", name);
     }
 }
 

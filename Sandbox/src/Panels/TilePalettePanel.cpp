@@ -96,8 +96,14 @@ void TilePalettePanel::OnImGuiRender(const std::shared_ptr<Engine::Scene>& activ
         if (selectedEntity) {
             if (selectedEntity->GetComponent<Engine::TerrainComponent>() ||
                 selectedEntity->GetComponent<Engine::TerrainChunkManager>()) {
+                if (m_PaintMode != GroundPaintMode::TerrainSplat) {
+                    ENGINE_DEBUG("Tile Palette: Auto-switched to Terrain Splat mode for '{}'", selectedEntity->GetName());
+                }
                 m_PaintMode = GroundPaintMode::TerrainSplat;
             } else if (selectedEntity->GetComponent<Engine::Tilemap>()) {
+                if (m_PaintMode != GroundPaintMode::TileGrid) {
+                    ENGINE_DEBUG("Tile Palette: Auto-switched to Tile Grid mode for '{}'", selectedEntity->GetName());
+                }
                 m_PaintMode = GroundPaintMode::TileGrid;
             }
         }
@@ -235,7 +241,9 @@ void TilePalettePanel::OnImGuiRender(const std::shared_ptr<Engine::Scene>& activ
         }
 
         ImGui::Spacing();
-        ImGui::Checkbox("Walkable Tile", &m_SelectedTileWalkable);
+        if (ImGui::Checkbox("Walkable Tile", &m_SelectedTileWalkable)) {
+            ENGINE_DEBUG("Tile Palette: Walkable tile flag set to {}", m_SelectedTileWalkable);
+        }
         ImGui::TextDisabled("Current Brush: ID %u (%s)",
                             m_SelectedTileID,
                             m_SelectedTileWalkable ? "Walkable" : "Blocked");

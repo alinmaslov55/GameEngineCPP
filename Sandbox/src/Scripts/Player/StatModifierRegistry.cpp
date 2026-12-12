@@ -6,6 +6,7 @@
 #include "Scripts/Weapons/WeaponController.h"
 
 #include <Engine/Scene/ECS/GameObject.h>
+#include <Engine/Utils/Logger.h>
 
 #include <algorithm>
 #include <cmath>
@@ -35,12 +36,15 @@ bool StatModifierRegistry::Apply(Engine::GameObject& player,
                                  StatModifierKey key,
                                  float value,
                                  StatLayer layer) {
+    ENGINE_TRACE_FUNC();
     if (!std::isfinite(value)) {
+        ENGINE_ERROR("StatModifierRegistry::Apply: Non-finite value for modifier key {}", static_cast<int>(key));
         return false;
     }
     const auto& table = GetTable();
     const auto it = table.find(key);
     if (it == table.end()) {
+        ENGINE_ERROR("StatModifierRegistry::Apply: Unregistered StatModifierKey {}", static_cast<int>(key));
         return false;
     }
     ModifierApplyContext ctx{
@@ -52,6 +56,9 @@ bool StatModifierRegistry::Apply(Engine::GameObject& player,
         layer
     };
     it->second(ctx, value);
+    ENGINE_DEBUG("StatModifierRegistry: Applied key={} value={:.3f} layer={} to '{}' (stats={}, health={}, torch={}, weapon={})",
+        static_cast<int>(key), value, static_cast<int>(layer), player.GetName(),
+        ctx.Stats != nullptr, ctx.Health != nullptr, ctx.Torch != nullptr, ctx.Weapon != nullptr);
     return true;
 }
 
@@ -59,8 +66,10 @@ bool StatModifierRegistry::Apply(Engine::GameObject& player,
                                  std::string_view key,
                                  float value,
                                  StatLayer layer) {
+    ENGINE_TRACE_FUNC();
     StatModifierKey parsed{};
     if (!TryParseKey(key, parsed)) {
+        ENGINE_WARN("StatModifierRegistry::Apply: Unknown stat modifier key '{}'", key);
         return false;
     }
     return Apply(player, parsed, value, layer);

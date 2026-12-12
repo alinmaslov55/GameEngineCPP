@@ -1,4 +1,5 @@
 #include "Engine/Math/BillboardMath.h"
+#include "Engine/Utils/Logger.h"
 
 #include <cmath>
 #include <glm/glm.hpp>
@@ -9,6 +10,12 @@ void BuildGroundQuadCorners(const glm::vec3& center,
                             const glm::vec2& sizeXZ,
                             float rotationYRadians,
                             std::span<glm::vec3, 4> outPositions) noexcept {
+    if (!std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(center.z) ||
+        !std::isfinite(sizeXZ.x) || !std::isfinite(sizeXZ.y) || !std::isfinite(rotationYRadians)) {
+        ENGINE_CORE_WARN("BuildGroundQuadCorners: Non-finite input (center=({}, {}, {}), size=({}, {}), rotY={})",
+                         center.x, center.y, center.z, sizeXZ.x, sizeXZ.y, rotationYRadians);
+    }
+
     const float hx = 0.5f * sizeXZ.x;
     const float hz = 0.5f * sizeXZ.y;
     const float y = center.y;
@@ -39,6 +46,12 @@ void ComputeBillboardCorners(const glm::vec3& anchorPosition,
                              const glm::vec3& upAxis,
                              float rotationZDegrees,
                              std::span<glm::vec3, 4> outPositions) {
+    if (!std::isfinite(anchorPosition.x) || !std::isfinite(anchorPosition.y) || !std::isfinite(anchorPosition.z) ||
+        !std::isfinite(size.x) || !std::isfinite(size.y) || !std::isfinite(rotationZDegrees)) {
+        ENGINE_CORE_WARN("ComputeBillboardCorners: Non-finite input (anchor=({}, {}, {}), size=({}, {}), rotZ={})",
+                         anchorPosition.x, anchorPosition.y, anchorPosition.z, size.x, size.y, rotationZDegrees);
+    }
+
     glm::vec3 r = rightAxis;
     glm::vec3 u = upAxis;
     if (std::abs(rotationZDegrees) > 1e-4f) {
@@ -67,6 +80,12 @@ void ComputeParticleCorners(const glm::vec3& position,
                             const glm::vec3& camRight,
                             const glm::vec3& camUp,
                             std::span<glm::vec3, 4> outPositions) noexcept {
+    if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z) ||
+        !std::isfinite(size) || !std::isfinite(rotationRadians)) {
+        ENGINE_CORE_WARN("ComputeParticleCorners: Non-finite input (pos=({}, {}, {}), size={}, rot={})",
+                         position.x, position.y, position.z, size, rotationRadians);
+    }
+
     const float halfSize = 0.5f * size;
     glm::vec3 r = camRight;
     glm::vec3 u = camUp;

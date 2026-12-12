@@ -11,6 +11,7 @@
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/ECS/Transform.h>
 #include <Engine/Terrain/Streaming/TerrainChunkManager.h>
+#include <Engine/Utils/Logger.h>
 
 #include <cmath>
 
@@ -24,17 +25,27 @@ void BindHarvestableProp(Engine::GameObject& go) {
     if (tag == Engine::EntityTag::HarvestableTree || tag == Engine::EntityTag::DestructibleProp) {
         if (!go.GetComponent<HarvestableComponent>()) {
             go.AddComponent<HarvestableComponent>();
+            ENGINE_TRACE("ArenaStreamingDriver: Bound HarvestableComponent to '{}'", go.GetName());
         }
     }
 }
 
 void BindHarvestableProps(Engine::Scene& scene) {
+    ENGINE_TRACE_FUNC();
+    size_t count = 0;
     for (Engine::GameObject* go : scene.GetActiveEntitiesWithTag(Engine::EntityTag::HarvestableTree)) {
-        if (go) BindHarvestableProp(*go);
+        if (go) {
+            BindHarvestableProp(*go);
+            ++count;
+        }
     }
     for (Engine::GameObject* go : scene.GetActiveEntitiesWithTag(Engine::EntityTag::DestructibleProp)) {
-        if (go) BindHarvestableProp(*go);
+        if (go) {
+            BindHarvestableProp(*go);
+            ++count;
+        }
     }
+    ENGINE_INFO("ArenaStreamingDriver: Scanned {} harvestable/destructible prop(s) in scene", count);
 }
 
 void ArenaStreamingDriver::Update(float deltaTime) {
@@ -53,11 +64,13 @@ void ArenaStreamingDriver::Update(float deltaTime) {
             chunkMgr->SetOnPropSpawnedCallback([](Engine::GameObject& spawned) {
                 BindHarvestableProp(spawned);
             });
+            ENGINE_INFO("ArenaStreamingDriver: Bound TerrainChunkManager prop-spawned callback");
             BindHarvestableProps(*scene);
         }
         chunkMgr->UpdateStreaming(owner->GetTransform()->GetWorldPosition());
     } else if (!m_CallbackBound) {
         m_CallbackBound = true;
+        ENGINE_WARN("ArenaStreamingDriver: TerrainChunkManager not found in scene; bound initial props only");
         BindHarvestableProps(*scene);
     }
 

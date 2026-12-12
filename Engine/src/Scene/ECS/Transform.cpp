@@ -258,6 +258,7 @@ bool Transform::SetParent(Transform* newParent, bool keepWorldTransform) {
     if (newParent == m_Parent) {
         return true;
     }
+    ENGINE_CORE_TRACE_FUNC();
 
     // Cycle rejection: cannot parent to self or descendant
     if (newParent == this || (newParent && newParent->IsDescendantOf(this))) {

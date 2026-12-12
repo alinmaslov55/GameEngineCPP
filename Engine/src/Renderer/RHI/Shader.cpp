@@ -39,6 +39,7 @@ bool Shader::HasUniform(std::string_view name) const {
 }
 
 std::string Shader::ReadFile(const std::string& filepath) {
+    ENGINE_CORE_TRACE_FUNC();
     std::string result;
     std::ifstream in(filepath, std::ios::in | std::ios::binary);
     if (in) {
@@ -48,6 +49,7 @@ std::string Shader::ReadFile(const std::string& filepath) {
             result.resize(static_cast<size_t>(size));
             in.seekg(0, std::ios::beg);
             in.read(&result[0], size);
+            ENGINE_CORE_DEBUG("Shader::ReadFile: Loaded {} bytes from '{}'", size, filepath);
         } else {
             ENGINE_CORE_ERROR("Could not read from file '{}'", filepath);
         }
@@ -58,6 +60,7 @@ std::string Shader::ReadFile(const std::string& filepath) {
 }
 
 std::unordered_map<uint32_t, std::string> Shader::PreProcess(const std::string& source) {
+    ENGINE_CORE_TRACE_FUNC();
     std::unordered_map<uint32_t, std::string> shaderSources;
 
     const char* typeToken = "#type";
@@ -104,10 +107,18 @@ std::unordered_map<uint32_t, std::string> Shader::PreProcess(const std::string& 
         }
     }
 
+    if (shaderSources.empty()) {
+        ENGINE_CORE_WARN("Shader::PreProcess: No valid #type stages extracted from '{}'",
+                         m_FilePath.empty() ? "<memory>" : m_FilePath);
+    } else {
+        ENGINE_CORE_DEBUG("Shader::PreProcess: Extracted {} stage(s) from '{}'",
+                          shaderSources.size(), m_FilePath.empty() ? "<memory>" : m_FilePath);
+    }
     return shaderSources;
 }
 
 bool Shader::Compile(const std::unordered_map<uint32_t, std::string>& shaderSources) {
+    ENGINE_CORE_TRACE_FUNC();
     if (shaderSources.empty()) {
         ENGINE_CORE_ERROR("Shader::Compile failed: No valid shader stages provided");
         return false;
@@ -120,11 +131,26 @@ bool Shader::Compile(const std::unordered_map<uint32_t, std::string>& shaderSour
     }
 
     uint32_t program = glCreateProgram();
+    if (program == 0) {
+        ENGINE_CORE_ERROR("Shader::Compile failed ({}): glCreateProgram returned 0",
+                          m_Name.empty() ? "unnamed" : m_Name);
+        return false;
+    }
     std::vector<uint32_t> glShaderIDs;
     glShaderIDs.reserve(shaderSources.size());
 
     for (const auto& [stage, sourceStr] : shaderSources) {
         uint32_t shader = glCreateShader(stage);
+        if (shader == 0) {
+            for (uint32_t id : glShaderIDs) {
+                glDetachShader(program, id);
+                glDeleteShader(id);
+            }
+            glDeleteProgram(program);
+            ENGINE_CORE_ERROR("Shader::Compile failed ({}): glCreateShader(0x{:X}) returned 0",
+                              m_Name.empty() ? "unnamed" : m_Name, stage);
+            return false;
+        }
         const char* sourceCStr = sourceStr.c_str();
         glShaderSource(shader, 1, &sourceCStr, nullptr);
         glCompileShader(shader);
@@ -202,6 +228,7 @@ bool Shader::Compile(const std::unordered_map<uint32_t, std::string>& shaderSour
 
 Shader::Shader(const std::string& filepath)
     : m_FilePath(filepath) {
+    ENGINE_CORE_TRACE_FUNC();
     m_Name = std::filesystem::path(filepath).stem().string();
     std::string source = ReadFile(filepath);
     if (!source.empty()) {
@@ -212,6 +239,7 @@ Shader::Shader(const std::string& filepath)
 
 Shader::Shader(const std::string& vertexSrc, const std::string& fragmentSrc)
     : m_Name("InMemoryShader") {
+    ENGINE_CORE_TRACE_FUNC();
     std::unordered_map<uint32_t, std::string> sources;
     sources[GL_VERTEX_SHADER] = vertexSrc;
     sources[GL_FRAGMENT_SHADER] = fragmentSrc;
@@ -220,6 +248,7 @@ Shader::Shader(const std::string& vertexSrc, const std::string& fragmentSrc)
 
 Shader::Shader(const std::string& name, const std::string& vertexSrc, const std::string& fragmentSrc)
     : m_Name(name) {
+    ENGINE_CORE_TRACE_FUNC();
     std::unordered_map<uint32_t, std::string> sources;
     sources[GL_VERTEX_SHADER] = vertexSrc;
     sources[GL_FRAGMENT_SHADER] = fragmentSrc;
@@ -259,6 +288,7 @@ Shader& Shader::operator=(Shader&& other) noexcept {
 }
 
 bool Shader::Reload() {
+    ENGINE_CORE_TRACE_FUNC();
     if (m_FilePath.empty()) {
         ENGINE_CORE_WARN("Shader '{}' cannot be reloaded: no file path specified", m_Name);
         return false;
@@ -382,6 +412,7 @@ void Shader::SetMat4(std::string_view name, const glm::mat4& matrix) const {
 }
 
 void Shader::ApplyUniformBlockBindings() const {
+    ENGINE_CORE_TRACE_FUNC();
     if (m_RendererID == 0 || glad_glGetUniformBlockIndex == nullptr || glad_glUniformBlockBinding == nullptr) {
         return;
     }
@@ -389,12 +420,16 @@ void Shader::ApplyUniformBlockBindings() const {
         const GLuint blockIndex = glGetUniformBlockIndex(m_RendererID, blockName.c_str());
         if (blockIndex != GL_INVALID_INDEX) {
             glUniformBlockBinding(m_RendererID, blockIndex, bindingPoint);
+        } else {
+            ENGINE_CORE_WARN("Shader ID {}: Uniform block '{}' not found during binding reapply", m_RendererID, blockName);
         }
     }
 }
 
 void Shader::BindUniformBlock(std::string_view blockName, uint32_t bindingPoint) const {
+    ENGINE_CORE_TRACE_FUNC();
     if (blockName.empty()) {
+        ENGINE_CORE_WARN("Shader::BindUniformBlock: Ignored empty block name");
         return;
     }
     auto it = m_UniformBlockBindings.find(blockName);
@@ -409,6 +444,7 @@ void Shader::BindUniformBlock(std::string_view blockName, uint32_t bindingPoint)
         const GLuint blockIndex = glGetUniformBlockIndex(m_RendererID, nameStr.c_str());
         if (blockIndex != GL_INVALID_INDEX) {
             glUniformBlockBinding(m_RendererID, blockIndex, bindingPoint);
+            ENGINE_CORE_DEBUG("Shader ID {}: Bound uniform block '{}' to binding {}", m_RendererID, blockName, bindingPoint);
         } else {
             ENGINE_CORE_WARN("Shader ID {}: Uniform block '{}' not found or unused", m_RendererID, blockName);
         }

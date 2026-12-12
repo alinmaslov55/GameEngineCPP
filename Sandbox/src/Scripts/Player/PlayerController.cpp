@@ -25,6 +25,7 @@
 namespace Sandbox {
 
 void PlayerController::Awake() {
+    ENGINE_TRACE_FUNC();
     ENGINE_INFO("PlayerController initialized (GAM-01 Brawler Mode)");
     Engine::Input::BindActionIfUnbound("Dodge", {
         .PrimaryKey = SDL_SCANCODE_SPACE,
@@ -75,7 +76,10 @@ glm::vec3 PlayerController::GetMovementInput() const {
 }
 
 bool PlayerController::TriggerDodgeRoll(const glm::vec2& directionXZ) {
+    ENGINE_TRACE_FUNC();
     if (m_DodgeTimer > 0.0f || m_DodgeCooldownTimer > 0.0f) {
+        ENGINE_DEBUG("PlayerController: Dodge rejected (dodgeTimer={:.2f}s, cooldown={:.2f}s)",
+            m_DodgeTimer, m_DodgeCooldownTimer);
         return false;
     }
 
@@ -135,13 +139,18 @@ bool PlayerController::TriggerDodgeRoll(const glm::vec2& directionXZ) {
             Engine::Input::TriggerGamepadRumble(0.18f, 0.10f, 45u);
         }
     }
+    ENGINE_DEBUG("PlayerController: Dodge roll launched dir=({:.2f}, {:.2f}), duration={:.2f}s",
+        m_DodgeDirXZ.x, m_DodgeDirXZ.y, dodgeDuration);
     return true;
 }
 
 void PlayerController::TriggerImpactFeedback(float trauma01, const glm::vec2& directionalKickXZ) {
+    ENGINE_TRACE_FUNC();
     if (auto* go = GetGameObject()) {
         if (auto* cam = go->GetComponent<Engine::CameraComponent>()) {
             cam->AddTrauma(trauma01, directionalKickXZ);
+            ENGINE_DEBUG("PlayerController: Triggered impact trauma={:.2f}, kick=({:.2f}, {:.2f})",
+                trauma01, directionalKickXZ.x, directionalKickXZ.y);
         }
     }
 }
@@ -259,6 +268,9 @@ void PlayerController::Update(float deltaTime) {
 
     if (m_DodgeTimer > 0.0f) {
         m_DodgeTimer = std::max(0.0f, m_DodgeTimer - deltaTime);
+        if (m_DodgeTimer == 0.0f) {
+            ENGINE_DEBUG("PlayerController: Dodge roll ended (cooldown remaining={:.2f}s)", m_DodgeCooldownTimer);
+        }
     }
     if (m_DodgeCooldownTimer > 0.0f) {
         m_DodgeCooldownTimer = std::max(0.0f, m_DodgeCooldownTimer - deltaTime);
@@ -284,11 +296,13 @@ void PlayerController::Update(float deltaTime) {
         if (!TriggerDodgeRoll(dashDir)) {
             m_DodgeBufferTimer = dodgeBufferWindow;
             m_BufferedDodgeDirXZ = dashDir;
+            ENGINE_DEBUG("PlayerController: Buffered dodge input dir=({:.2f}, {:.2f})", dashDir.x, dashDir.y);
         }
     } else if (m_DodgeBufferTimer > 0.0f && m_DodgeTimer <= 0.0f && m_DodgeCooldownTimer <= 0.0f) {
         const glm::vec2 execDir = isMoving
             ? glm::normalize(glm::vec2(movement.x, movement.z))
             : m_BufferedDodgeDirXZ;
+        ENGINE_DEBUG("PlayerController: Executing buffered dodge roll");
         TriggerDodgeRoll(execDir);
     }
 
@@ -300,6 +314,7 @@ void PlayerController::Update(float deltaTime) {
             if (transform->position.y <= 0.0f) {
                 transform->position.y = 0.0f;
                 m_FallbackVerticalVelocity = 0.0f;
+                ENGINE_DEBUG("PlayerController: Fallback vertical landing at y=0");
             }
         }
     }
@@ -468,6 +483,8 @@ void PlayerController::UpdateAimAndSockets(Engine::Transform* transform, const E
         m_WeaponSocket = FindChildByName(transform, "WeaponSocket");
         m_CachedChildCount = childCount;
         m_SocketsResolved = true;
+        ENGINE_DEBUG("PlayerController: Resolved child sockets (children={}, torch={}, weapon={})",
+            childCount, m_TorchSocket != nullptr, m_WeaponSocket != nullptr);
     }
 
     const float aimYawDeg = glm::degrees(std::atan2(m_AimDirectionXZ.x, m_AimDirectionXZ.y));

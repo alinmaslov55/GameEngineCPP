@@ -37,6 +37,8 @@ void InspectorPanel::DrawSpriteRenderer(Engine::SpriteRenderer& spriteRenderer, 
     int modeIdx = std::clamp(static_cast<int>(spriteRenderer.GetBillboardMode()), 0, IM_ARRAYSIZE(billboardLabels) - 1);
     if (ImGui::Combo("Billboard Mode", &modeIdx, billboardLabels, IM_ARRAYSIZE(billboardLabels))) {
         spriteRenderer.SetBillboardMode(static_cast<Engine::SpriteRenderer::BillboardMode>(modeIdx));
+        ENGINE_DEBUG("Inspector: SpriteRenderer BillboardMode='{}' on '{}'",
+                     billboardLabels[modeIdx], entity ? entity->GetName() : "<null>");
     }
 
     float cutoff = spriteRenderer.GetAlphaCutoff();
@@ -47,11 +49,15 @@ void InspectorPanel::DrawSpriteRenderer(Engine::SpriteRenderer& spriteRenderer, 
     bool castShadows = spriteRenderer.GetCastShadows();
     if (ImGui::Checkbox("Cast Shadows", &castShadows)) {
         spriteRenderer.SetCastShadows(castShadows);
+        ENGINE_DEBUG("Inspector: SpriteRenderer CastShadows={} on '{}'",
+                     castShadows, entity ? entity->GetName() : "<null>");
     }
     ImGui::SameLine();
     bool receiveLighting = spriteRenderer.GetReceiveLighting();
     if (ImGui::Checkbox("Receive Lighting", &receiveLighting)) {
         spriteRenderer.SetReceiveLighting(receiveLighting);
+        ENGINE_DEBUG("Inspector: SpriteRenderer ReceiveLighting={} on '{}'",
+                     receiveLighting, entity ? entity->GetName() : "<null>");
     }
 
     if (receiveLighting) {
@@ -102,12 +108,16 @@ void InspectorPanel::DrawSpriteRenderer(Engine::SpriteRenderer& spriteRenderer, 
             if (ImGui::Combo("Flash Tint Mode", &currentMode, flashModes, 4)) {
                 // FlashMode enum maps -1 to PureWhite, -2 to Crimson, -3 to SpectralBlue, -4 to DivineGold
                 spriteRenderer.SetFlashMode(static_cast<Engine::SpriteRenderer::FlashMode>(-(currentMode + 1)));
+                ENGINE_DEBUG("Inspector: SpriteRenderer FlashMode='{}' on '{}'",
+                             flashModes[currentMode], entity ? entity->GetName() : "<null>");
             }
         }
 
         bool silhouette = spriteRenderer.GetRenderSilhouette();
         if (ImGui::Checkbox("Render Silhouette", &silhouette)) {
             spriteRenderer.SetRenderSilhouette(silhouette);
+            ENGINE_DEBUG("Inspector: SpriteRenderer RenderSilhouette={} on '{}'",
+                         silhouette, entity ? entity->GetName() : "<null>");
         }
         if (silhouette) {
             glm::vec4 silColor = spriteRenderer.GetSilhouetteColor();
@@ -145,8 +155,14 @@ void InspectorPanel::DrawSpriteRenderer(Engine::SpriteRenderer& spriteRenderer, 
 
             if (filepath.find(".png") != std::string::npos || filepath.find(".jpg") != std::string::npos) {
                 auto newTexture = Engine::ResourceManager::Load<Engine::Texture>(filepath);
+                if (!newTexture || !newTexture->IsLoaded()) {
+                    ENGINE_WARN("Inspector: Failed to load dropped texture '{}' for '{}'",
+                                filepath, entity ? entity->GetName() : "<null>");
+                } else {
+                    ENGINE_INFO("Inspector: Assigned texture '{}' to '{}'",
+                                filepath, entity ? entity->GetName() : "<null>");
+                }
                 spriteRenderer.SetTexture(newTexture);
-                ENGINE_INFO("Inspector: Assigned texture '{}' to '{}'", filepath, entity->GetName());
             } else {
                 ENGINE_WARN("Invalid file type dropped on SpriteRenderer: '{}'", filepath);
             }
@@ -169,11 +185,19 @@ void InspectorPanel::DrawParticleSystem(Engine::ParticleSystem& particleSystem, 
     int orientationIdx = std::clamp(static_cast<int>(particleSystem.Orientation), 0, IM_ARRAYSIZE(kOrientations) - 1);
     if (ImGui::Combo("Orientation", &orientationIdx, kOrientations, IM_ARRAYSIZE(kOrientations))) {
         particleSystem.Orientation = static_cast<Engine::ParticleOrientation>(orientationIdx);
+        ENGINE_DEBUG("Inspector: ParticleSystem Orientation='{}' on '{}'",
+                     kOrientations[orientationIdx], entity ? entity->GetName() : "<null>");
     }
 
-    ImGui::Checkbox("Auto Emit", &particleSystem.AutoEmit);
+    if (ImGui::Checkbox("Auto Emit", &particleSystem.AutoEmit)) {
+        ENGINE_DEBUG("Inspector: ParticleSystem AutoEmit={} on '{}'",
+                     particleSystem.AutoEmit, entity ? entity->GetName() : "<null>");
+    }
     ImGui::SameLine();
-    ImGui::Checkbox("Emissive Glow", &particleSystem.EmissiveParticles);
+    if (ImGui::Checkbox("Emissive Glow", &particleSystem.EmissiveParticles)) {
+        ENGINE_DEBUG("Inspector: ParticleSystem EmissiveParticles={} on '{}'",
+                     particleSystem.EmissiveParticles, entity ? entity->GetName() : "<null>");
+    }
     if (particleSystem.AutoEmit) {
         ImGui::SliderFloat("Emit Rate (/s)", &particleSystem.EmitRate, 0.5f, 60.0f, "%.1f");
         ImGui::DragFloat3("Spawn Offset", &particleSystem.SpawnOffset.x, 0.05f);
@@ -182,7 +206,10 @@ void InspectorPanel::DrawParticleSystem(Engine::ParticleSystem& particleSystem, 
     if (ImGui::TreeNodeEx("Ballistics & Ground Collision", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::DragFloat("Gravity Y", &particleSystem.GravityY, 0.25f, -60.0f, 60.0f, "%.2f");
         ImGui::DragFloat("Linear Drag", &particleSystem.LinearDrag, 0.05f, 0.0f, 20.0f, "%.2f");
-        ImGui::Checkbox("Collide Ground Y", &particleSystem.CollideGroundY);
+        if (ImGui::Checkbox("Collide Ground Y", &particleSystem.CollideGroundY)) {
+            ENGINE_DEBUG("Inspector: ParticleSystem CollideGroundY={} on '{}'",
+                         particleSystem.CollideGroundY, entity ? entity->GetName() : "<null>");
+        }
         if (particleSystem.CollideGroundY) {
             ImGui::DragFloat("Ground Plane Y", &particleSystem.GroundPlaneY, 0.01f, -5.0f, 5.0f, "%.3f");
             ImGui::SliderFloat("Bounce Restitution", &particleSystem.GroundBounceRestitution, 0.0f, 1.0f, "%.2f");
@@ -192,7 +219,10 @@ void InspectorPanel::DrawParticleSystem(Engine::ParticleSystem& particleSystem, 
 
     if (ImGui::TreeNodeEx("Flipbook Animation", ImGuiTreeNodeFlags_DefaultOpen)) {
         auto& fb = particleSystem.Flipbook;
-        ImGui::Checkbox("Enable Flipbook", &fb.Enabled);
+        if (ImGui::Checkbox("Enable Flipbook", &fb.Enabled)) {
+            ENGINE_DEBUG("Inspector: ParticleSystem Flipbook.Enabled={} on '{}'",
+                         fb.Enabled, entity ? entity->GetName() : "<null>");
+        }
         if (fb.Enabled) {
             int cols = static_cast<int>(fb.Columns);
             int rows = static_cast<int>(fb.Rows);
@@ -288,7 +318,10 @@ void InspectorPanel::DrawDirectionalLight(Engine::DirectionalLightComponent& dir
     ImGui::SliderFloat("Ambient Intensity", &dirLight.AmbientIntensity, 0.0f, 1.5f, "%.2f");
 
     ImGui::Separator();
-    ImGui::Checkbox("Cast Cutout Shadows", &dirLight.CastShadows);
+    if (ImGui::Checkbox("Cast Cutout Shadows", &dirLight.CastShadows)) {
+        ENGINE_DEBUG("Inspector: DirectionalLight CastShadows={} on '{}'",
+                     dirLight.CastShadows, entity ? entity->GetName() : "<null>");
+    }
     if (dirLight.CastShadows) {
         ImGui::SliderFloat("Shadow Softness", &dirLight.ShadowSoftness, 0.25f, 4.0f, "%.2f");
         ImGui::SliderFloat("Shadow Bias", &dirLight.ShadowBias, 0.0002f, 0.01f, "%.4f");
@@ -307,19 +340,29 @@ void InspectorPanel::DrawPointLight(Engine::PointLightComponent& pointLight, Eng
     int priorityIdx = std::clamp(static_cast<int>(pointLight.Priority), 0, 3);
     if (ImGui::Combo("Priority", &priorityIdx, priorityNames, IM_ARRAYSIZE(priorityNames))) {
         pointLight.Priority = static_cast<Engine::LightPriority>(priorityIdx);
+        ENGINE_DEBUG("Inspector: PointLight Priority='{}' on '{}'",
+                     priorityNames[priorityIdx], entity ? entity->GetName() : "<null>");
     }
     const char* semanticNames[] = { "Safe Lifeline", "Neutral / Shrine", "Deceptive Hazard" };
     int semanticIdx = std::clamp(static_cast<int>(pointLight.Semantic), 0, 2);
     if (ImGui::Combo("Semantic", &semanticIdx, semanticNames, IM_ARRAYSIZE(semanticNames))) {
         pointLight.Semantic = static_cast<Engine::LightSemantic>(semanticIdx);
+        ENGINE_DEBUG("Inspector: PointLight Semantic='{}' on '{}'",
+                     semanticNames[semanticIdx], entity ? entity->GetName() : "<null>");
     }
-    ImGui::Checkbox("Cast Shadows", &pointLight.CastShadows);
+    if (ImGui::Checkbox("Cast Shadows", &pointLight.CastShadows)) {
+        ENGINE_DEBUG("Inspector: PointLight CastShadows={} on '{}'",
+                     pointLight.CastShadows, entity ? entity->GetName() : "<null>");
+    }
     if (pointLight.CastShadows) {
         ImGui::SliderFloat("Shadow Softness", &pointLight.ShadowSoftness, 0.25f, 4.0f, "%.2f");
         ImGui::SliderFloat("Shadow Bias", &pointLight.ShadowBias, 0.0002f, 0.01f, "%.4f");
     }
     ImGui::Separator();
-    ImGui::Checkbox("Torch Flicker", &pointLight.Flicker);
+    if (ImGui::Checkbox("Torch Flicker", &pointLight.Flicker)) {
+        ENGINE_DEBUG("Inspector: PointLight Flicker={} on '{}'",
+                     pointLight.Flicker, entity ? entity->GetName() : "<null>");
+    }
     if (pointLight.Flicker) {
         ImGui::SliderFloat("Flicker Speed", &pointLight.FlickerSpeed, 0.5f, 20.0f, "%.1f");
         ImGui::SliderFloat("Flicker Amount", &pointLight.FlickerAmount, 0.0f, 0.6f, "%.2f");
@@ -327,7 +370,10 @@ void InspectorPanel::DrawPointLight(Engine::PointLightComponent& pointLight, Eng
 }
 
 void InspectorPanel::DrawPostProcess(Engine::PostProcessComponent& pp, Engine::GameObject* entity) {
-    ImGui::Checkbox("Enabled", &pp.Enabled);
+    if (ImGui::Checkbox("Enabled", &pp.Enabled)) {
+        ENGINE_DEBUG("Inspector: PostProcess Enabled={} on '{}'",
+                     pp.Enabled, entity ? entity->GetName() : "<null>");
+    }
     ImGui::TextDisabled("Mood Presets:");
     if (ImGui::SmallButton("Cult Storybook")) {
         ENGINE_INFO("Inspector: Applied 'Cult Storybook' post-process preset on '{}'", entity->GetName());
@@ -370,7 +416,10 @@ void InspectorPanel::DrawPostProcess(Engine::PostProcessComponent& pp, Engine::G
     ImGui::ColorEdit3("HDR Backdrop", &pp.BackdropColor.x);
 
     ImGui::Separator();
-    ImGui::Checkbox("HDR Multi-Mip Bloom", &pp.BloomEnabled);
+    if (ImGui::Checkbox("HDR Multi-Mip Bloom", &pp.BloomEnabled)) {
+        ENGINE_DEBUG("Inspector: PostProcess BloomEnabled={} on '{}'",
+                     pp.BloomEnabled, entity ? entity->GetName() : "<null>");
+    }
     if (pp.BloomEnabled) {
         ImGui::SliderFloat("Threshold", &pp.BloomThreshold, 0.25f, 3.0f, "%.2f");
         ImGui::SliderFloat("Soft Knee", &pp.BloomKnee, 0.0f, 1.0f, "%.2f");
@@ -388,7 +437,10 @@ void InspectorPanel::DrawPostProcess(Engine::PostProcessComponent& pp, Engine::G
     ImGui::ColorEdit3("Highlight Tint", &pp.HighlightTint.x);
 
     ImGui::Separator();
-    ImGui::Checkbox("Diorama Vignette", &pp.VignetteEnabled);
+    if (ImGui::Checkbox("Diorama Vignette", &pp.VignetteEnabled)) {
+        ENGINE_DEBUG("Inspector: PostProcess VignetteEnabled={} on '{}'",
+                     pp.VignetteEnabled, entity ? entity->GetName() : "<null>");
+    }
     if (pp.VignetteEnabled) {
         ImGui::SliderFloat("Intensity##Vignette", &pp.VignetteIntensity, 0.0f, 1.0f, "%.2f");
         ImGui::SliderFloat("Smoothness", &pp.VignetteSmoothness, 0.05f, 1.0f, "%.2f");
@@ -397,7 +449,10 @@ void InspectorPanel::DrawPostProcess(Engine::PostProcessComponent& pp, Engine::G
 }
 
 void InspectorPanel::DrawWindZone(Engine::WindComponent& wind, Engine::GameObject* entity) {
-    ImGui::Checkbox("Enabled", &wind.Enabled);
+    if (ImGui::Checkbox("Enabled", &wind.Enabled)) {
+        ENGINE_DEBUG("Inspector: WindZone Enabled={} on '{}'",
+                     wind.Enabled, entity ? entity->GetName() : "<null>");
+    }
     ImGui::TextDisabled("Wind Presets:");
     if (ImGui::SmallButton("Meadow Breeze")) {
         ENGINE_INFO("Inspector: Applied 'GentleMeadowBreeze' wind preset on '{}'", entity->GetName());
@@ -428,7 +483,10 @@ void InspectorPanel::DrawWindZone(Engine::WindComponent& wind, Engine::GameObjec
     ImGui::SliderFloat("Spatial Wave Scale", &wind.SpatialWaveScale, 0.05f, 2.0f, "%.2f");
 
     ImGui::Separator();
-    ImGui::Checkbox("Interactive Player Parting", &wind.InteractiveRustle);
+    if (ImGui::Checkbox("Interactive Player Parting", &wind.InteractiveRustle)) {
+        ENGINE_DEBUG("Inspector: WindZone InteractiveRustle={} on '{}'",
+                     wind.InteractiveRustle, entity ? entity->GetName() : "<null>");
+    }
     if (wind.InteractiveRustle) {
         ImGui::SliderFloat("Parting Radius", &wind.PlayerInteractionRadius, 0.25f, 3.5f, "%.2f m");
         ImGui::SliderFloat("Push Strength", &wind.PlayerPushStrength, 0.0f, 1.0f, "%.2f m");
@@ -436,7 +494,10 @@ void InspectorPanel::DrawWindZone(Engine::WindComponent& wind, Engine::GameObjec
 }
 
 void InspectorPanel::DrawSquashStretch(Engine::SquashStretchComponent& ss, Engine::GameObject* entity) {
-    ImGui::Checkbox("Enabled", &ss.Enabled);
+    if (ImGui::Checkbox("Enabled", &ss.Enabled)) {
+        ENGINE_DEBUG("Inspector: SquashStretch Enabled={} on '{}'",
+                     ss.Enabled, entity ? entity->GetName() : "<null>");
+    }
     ImGui::SameLine();
     if (ImGui::SmallButton("Test Pop Impulse")) {
         ENGINE_INFO("Inspector: Triggered test pop impulse on '{}'", entity->GetName());
@@ -449,7 +510,10 @@ void InspectorPanel::DrawSquashStretch(Engine::SquashStretchComponent& ss, Engin
     ImGui::SliderFloat("Max Stretch", &ss.MaxStretch, 0.05f, 0.65f, "%.2f");
 
     ImGui::Separator();
-    ImGui::Checkbox("Walk Hop & Waddle", &ss.EnableWalkHop);
+    if (ImGui::Checkbox("Walk Hop & Waddle", &ss.EnableWalkHop)) {
+        ENGINE_DEBUG("Inspector: SquashStretch EnableWalkHop={} on '{}'",
+                     ss.EnableWalkHop, entity ? entity->GetName() : "<null>");
+    }
     if (ss.EnableWalkHop) {
         ImGui::SliderFloat("Walk Frequency", &ss.WalkBobFrequency, 4.0f, 22.0f, "%.1f");
         ImGui::SliderFloat("Walk Squash", &ss.WalkSquashAmount, 0.0f, 0.20f, "%.3f");
@@ -467,6 +531,8 @@ void InspectorPanel::DrawCamera(Engine::CameraComponent& camComp, Engine::GameOb
     if (ImGui::Combo("FOV Adaptation", &currentMode, modeItems, IM_ARRAYSIZE(modeItems))) {
         camComp.FOVMode = static_cast<Engine::FOVAdaptationMode>(currentMode);
         changed = true;
+        ENGINE_DEBUG("Inspector: Camera FOVMode='{}' on '{}'",
+                     modeItems[currentMode], entity ? entity->GetName() : "<null>");
     }
     changed |= ImGui::SliderFloat("Landscape vFOV (deg)", &camComp.FOV, 15.0f, 90.0f, "%.1f");
     if (camComp.FOVMode == Engine::FOVAdaptationMode::LandscapeVert_PortraitHorz) {
@@ -475,10 +541,16 @@ void InspectorPanel::DrawCamera(Engine::CameraComponent& camComp, Engine::GameOb
     changed |= ImGui::DragFloat("Distance", &camComp.Distance, 0.2f, 2.0f, 80.0f);
     changed |= ImGui::SliderFloat("Pitch (deg)", &camComp.Pitch, 15.0f, 80.0f, "%.1f");
     changed |= ImGui::DragFloat("Yaw (deg)", &camComp.Yaw, 0.5f, -360.0f, 360.0f);
-    ImGui::Checkbox("Fixed Aspect Ratio", &camComp.FixedAspectRatio);
+    if (ImGui::Checkbox("Fixed Aspect Ratio", &camComp.FixedAspectRatio)) {
+        ENGINE_DEBUG("Inspector: Camera FixedAspectRatio={} on '{}'",
+                     camComp.FixedAspectRatio, entity ? entity->GetName() : "<null>");
+    }
 
     if (ImGui::TreeNodeEx("Brawler Rig & Follow", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::Checkbox("Smooth Follow", &camComp.SmoothFollow);
+        if (ImGui::Checkbox("Smooth Follow", &camComp.SmoothFollow)) {
+            ENGINE_DEBUG("Inspector: Camera SmoothFollow={} on '{}'",
+                         camComp.SmoothFollow, entity ? entity->GetName() : "<null>");
+        }
         ImGui::SliderFloat("Follow Smooth Time", &camComp.FollowSmoothTime, 0.01f, 1.0f, "%.2f s");
         ImGui::SliderFloat("Aim Look-Ahead", &camComp.AimLookAheadDistance, 0.0f, 5.0f, "%.2f m");
         ImGui::SliderFloat("Aim Smooth Time", &camComp.AimLookAheadSmoothTime, 0.01f, 1.0f, "%.2f s");
@@ -500,14 +572,19 @@ void InspectorPanel::DrawCamera(Engine::CameraComponent& camComp, Engine::GameOb
 
         if (ImGui::Button("Add Light Trauma (0.3)")) {
             camComp.AddTrauma(0.3f);
+            ENGINE_DEBUG("Inspector: Triggered light camera trauma (0.3) on '{}'", entity ? entity->GetName() : "<null>");
         }
         ImGui::SameLine();
         if (ImGui::Button("Add Heavy Slam (0.8 + Kick)")) {
             camComp.AddTrauma(0.8f, glm::vec2(0.4f, -0.25f));
+            ENGINE_DEBUG("Inspector: Triggered heavy camera slam trauma (0.8) on '{}'", entity ? entity->GetName() : "<null>");
         }
         if (ImGui::Button("Reset Camera To Target")) {
             if (entity && entity->GetTransform()) {
                 camComp.ResetToTarget(entity->GetTransform()->GetWorldPosition());
+                ENGINE_DEBUG("Inspector: Reset camera to target '{}'", entity->GetName());
+            } else {
+                ENGINE_WARN("Inspector: Cannot reset camera; entity or Transform is null");
             }
         }
         ImGui::TreePop();
@@ -524,21 +601,28 @@ void InspectorPanel::DrawAnimator(Engine::Animator& animator, [[maybe_unused]] E
     int schemeIdx = std::clamp(static_cast<int>(animator.GetDirectionalScheme()), 0, IM_ARRAYSIZE(schemeNames) - 1);
     if (ImGui::Combo("Directional Scheme", &schemeIdx, schemeNames, IM_ARRAYSIZE(schemeNames))) {
         animator.SetDirectionalScheme(static_cast<Engine::DirectionalScheme>(schemeIdx));
+        ENGINE_DEBUG("Inspector: Animator DirectionalScheme='{}' on '{}'",
+                     schemeNames[schemeIdx], entity ? entity->GetName() : "<null>");
     }
 
     const char* facingNames[] = { "None", "Down / Front", "Side", "Up / Back", "Diag" };
     int facingIdx = std::clamp(static_cast<int>(animator.GetCurrentFacingDirection()), 0, IM_ARRAYSIZE(facingNames) - 1);
     if (ImGui::Combo("Facing Direction", &facingIdx, facingNames, IM_ARRAYSIZE(facingNames))) {
         animator.SetCurrentFacingDirection(static_cast<Engine::FacingDirection>(facingIdx));
+        ENGINE_DEBUG("Inspector: Animator FacingDirection='{}' on '{}'",
+                     facingNames[facingIdx], entity ? entity->GetName() : "<null>");
     }
 
     bool flipX = animator.GetCurrentFlipX();
     if (ImGui::Checkbox("FlipX Preview", &flipX)) {
         animator.SetCurrentFlipX(flipX);
+        ENGINE_DEBUG("Inspector: Animator FlipX={} on '{}'", flipX, entity ? entity->GetName() : "<null>");
     }
     ImGui::SameLine();
     if (ImGui::SmallButton("Toggle FlipX")) {
-        animator.SetCurrentFlipX(!animator.GetCurrentFlipX());
+        const bool nextFlip = !animator.GetCurrentFlipX();
+        animator.SetCurrentFlipX(nextFlip);
+        ENGINE_DEBUG("Inspector: Animator toggled FlipX={} on '{}'", nextFlip, entity ? entity->GetName() : "<null>");
     }
 
     float speed = animator.GetPlaybackSpeed();
@@ -581,6 +665,8 @@ void InspectorPanel::DrawAnimator(Engine::Animator& animator, [[maybe_unused]] E
 
     if (ImGui::Combo("Active Clip", &currentClipIndex, clipNames.data(), static_cast<int>(clipNames.size()))) {
         animator.Play(clipNames[currentClipIndex]);
+        ENGINE_DEBUG("Inspector: Animator playing clip '{}' on '{}'",
+                     clipNames[currentClipIndex], entity ? entity->GetName() : "<null>");
     }
 
     auto currentClip = animator.GetCurrentClip();
@@ -614,12 +700,16 @@ void InspectorPanel::DrawAnimator(Engine::Animator& animator, [[maybe_unused]] E
             if (ImGui::Button("|<")) {
                 ensureClipActive();
                 animator.ScrubToFrame(0);
+                ENGINE_DEBUG("Inspector: Animator scrubbed to first frame (0)");
             }
             ImGui::SameLine();
             if (ImGui::Button("< Prev")) {
                 ensureClipActive();
                 const uint32_t cur = animator.GetCurrentFrameIndex();
-                if (cur > 0) animator.ScrubToFrame(cur - 1);
+                if (cur > 0) {
+                    animator.ScrubToFrame(cur - 1);
+                    ENGINE_DEBUG("Inspector: Animator stepped to frame {}", cur - 1);
+                }
             }
             ImGui::SameLine();
             const bool isPlaying = animator.IsPreviewPlaying();
@@ -628,17 +718,22 @@ void InspectorPanel::DrawAnimator(Engine::Animator& animator, [[maybe_unused]] E
                     ensureClipActive();
                 }
                 animator.SetPreviewPlaying(!isPlaying);
+                ENGINE_DEBUG("Inspector: Animator preview {}", !isPlaying ? "playing" : "paused");
             }
             ImGui::SameLine();
             if (ImGui::Button("Next >")) {
                 ensureClipActive();
                 const uint32_t cur = animator.GetCurrentFrameIndex();
-                if (cur + 1 < frameCount) animator.ScrubToFrame(cur + 1);
+                if (cur + 1 < frameCount) {
+                    animator.ScrubToFrame(cur + 1);
+                    ENGINE_DEBUG("Inspector: Animator stepped to frame {}", cur + 1);
+                }
             }
             ImGui::SameLine();
             if (ImGui::Button(">|")) {
                 ensureClipActive();
                 animator.ScrubToFrame(frameCount - 1);
+                ENGINE_DEBUG("Inspector: Animator scrubbed to last frame ({})", frameCount - 1);
             }
 
             // Scrub slider
@@ -678,6 +773,7 @@ void InspectorPanel::DrawAnimator(Engine::Animator& animator, [[maybe_unused]] E
                         if (ImGui::SmallButton(badgeLabel)) {
                             ensureClipActive();
                             animator.ScrubToFrame(f);
+                            ENGINE_DEBUG("Inspector: Animator jumped to event '{}' at frame {}", ev.EventID, f);
                         }
                         ImGui::PopStyleColor();
                         if (ImGui::IsItemHovered()) {
@@ -696,6 +792,8 @@ void InspectorPanel::DrawAnimator(Engine::Animator& animator, [[maybe_unused]] E
             std::snprintf(addBtnLabel, sizeof(addBtnLabel), "+ Add Event on Frame %u", currentF);
             if (ImGui::Button(addBtnLabel)) {
                 currentClip->AddEvent(currentF, "HitboxActive", glm::vec2(0.5f, 0.0f));
+                ENGINE_INFO("Inspector: Added animation event 'HitboxActive' at frame {} in clip '{}'",
+                            currentF, clipNames[currentClipIndex]);
             }
 
             // Detailed Event Table Editor
@@ -749,6 +847,8 @@ void InspectorPanel::DrawAnimator(Engine::Animator& animator, [[maybe_unused]] E
                     ImGui::EndTable();
 
                     if (eventToDelete >= 0) {
+                        ENGINE_INFO("Inspector: Removed animation event index {} from clip '{}'",
+                                    eventToDelete, clipNames[currentClipIndex]);
                         currentClip->RemoveEvent(static_cast<size_t>(eventToDelete));
                     }
                 }

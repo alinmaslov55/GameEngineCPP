@@ -24,6 +24,7 @@
 #include "Engine/Scene/Serialization/SceneSerializer.h"
 #include "Engine/Scene/ECS/Transform.h"
 #include "Engine/Terrain/Streaming/TerrainChunkManager.h"
+#include <Engine/Utils/Logger.h>
 #include "Scripts/UI/AlphaHUDController.h"
 #include "Scripts/UI/PauseControllerComponent.h"
 #include "Scripts/World/ArenaStreamingDriver.h"
@@ -45,6 +46,7 @@ namespace Sandbox {
 namespace {
 
 void ConfigureArenaTerrainLayers(Engine::TerrainChunkManager& chunkMgr) {
+    ENGINE_TRACE_FUNC();
     // Pass paths directly without allocating redundant standalone 2D GPU textures (packed into Texture2DArray)
     // Layer 0: Blackwood Thickets (mossy forest floor)
     chunkMgr.SetLayerTexturePath(0, "assets/diorama/grass_seamless.png");
@@ -98,8 +100,10 @@ static AlphaTransitionRegistrar s_AlphaTransitionRegistrar;
 } // namespace
 
 std::shared_ptr<Engine::Scene> AlphaRunScene::Create(uint64_t seed) {
+    ENGINE_TRACE_FUNC();
     EnsureTransitionFactoriesRegistered();
     RegisterUIButtonSounds();
+    ENGINE_INFO("AlphaRunScene: Creating AlphaRun scene (seed={})", seed);
     RunSessionManager::Get().ActiveRunSeed = seed;
     auto scene = std::make_shared<Engine::Scene>("AlphaRun");
 
@@ -143,9 +147,14 @@ std::shared_ptr<Engine::Scene> AlphaRunScene::Create(uint64_t seed) {
     chunkMgr->UpdateStreaming({ 0.0f, 0.0f, 0.0f });
     chunkMgr->FlushPendingGenerations();
     chunkMgr->DrainReadyPayloads();
+    ENGINE_DEBUG("AlphaRunScene: Pre-populated initial terrain chunks (safeRadius={:.1f}m, activeChunks={})",
+                 kOriginSafeRadiusMeters, chunkMgr->GetActiveChunkCount());
 
     // 4. Central Sanctuary Brazier at (0, 0, 0) lighting the 8.0m Cobblestone clearing
     auto brazierTex = Engine::ResourceManager::Load<Engine::Texture>("assets/diorama/ritual_brazier.png");
+    if (!brazierTex || !brazierTex->IsLoaded()) {
+        ENGINE_WARN("AlphaRunScene: Failed to load brazier texture 'assets/diorama/ritual_brazier.png'");
+    }
     Engine::GameObject* brazier = scene->CreateGameObject("Sanctuary Brazier");
     brazier->SetTag(Engine::EntityTag::SafeZoneBrazier);
     brazier->GetTransform()->position = { 0.0f, 0.0f, 0.0f };
@@ -183,22 +192,28 @@ std::shared_ptr<Engine::Scene> AlphaRunScene::Create(uint64_t seed) {
     auto* pauseGo = scene->CreateGameObject("PauseController");
     pauseGo->AddComponent<PauseControllerComponent>();
 
+    ENGINE_INFO("AlphaRunScene: Created scene '{}' ({} entities)",
+                scene->GetName(), scene->GetGameObjects().size());
     return scene;
 }
 
 void AlphaRunScene::BindRuntimeGameplayScripts(const std::shared_ptr<Engine::Scene>& runtimeScene) {
+    ENGINE_TRACE_FUNC();
     EnsureTransitionFactoriesRegistered();
     if (!runtimeScene) {
+        ENGINE_WARN("AlphaRunScene::BindRuntimeGameplayScripts called with null scene");
         return;
     }
 
     if (!Engine::GameplayData::IsInitialized()) {
+        ENGINE_INFO("AlphaRunScene: Initializing GameplayData from 'Sandbox/assets/data'");
         Engine::GameplayData::Init("Sandbox/assets/data");
     }
 
     bool hasWaveDirector = false;
     bool hasAlphaHUD = false;
     bool hasPauseController = false;
+    bool foundPlayer = false;
     {
         Engine::Scene::ScopedIterationGuard iterGuard(*runtimeScene);
         for (const auto& goPtr : runtimeScene->GetGameObjects()) {
@@ -220,6 +235,7 @@ void AlphaRunScene::BindRuntimeGameplayScripts(const std::shared_ptr<Engine::Sce
                 }
             }
             if (goPtr->GetName() == "Player") {
+                foundPlayer = true;
                 if (auto* rb = goPtr->GetComponent<Engine::Rigidbody2D>()) {
                     rb->UseTerrainFriction = true;
                 }
@@ -282,10 +298,15 @@ void AlphaRunScene::BindRuntimeGameplayScripts(const std::shared_ptr<Engine::Sce
                 }
 
                 RunSessionManager::Get().ApplyRootUpgradesToPlayer(*goPtr);
+                ENGINE_DEBUG("AlphaRunScene: Bound gameplay scripts and sockets to Player");
             }
         }
     }
 
+    if (!foundPlayer) {
+        ENGINE_WARN("AlphaRunScene: No 'Player' entity found while binding runtime scripts for '{}'",
+                    runtimeScene->GetName());
+    }
     if (!hasWaveDirector) {
         auto* directorGo = runtimeScene->CreateGameObject("WaveDirector");
         directorGo->AddComponent<WaveDirectorComponent>();
@@ -306,17 +327,24 @@ void AlphaRunScene::BindRuntimeGameplayScripts(const std::shared_ptr<Engine::Sce
             "assets/audio/mus_run_combat.ogg",
             "assets/audio/mus_run_frenzy.ogg"
         }, 1.2f);
+    } else {
+        ENGINE_WARN("AlphaRunScene: AudioManager not initialized; skipping synchronized run music stems");
     }
+    ENGINE_INFO("AlphaRunScene: Bound runtime gameplay scripts for '{}' (waveDirectorAdded={}, hudAdded={}, pauseAdded={})",
+                runtimeScene->GetName(), !hasWaveDirector, !hasAlphaHUD, !hasPauseController);
 }
 
 std::shared_ptr<Engine::Scene> AlphaRunScene::CreateSanctuaryHubScene() {
+    ENGINE_TRACE_FUNC();
     EnsureTransitionFactoriesRegistered();
     RegisterUIButtonSounds();
     auto hub = std::make_shared<Engine::Scene>("SanctuaryHub");
     if (!Engine::GameplayData::IsInitialized()) {
+        ENGINE_INFO("AlphaRunScene: Initializing GameplayData from 'Sandbox/assets/data'");
         Engine::GameplayData::Init("Sandbox/assets/data");
     }
     auto& session = RunSessionManager::Get();
+    ENGINE_INFO("AlphaRunScene: Creating SanctuaryHub scene (slot={})", session.SlotIndex);
     session.LoadOrCreateProfile(session.SlotIndex);
 
     auto& cam = hub->GetCamera();
@@ -365,24 +393,32 @@ std::shared_ptr<Engine::Scene> AlphaRunScene::CreateSanctuaryHubScene() {
 
     if (Engine::AudioManager::IsInitialized()) {
         Engine::MusicDirector::PlaySingleTrack("assets/audio/mus_sanctuary_hub.ogg", 1.2f);
+    } else {
+        ENGINE_WARN("AlphaRunScene: AudioManager not initialized; skipping SanctuaryHub music");
     }
 
     if (session.ConsumeReturningToSanctuaryFlag()) {
+        ENGINE_DEBUG("AlphaRunScene: Returning to Sanctuary; triggering milestone autosave");
         session.AutosaveMilestone(hub.get());
     }
 
+    ENGINE_INFO("AlphaRunScene: Created SanctuaryHub scene ({} entities)", hub->GetGameObjects().size());
     return hub;
 }
 
 void AlphaRunScene::BindSanctuaryHubScripts(const std::shared_ptr<Engine::Scene>& runtimeScene) {
+    ENGINE_TRACE_FUNC();
     EnsureTransitionFactoriesRegistered();
     if (!runtimeScene) {
+        ENGINE_WARN("AlphaRunScene::BindSanctuaryHubScripts called with null scene");
         return;
     }
     if (!Engine::GameplayData::IsInitialized()) {
+        ENGINE_INFO("AlphaRunScene: Initializing GameplayData from 'Sandbox/assets/data'");
         Engine::GameplayData::Init("Sandbox/assets/data");
     }
     bool hasPauseController = false;
+    bool foundPlayer = false;
     {
         Engine::Scene::ScopedIterationGuard iterGuard(*runtimeScene);
         for (const auto& goPtr : runtimeScene->GetGameObjects()) {
@@ -395,6 +431,7 @@ void AlphaRunScene::BindSanctuaryHubScripts(const std::shared_ptr<Engine::Scene>
             if (goPtr->GetName() != "Player") {
                 continue;
             }
+            foundPlayer = true;
             if (!goPtr->GetComponent<PlayerController>()) goPtr->AddComponent<PlayerController>();
             if (!goPtr->GetComponent<PlayerStatsComponent>()) goPtr->AddComponent<PlayerStatsComponent>();
             if (!goPtr->GetComponent<WeaponController>()) goPtr->AddComponent<WeaponController>();
@@ -402,18 +439,27 @@ void AlphaRunScene::BindSanctuaryHubScripts(const std::shared_ptr<Engine::Scene>
             ScenePrefabs::ConfigurePlayerVisualsAndCamera(*runtimeScene, *goPtr);
         }
     }
+    if (!foundPlayer) {
+        ENGINE_WARN("AlphaRunScene: No 'Player' entity found while binding SanctuaryHub scripts for '{}'",
+                    runtimeScene->GetName());
+    }
     if (!hasPauseController) {
         auto* pauseGo = runtimeScene->CreateGameObject("PauseController");
         pauseGo->AddComponent<PauseControllerComponent>();
     }
     if (Engine::AudioManager::IsInitialized()) {
         Engine::MusicDirector::PlaySingleTrack("assets/audio/mus_sanctuary_hub.ogg", 1.2f);
+    } else {
+        ENGINE_WARN("AlphaRunScene: AudioManager not initialized; skipping SanctuaryHub music");
     }
 
     auto& session = RunSessionManager::Get();
     if (session.ConsumeReturningToSanctuaryFlag()) {
+        ENGINE_DEBUG("AlphaRunScene: Returning to Sanctuary; triggering milestone autosave");
         session.AutosaveMilestone(runtimeScene.get());
     }
+    ENGINE_INFO("AlphaRunScene: Bound SanctuaryHub scripts for '{}' (pauseAdded={})",
+                runtimeScene->GetName(), !hasPauseController);
 }
 
 bool AlphaRunScene::IsSanctuaryHubScene(const Engine::Scene& scene) {
@@ -445,13 +491,21 @@ bool AlphaRunScene::IsAlphaScene(const Engine::Scene& scene) {
 }
 
 bool AlphaRunScene::SaveAlphaTestScene(const std::string& filepath, uint64_t seed) {
+    ENGINE_TRACE_FUNC();
     auto scene = Create(seed);
     if (!scene) {
+        ENGINE_ERROR("AlphaRunScene::SaveAlphaTestScene failed to create scene (seed={})", seed);
         return false;
     }
     scene->SetName("AlphaTest");
     Engine::SceneSerializer serializer(scene);
-    return serializer.Serialize(filepath);
+    const bool ok = serializer.Serialize(filepath);
+    if (ok) {
+        ENGINE_INFO("AlphaRunScene: Saved AlphaTest scene to '{}' (seed={})", filepath, seed);
+    } else {
+        ENGINE_ERROR("AlphaRunScene: Failed to serialize AlphaTest scene to '{}'", filepath);
+    }
+    return ok;
 }
 
 } // namespace Sandbox

@@ -1,4 +1,5 @@
 #include "Engine/Math/Frustum.h"
+#include "Engine/Utils/Logger.h"
 
 #include <cmath>
 
@@ -21,6 +22,11 @@ Frustum Frustum::FromViewProjection(const glm::mat4& vp) noexcept {
 }
 
 bool Frustum::IntersectsSphere(const glm::vec3& center, float radius) const noexcept {
+    if (!std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(center.z) ||
+        !std::isfinite(radius)) {
+        ENGINE_CORE_WARN("Frustum::IntersectsSphere: Non-finite input (center=({}, {}, {}), radius={})",
+                         center.x, center.y, center.z, radius);
+    }
     for (const auto& plane : Planes) {
         const float dist = plane.x * center.x + plane.y * center.y + plane.z * center.z + plane.w;
         if (dist < -radius) {
@@ -31,6 +37,11 @@ bool Frustum::IntersectsSphere(const glm::vec3& center, float radius) const noex
 }
 
 bool Frustum::IntersectsAABB(const glm::vec3& minBounds, const glm::vec3& maxBounds) const noexcept {
+    if (!std::isfinite(minBounds.x) || !std::isfinite(minBounds.y) || !std::isfinite(minBounds.z) ||
+        !std::isfinite(maxBounds.x) || !std::isfinite(maxBounds.y) || !std::isfinite(maxBounds.z)) {
+        ENGINE_CORE_WARN("Frustum::IntersectsAABB: Non-finite bounds (min=({}, {}, {}), max=({}, {}, {}))",
+                         minBounds.x, minBounds.y, minBounds.z, maxBounds.x, maxBounds.y, maxBounds.z);
+    }
     for (const auto& plane : Planes) {
         const glm::vec3 pVertex{
             (plane.x >= 0.0f) ? maxBounds.x : minBounds.x,
@@ -46,6 +57,10 @@ bool Frustum::IntersectsAABB(const glm::vec3& minBounds, const glm::vec3& maxBou
 
 glm::vec4 Frustum::NormalizePlane(const glm::vec4& plane) noexcept {
     const float len = std::sqrt(plane.x * plane.x + plane.y * plane.y + plane.z * plane.z);
+    if (!std::isfinite(len)) {
+        ENGINE_CORE_WARN("Frustum::NormalizePlane: Non-finite plane normal ({}, {}, {}, {})",
+                         plane.x, plane.y, plane.z, plane.w);
+    }
     return (len > 1e-6f) ? (plane / len) : plane;
 }
 

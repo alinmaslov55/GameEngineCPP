@@ -21,33 +21,54 @@ float SceneManager::s_FadeTimer = 0.0f;
 float SceneManager::s_FadeAlpha = 0.0f;
 
 uint64_t SceneManager::RegisterSceneUnloadHook(SceneUnloadHookFn hook) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!hook) {
+        ENGINE_CORE_WARN("SceneManager::RegisterSceneUnloadHook: Ignoring null hook");
         return 0;
     }
     const uint64_t id = s_NextUnloadHookId++;
     s_UnloadHooks.push_back({ id, std::move(hook) });
+    ENGINE_CORE_DEBUG("SceneManager: Registered unload hook ID {} (total={})", id, s_UnloadHooks.size());
     return id;
 }
 
 void SceneManager::UnregisterSceneUnloadHook(uint64_t hookId) noexcept {
+    ENGINE_CORE_TRACE_FUNC();
     if (hookId == 0) {
         return;
     }
+#ifndef NDEBUG
+    const size_t before = s_UnloadHooks.size();
+#endif
     s_UnloadHooks.erase(
         std::remove_if(s_UnloadHooks.begin(), s_UnloadHooks.end(),
                        [hookId](const UnloadHookEntry& e) { return e.Id == hookId; }),
         s_UnloadHooks.end());
+#ifndef NDEBUG
+    if (s_UnloadHooks.size() != before) {
+        ENGINE_CORE_DEBUG("SceneManager: Unregistered unload hook ID {} (remaining={})", hookId, s_UnloadHooks.size());
+    }
+#endif
 }
 
 void SceneManager::ClearSceneUnloadHooks() noexcept {
+    ENGINE_CORE_TRACE_FUNC();
+#ifndef NDEBUG
+    if (!s_UnloadHooks.empty()) {
+        ENGINE_CORE_DEBUG("SceneManager: Clearing {} unload hook(s)", s_UnloadHooks.size());
+    }
+#endif
     s_UnloadHooks.clear();
 }
 
 void SceneManager::NotifySceneUnloadHooks(Scene* unloadedScene) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!unloadedScene || s_UnloadHooks.empty()) {
         return;
     }
     const auto hooksCopy = s_UnloadHooks;
+    ENGINE_CORE_DEBUG("SceneManager: Notifying {} unload hook(s) for scene '{}'",
+                      hooksCopy.size(), unloadedScene->GetName());
     for (const auto& entry : hooksCopy) {
         if (entry.Callback) {
             entry.Callback(unloadedScene);
@@ -56,6 +77,7 @@ void SceneManager::NotifySceneUnloadHooks(Scene* unloadedScene) {
 }
 
 void SceneManager::LoadScene(std::shared_ptr<Scene> scene) {
+    ENGINE_CORE_TRACE_FUNC();
     Scene* previousScene = (s_ActiveScene && s_ActiveScene != scene) ? s_ActiveScene.get() : nullptr;
     CancelTransition();
     if (previousScene) {
@@ -70,6 +92,7 @@ void SceneManager::LoadScene(std::shared_ptr<Scene> scene) {
 }
 
 void SceneManager::Shutdown() {
+    ENGINE_CORE_TRACE_FUNC();
     CancelTransition();
     if (s_ActiveScene) {
         ENGINE_CORE_INFO("SceneManager: Unloading active scene '{}'", s_ActiveScene->GetName());
@@ -91,6 +114,7 @@ Scene* SceneManager::GetActiveSceneRaw() noexcept {
 }
 
 void SceneManager::TransitionToScene(SceneFactoryFn nextSceneFactory, float fadeDurationSec) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!nextSceneFactory) {
         ENGINE_CORE_ERROR("SceneManager::TransitionToScene: Provided null nextSceneFactory");
         return;
@@ -134,6 +158,8 @@ void SceneManager::UpdateTransition(float deltaTime) {
             std::shared_ptr<Scene> newScene = nullptr;
             if (s_PendingSceneFactory) {
                 newScene = s_PendingSceneFactory();
+            } else {
+                ENGINE_CORE_ERROR("SceneManager::UpdateTransition: Pending scene factory is null at swap time");
             }
 
             s_ActiveScene = newScene;
@@ -175,6 +201,11 @@ SceneTransitionState SceneManager::GetTransitionState() noexcept {
 }
 
 void SceneManager::CancelTransition() noexcept {
+#ifndef NDEBUG
+    if (s_TransitionState != SceneTransitionState::None) {
+        ENGINE_CORE_DEBUG("SceneManager: Cancelled transition (state={})", static_cast<int>(s_TransitionState));
+    }
+#endif
     s_TransitionState = SceneTransitionState::None;
     s_PendingSceneFactory = nullptr;
     s_FadeTimer = 0.0f;
@@ -182,7 +213,6 @@ void SceneManager::CancelTransition() noexcept {
 }
 
 void SceneManager::Update(float deltaTime) {
-    ENGINE_CORE_TRACE("SceneManager::Update");
     const float unscaledDt = Time::GetUnscaledDeltaTime();
     UpdateTransition(unscaledDt > 0.0f ? unscaledDt : deltaTime);
     if (s_ActiveScene) {
@@ -191,7 +221,6 @@ void SceneManager::Update(float deltaTime) {
 }
 
 void SceneManager::UpdateRuntime(float deltaTime) {
-    ENGINE_CORE_TRACE("SceneManager::UpdateRuntime");
     const float unscaledDt = Time::GetUnscaledDeltaTime();
     UpdateTransition(unscaledDt > 0.0f ? unscaledDt : deltaTime);
     if (s_ActiveScene) {
@@ -200,19 +229,24 @@ void SceneManager::UpdateRuntime(float deltaTime) {
 }
 
 void SceneManager::OnRuntimeStart() {
+    ENGINE_CORE_TRACE_FUNC();
     if (s_ActiveScene) {
         s_ActiveScene->OnRuntimeStart();
+    } else {
+        ENGINE_CORE_WARN("SceneManager::OnRuntimeStart: No active scene");
     }
 }
 
 void SceneManager::OnRuntimeStop() {
+    ENGINE_CORE_TRACE_FUNC();
     if (s_ActiveScene) {
         s_ActiveScene->OnRuntimeStop();
+    } else {
+        ENGINE_CORE_WARN("SceneManager::OnRuntimeStop: No active scene");
     }
 }
 
 void SceneManager::Render(const PerspectiveCamera* overrideCamera) {
-    ENGINE_CORE_TRACE("SceneManager::Render");
     if (s_ActiveScene) {
         s_ActiveScene->Render(overrideCamera);
     }

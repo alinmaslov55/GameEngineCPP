@@ -95,11 +95,13 @@ struct ScopedBox2DSlot {
 
 PhysicsWorld2D::PhysicsWorld2D(Scene* scene) noexcept
     : m_Scene(scene) {
+    ENGINE_CORE_TRACE_FUNC();
     m_ContactedPairsScratch.reserve(64);
     for (size_t i = 0; i < kMaxBox2DTasks; ++i) {
         m_Box2DTasks[i].chunks = m_Box2DTaskChunks[i].data();
         m_Box2DTasks[i].taskIndex = static_cast<uint32_t>(i);
     }
+    ENGINE_CORE_DEBUG("PhysicsWorld2D initialized (maxBox2DTasks={})", kMaxBox2DTasks);
 }
 
 PhysicsWorld2D::~PhysicsWorld2D() {
@@ -197,6 +199,7 @@ void PhysicsWorld2D::MarkPhysicsDirty(GameObject* go) {
 }
 
 void PhysicsWorld2D::RegisterRuntimeBody(GameObject* go) {
+    ENGINE_CORE_TRACE_FUNC();
     AssertMainThreadAffinity("PhysicsWorld2D::RegisterRuntimeBody");
     if (!m_IsRuntimeRunning || !go) return;
     b2WorldId worldId = b2LoadWorldId(m_PhysicsWorldId);
@@ -259,6 +262,11 @@ void PhysicsWorld2D::RegisterRuntimeBody(GameObject* go) {
             bodyDef.userData = go;
 
             bodyId = b2CreateBody(worldId, &bodyDef);
+            if (!b2Body_IsValid(bodyId)) {
+                ENGINE_CORE_ERROR("PhysicsWorld2D::RegisterRuntimeBody: b2CreateBody failed for '{}'", go->GetName());
+                rb2d->RuntimeBody.Reset();
+                return;
+            }
             rb2d->RuntimeBody = BodyHandle{ b2StoreBodyId(bodyId) };
             rb2d->m_LastAppliedLinearDamping = rb2d->LinearDamping;
             baseMassRecomputed = true;
@@ -343,6 +351,8 @@ void PhysicsWorld2D::RegisterRuntimeBody(GameObject* go) {
                     (!rb2d->FixedRotation && std::abs(currentAngle - targetAngle) > 1e-4f)) {
                     b2Body_SetTransform(bodyId, b2Vec2{ worldPos.x, worldPos.z }, b2MakeRot(targetAngle));
                 }
+            } else {
+                ENGINE_CORE_WARN("PhysicsWorld2D::RegisterRuntimeBody: Existing Rigidbody2D RuntimeBody invalid on '{}'", go->GetName());
             }
         }
 
@@ -443,6 +453,10 @@ void PhysicsWorld2D::RegisterRuntimeBody(GameObject* go) {
                 bodyDef.userData = go;
 
                 bodyId = b2CreateBody(worldId, &bodyDef);
+                if (!b2Body_IsValid(bodyId)) {
+                    ENGINE_CORE_ERROR("PhysicsWorld2D::RegisterRuntimeBody: b2CreateBody failed for static collider '{}'", go->GetName());
+                    return;
+                }
                 if (!go->IsActiveInHierarchy() || !anyEnabledCollider) {
                     b2Body_Disable(bodyId);
                 }
@@ -461,6 +475,8 @@ void PhysicsWorld2D::RegisterRuntimeBody(GameObject* go) {
                         b2Body_Enable(bodyId);
                     }
                 }
+            } else {
+                ENGINE_CORE_WARN("PhysicsWorld2D::RegisterRuntimeBody: Invalid static collider Box2D body on '{}'", go->GetName());
             }
 
             go->ForEachComponent<Collider2D>([&](Collider2D* col) {
@@ -532,6 +548,7 @@ void PhysicsWorld2D::RemovePhysicsBodyEntry(GameObject* go) {
 }
 
 void PhysicsWorld2D::UnregisterRuntimeBody(GameObject* go) {
+    ENGINE_CORE_TRACE_FUNC();
     AssertMainThreadAffinity("PhysicsWorld2D::UnregisterRuntimeBody");
     if (!m_IsRuntimeRunning || !go) return;
     if (go->IsPhysicsDirtyQueued()) {
@@ -589,6 +606,7 @@ void PhysicsWorld2D::UnregisterRuntimeBody(GameObject* go) {
 }
 
 void PhysicsWorld2D::UnregisterRigidbody(GameObject* go, Rigidbody2D* rb2d) {
+    ENGINE_CORE_TRACE_FUNC();
     AssertMainThreadAffinity("PhysicsWorld2D::UnregisterRigidbody");
     if (go) {
         RemovePhysicsBodyEntry(go);
@@ -608,12 +626,18 @@ void PhysicsWorld2D::UnregisterRigidbody(GameObject* go, Rigidbody2D* rb2d) {
         b2BodyId bodyId = b2LoadBodyId(rbBody.Value);
         if (b2Body_IsValid(bodyId)) {
             b2DestroyBody(bodyId);
+            ENGINE_CORE_DEBUG("PhysicsWorld2D::UnregisterRigidbody: Destroyed Box2D body for '{}'",
+                              go ? go->GetName() : "<unowned>");
+        } else {
+            ENGINE_CORE_WARN("PhysicsWorld2D::UnregisterRigidbody: Invalid Box2D body handle on '{}'",
+                             go ? go->GetName() : "<unowned>");
         }
     }
     rb2d->ResetRuntimeState();
 }
 
 void PhysicsWorld2D::UnregisterCollider(GameObject* go, Collider2D* col) {
+    ENGINE_CORE_TRACE_FUNC();
     AssertMainThreadAffinity("PhysicsWorld2D::UnregisterCollider");
     if (!col) return;
 
@@ -621,6 +645,11 @@ void PhysicsWorld2D::UnregisterCollider(GameObject* go, Collider2D* col) {
         b2ShapeId shapeId = b2LoadShapeId(col->RuntimeShape.Value);
         if (b2Shape_IsValid(shapeId)) {
             b2DestroyShape(shapeId, true);
+            ENGINE_CORE_DEBUG("PhysicsWorld2D::UnregisterCollider: Destroyed Box2D shape on '{}'",
+                              go ? go->GetName() : "<unowned>");
+        } else {
+            ENGINE_CORE_WARN("PhysicsWorld2D::UnregisterCollider: Invalid Box2D shape handle on '{}'",
+                             go ? go->GetName() : "<unowned>");
         }
     }
     col->RuntimeShape.Reset();
@@ -645,16 +674,23 @@ void PhysicsWorld2D::UnregisterCollider(GameObject* go, Collider2D* col) {
         b2BodyId bodyId = b2LoadBodyId(colBody.Value);
         if (b2Body_IsValid(bodyId)) {
             b2DestroyBody(bodyId);
+            ENGINE_CORE_DEBUG("PhysicsWorld2D::UnregisterCollider: Destroyed orphaned static body for '{}'", go->GetName());
+        } else {
+            ENGINE_CORE_WARN("PhysicsWorld2D::UnregisterCollider: Invalid orphaned Box2D body handle on '{}'", go->GetName());
         }
     }
 }
 
 void PhysicsWorld2D::UnregisterTilemap(BodyHandle tilemapBody) {
+    ENGINE_CORE_TRACE_FUNC();
     AssertMainThreadAffinity("PhysicsWorld2D::UnregisterTilemap");
     if (!m_IsRuntimeRunning || !tilemapBody.IsValid()) return;
     b2BodyId bodyId = b2LoadBodyId(tilemapBody.Value);
     if (b2Body_IsValid(bodyId)) {
         b2DestroyBody(bodyId);
+        ENGINE_CORE_DEBUG("PhysicsWorld2D::UnregisterTilemap: Destroyed tilemap Box2D body");
+    } else {
+        ENGINE_CORE_WARN("PhysicsWorld2D::UnregisterTilemap: Invalid tilemap Box2D body handle");
     }
 }
 
@@ -662,32 +698,31 @@ void PhysicsWorld2D::DisableRuntimeBody(GameObject* go) {
     AssertMainThreadAffinity("PhysicsWorld2D::DisableRuntimeBody");
     if (!m_IsRuntimeRunning || !go) return;
 
-    auto disableHandle = [go](BodyHandle handle, [[maybe_unused]] const char* kind) {
+    auto disableHandle = [](BodyHandle handle) {
         if (!handle.IsValid()) return;
         b2BodyId bodyId = b2LoadBodyId(handle.Value);
         if (b2Body_IsValid(bodyId) && b2Body_IsEnabled(bodyId)) {
             b2Body_Disable(bodyId);
-            ENGINE_CORE_TRACE("PhysicsWorld2D: Disabled {} runtime body for '{}'", kind, go->GetName());
         }
     };
 
     BodyHandle rbBody;
     if (auto* rb2d = go->GetComponent<Rigidbody2D>()) {
         rbBody = rb2d->RuntimeBody;
-        disableHandle(rbBody, "rigidbody");
+        disableHandle(rbBody);
     }
 
     BodyHandle staticBody;
     for (auto* col : go->GetComponents<Collider2D>()) {
         if (col->RuntimeBody.IsValid() && col->RuntimeBody != rbBody && col->RuntimeBody != staticBody) {
             staticBody = col->RuntimeBody;
-            disableHandle(staticBody, "collider");
+            disableHandle(staticBody);
         }
     }
 
     if (auto* tilemap = go->GetComponent<Tilemap>()) {
         if (tilemap->RuntimeBody.IsValid() && tilemap->RuntimeBody != rbBody && tilemap->RuntimeBody != staticBody) {
-            disableHandle(tilemap->RuntimeBody, "tilemap");
+            disableHandle(tilemap->RuntimeBody);
         }
     }
 }
@@ -697,20 +732,31 @@ void PhysicsWorld2D::CreateRuntimePhysicsBody(GameObject* go) {
 }
 
 void PhysicsWorld2D::CreateRuntimeTilemapBody(GameObject* go) {
+    ENGINE_CORE_TRACE_FUNC();
     AssertMainThreadAffinity("PhysicsWorld2D::CreateRuntimeTilemapBody");
     if (!m_IsRuntimeRunning || !go) return;
     b2WorldId worldId = b2LoadWorldId(m_PhysicsWorldId);
-    if (!b2World_IsValid(worldId)) return;
+    if (!b2World_IsValid(worldId)) {
+        ENGINE_CORE_WARN("PhysicsWorld2D::CreateRuntimeTilemapBody: Invalid b2WorldId for '{}'", go->GetName());
+        return;
+    }
 
     auto* tilemap = go->GetComponent<Tilemap>();
     auto* transform = go->GetTransform();
-    if (!tilemap || !transform) return;
+    if (!tilemap || !transform) {
+        ENGINE_CORE_WARN("PhysicsWorld2D::CreateRuntimeTilemapBody: Missing Tilemap or Transform on '{}'", go->GetName());
+        return;
+    }
 
     if (tilemap->RuntimeBody.IsValid()) return;
 
     const uint32_t width = tilemap->GetWidth();
     const uint32_t height = tilemap->GetHeight();
-    if (width == 0 || height == 0) return;
+    if (width == 0 || height == 0) {
+        ENGINE_CORE_WARN("PhysicsWorld2D::CreateRuntimeTilemapBody: Skipping empty {}x{} tilemap on '{}'",
+                         width, height, go->GetName());
+        return;
+    }
 
     b2BodyDef bodyDef = b2DefaultBodyDef();
     bodyDef.type = b2_staticBody;
@@ -719,6 +765,10 @@ void PhysicsWorld2D::CreateRuntimeTilemapBody(GameObject* go) {
     bodyDef.userData = go;
 
     b2BodyId bodyId = b2CreateBody(worldId, &bodyDef);
+    if (!b2Body_IsValid(bodyId)) {
+        ENGINE_CORE_ERROR("PhysicsWorld2D::CreateRuntimeTilemapBody: b2CreateBody failed for '{}'", go->GetName());
+        return;
+    }
     tilemap->RuntimeBody = BodyHandle{ b2StoreBodyId(bodyId) };
 
     if (!go->IsActiveInHierarchy()) {
@@ -798,25 +848,31 @@ void PhysicsWorld2D::CreateRuntimeTilemapBody(GameObject* go) {
 }
 
 void Tilemap::OnEnable() {
+    ENGINE_CORE_TRACE_FUNC();
     if (auto* go = GetGameObject()) {
         if (auto* scene = go->GetScene(); scene && scene->IsRuntimeRunning()) {
             scene->MarkPhysicsDirty(go);
+            ENGINE_CORE_DEBUG("Tilemap::OnEnable: Marked '{}' physics dirty", go->GetName());
         }
     }
 }
 
 void Tilemap::OnDisable() {
+    ENGINE_CORE_TRACE_FUNC();
     if (auto* go = GetGameObject()) {
         if (auto* scene = go->GetScene(); scene && scene->IsRuntimeRunning()) {
             scene->MarkPhysicsDirty(go);
+            ENGINE_CORE_DEBUG("Tilemap::OnDisable: Marked '{}' physics dirty", go->GetName());
         }
     }
 }
 
 void Tilemap::OnDestroy() {
+    ENGINE_CORE_TRACE_FUNC();
     if (RuntimeBody.IsValid()) {
         if (auto* go = GetGameObject()) {
             if (auto* scene = go->GetScene(); scene && scene->IsRuntimeRunning()) {
+                ENGINE_CORE_DEBUG("Tilemap::OnDestroy: Unregistering tilemap body on '{}'", go->GetName());
                 scene->GetPhysicsWorld().UnregisterTilemap(RuntimeBody);
             }
         }
@@ -940,6 +996,7 @@ void PhysicsWorld2D::Box2DFinishTask(void* userTask, void* userContext) {
 }
 
 void PhysicsWorld2D::OnRuntimeStart() {
+    ENGINE_CORE_TRACE_FUNC();
     AssertMainThreadAffinity("PhysicsWorld2D::OnRuntimeStart");
     if (m_IsRuntimeRunning) {
         ENGINE_CORE_WARN("PhysicsWorld2D: OnRuntimeStart called while already running");
@@ -965,6 +1022,9 @@ void PhysicsWorld2D::OnRuntimeStart() {
     }
 
     b2WorldId worldId = b2CreateWorld(&worldDef);
+    if (!b2World_IsValid(worldId)) {
+        ENGINE_CORE_ERROR("PhysicsWorld2D::OnRuntimeStart: b2CreateWorld returned invalid Box2D world");
+    }
     m_PhysicsWorldId = b2StoreWorldId(worldId);
     ++m_RuntimeGeneration;
     m_IsRuntimeRunning = true;
@@ -1000,6 +1060,7 @@ void PhysicsWorld2D::OnRuntimeStart() {
 }
 
 void PhysicsWorld2D::OnRuntimeStop() {
+    ENGINE_CORE_TRACE_FUNC();
     AssertMainThreadAffinity("PhysicsWorld2D::OnRuntimeStop");
     if (!m_IsRuntimeRunning) {
         return;
@@ -1013,6 +1074,8 @@ void PhysicsWorld2D::OnRuntimeStop() {
     b2WorldId worldId = b2LoadWorldId(m_PhysicsWorldId);
     if (b2World_IsValid(worldId)) {
         b2DestroyWorld(worldId);
+    } else {
+        ENGINE_CORE_WARN("PhysicsWorld2D::OnRuntimeStop: Invalid b2WorldId ({}) during teardown", m_PhysicsWorldId);
     }
     m_PhysicsWorldId = 0;
     ++m_RuntimeGeneration;
@@ -1088,9 +1151,13 @@ void PhysicsWorld2D::RefreshTerrainDampingForEntity(GameObject* go) {
 
 void PhysicsWorld2D::RefreshTerrainDampingInRadius(const glm::vec2& centerXZ, float radius) {
     AssertMainThreadAffinity("PhysicsWorld2D::RefreshTerrainDampingInRadius");
-    if (!m_IsRuntimeRunning || !m_Scene ||
-        !std::isfinite(centerXZ.x) || !std::isfinite(centerXZ.y) ||
+    if (!std::isfinite(centerXZ.x) || !std::isfinite(centerXZ.y) ||
         !std::isfinite(radius) || radius < 0.0f) {
+        ENGINE_CORE_WARN("PhysicsWorld2D::RefreshTerrainDampingInRadius ignored invalid center=({}, {}), radius={}",
+                         centerXZ.x, centerXZ.y, radius);
+        return;
+    }
+    if (!m_IsRuntimeRunning || !m_Scene) {
         return;
     }
     const float effectiveRadius = std::max(0.0f, radius) + 1.5f;
@@ -1174,6 +1241,7 @@ void PhysicsWorld2D::UpdateRuntime(float deltaTime) {
         }
 
         if (!std::isfinite(deltaTime) || deltaTime < 0.0f) {
+            ENGINE_CORE_WARN("PhysicsWorld2D::UpdateRuntime clamped invalid deltaTime={} to 0", deltaTime);
             deltaTime = 0.0f;
         }
 
@@ -1230,6 +1298,8 @@ void PhysicsWorld2D::UpdateRuntime(float deltaTime) {
                 if (!m_IsRuntimeRunning || m_RuntimeGeneration != startGen) {
                     return;
                 }
+            } else {
+                ENGINE_CORE_WARN("PhysicsWorld2D::UpdateRuntime: Invalid b2WorldId ({}) during step", m_PhysicsWorldId);
             }
 
             // Pass 3: Dense vertical elevation integration & deduplicated airborne pass-through checks
@@ -1401,7 +1471,10 @@ void PhysicsWorld2D::ProcessPhysicsEvents() {
     AssertMainThreadAffinity("PhysicsWorld2D::ProcessPhysicsEvents");
     if (!m_IsRuntimeRunning || !m_Scene || m_ProcessingPhysicsEvents) return;
     b2WorldId worldId = b2LoadWorldId(m_PhysicsWorldId);
-    if (!b2World_IsValid(worldId)) return;
+    if (!b2World_IsValid(worldId)) {
+        ENGINE_CORE_WARN("PhysicsWorld2D::ProcessPhysicsEvents: Invalid b2WorldId ({})", m_PhysicsWorldId);
+        return;
+    }
 
     struct ProcessingGuard {
         bool& flag;

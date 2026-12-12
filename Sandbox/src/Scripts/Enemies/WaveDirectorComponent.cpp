@@ -15,6 +15,7 @@
 #include <Engine/Scene/Prefab.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/ECS/Transform.h>
+#include <Engine/Utils/Logger.h>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -23,13 +24,18 @@
 namespace Sandbox {
 
 void WaveDirectorComponent::Awake() {
+    ENGINE_TRACE_FUNC();
     m_Rng.Seed(RunSessionManager::Get().ActiveRunSeed ^ 0xA511E9B3ULL);
+    ENGINE_DEBUG("WaveDirectorComponent::Awake seeded RNG");
 }
 
 void WaveDirectorComponent::Start() {
+    ENGINE_TRACE_FUNC();
     m_Rng.Seed(RunSessionManager::Get().ActiveRunSeed ^ 0xA511E9B3ULL);
     EnsureDefaultPhaseConfigs();
     PrewarmPools();
+    ENGINE_INFO("WaveDirectorComponent started (EndlessMode={}, MaxActiveEnemies={})",
+                EndlessMode, MaxActiveEnemies);
 }
 
 const std::vector<NightPhaseConfig>& WaveDirectorComponent::GetPhaseConfigs() {
@@ -38,8 +44,10 @@ const std::vector<NightPhaseConfig>& WaveDirectorComponent::GetPhaseConfigs() {
 }
 
 void WaveDirectorComponent::SetPhaseConfigs(std::vector<NightPhaseConfig> configs) {
+    ENGINE_TRACE_FUNC();
     m_PhaseConfigs = std::move(configs);
     m_PhaseConfigsInitialized = true;
+    ENGINE_INFO("WaveDirector phase configs updated ({} phases)", m_PhaseConfigs.size());
 }
 
 Engine::GameObject* WaveDirectorComponent::GetActiveBoss() const noexcept {
@@ -80,30 +88,37 @@ size_t WaveDirectorComponent::GetActiveBossCount() const noexcept {
 }
 
 void WaveDirectorComponent::AdvanceClockForTest(float elapsedSeconds) {
+    ENGINE_TRACE_FUNC();
     m_ElapsedSec = std::max(0.0f, elapsedSeconds);
+    ENGINE_DEBUG("WaveDirector AdvanceClockForTest -> {:.2f}s", m_ElapsedSec);
     EvaluatePhaseAndMood();
 }
 
 void WaveDirectorComponent::RestoreClockState(float elapsedSeconds, uint32_t waveIndex) {
+    ENGINE_TRACE_FUNC();
     EnsureDefaultPhaseConfigs();
     m_ElapsedSec = std::max(0.0f, elapsedSeconds);
     m_EnteredPhasesMask = 0u;
     for (uint32_t p = 0; p < waveIndex && p < 31u; ++p) {
         m_EnteredPhasesMask |= (1u << p);
     }
+    ENGINE_INFO("WaveDirector restoring clock state (elapsed={:.2f}s, waveIndex={})", m_ElapsedSec, waveIndex);
     EvaluatePhaseAndMood(false);
 }
 
 Engine::GameObject* WaveDirectorComponent::SpawnPooledEnemy(const std::string& enemyId) {
+    ENGINE_TRACE_FUNC();
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
     if (!scene) {
+        ENGINE_ERROR("WaveDirector::SpawnPooledEnemy('{}') aborted: missing Scene", enemyId);
         return nullptr;
     }
     PrewarmPools();
 
     const auto it = m_Prefabs.find(enemyId);
     if (it == m_Prefabs.end() || !it->second) {
+        ENGINE_ERROR("WaveDirector::SpawnPooledEnemy unknown enemyId '{}'", enemyId);
         return nullptr;
     }
 
@@ -116,6 +131,7 @@ Engine::GameObject* WaveDirectorComponent::SpawnPooledEnemy(const std::string& e
     const std::string poolKey = "pool_" + enemyId;
     Engine::GameObject* spawned = scene->GetPoolManager().AcquirePooled(poolKey, *it->second, spawnPos);
     if (!spawned) {
+        ENGINE_ERROR("WaveDirector failed to acquire pooled enemy '{}' from '{}'", enemyId, poolKey);
         return nullptr;
     }
 
@@ -138,12 +154,21 @@ Engine::GameObject* WaveDirectorComponent::SpawnPooledEnemy(const std::string& e
         if (std::find(m_ActiveBossUUIDs.begin(), m_ActiveBossUUIDs.end(), bossUuid) == m_ActiveBossUUIDs.end()) {
             m_ActiveBossUUIDs.push_back(bossUuid);
         }
+        ENGINE_INFO("Boss summoned: '{}' (UUID={}, activeBosses={}) at ({:.2f}, {:.2f})",
+                    enemyId, bossUuid, m_ActiveBossUUIDs.size(), spawnPos.x, spawnPos.z);
+    } else {
+        ENGINE_DEBUG("Spawned enemy '{}' (totalSpawned={}) at ({:.2f}, {:.2f})",
+                     enemyId, m_TotalSpawned, spawnPos.x, spawnPos.z);
     }
     return spawned;
 }
 
 void WaveDirectorComponent::Update(float deltaTime) {
-    if (!std::isfinite(deltaTime) || deltaTime <= 0.0f || m_Victory) {
+    if (!std::isfinite(deltaTime)) {
+        ENGINE_WARN("WaveDirectorComponent::Update received non-finite deltaTime");
+        return;
+    }
+    if (deltaTime <= 0.0f || m_Victory) {
         return;
     }
 
@@ -153,10 +178,15 @@ void WaveDirectorComponent::Update(float deltaTime) {
                 std::erase_if(m_ActiveBossUUIDs, [scene](uint64_t uuid) {
                     auto* boss = scene->FindGameObjectByUUID(uuid);
                     if (!boss || boss->IsPendingDestroy() || !boss->IsActive()) {
+                        ENGINE_INFO("Tracked boss (UUID={}) removed from active list", uuid);
                         return true;
                     }
                     if (auto* health = boss->GetComponent<HealthComponent>()) {
-                        return !health->IsAlive();
+                        if (!health->IsAlive()) {
+                            ENGINE_INFO("Tracked boss '{}' (UUID={}) defeated", boss->GetName(), uuid);
+                            return true;
+                        }
+                        return false;
                     }
                     return false;
                 });
@@ -180,9 +210,11 @@ void WaveDirectorComponent::PrewarmPools() {
     if (m_PoolsPrewarmed) {
         return;
     }
+    ENGINE_TRACE_FUNC();
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
     if (!scene) {
+        ENGINE_ERROR("WaveDirector::PrewarmPools aborted: missing Scene");
         return;
     }
     m_PoolsPrewarmed = true;
@@ -233,6 +265,7 @@ void WaveDirectorComponent::PrewarmPools() {
     poolMgr.PrewarmPool("pool_enemy_jiangshi", *m_Prefabs["enemy_jiangshi"], 4u);
     poolMgr.PrewarmPool("pool_enemy_wisp", *m_Prefabs["enemy_wisp"], 4u);
     poolMgr.PrewarmPool("pool_enemy_wendigo", *m_Prefabs["enemy_wendigo"], 2u);
+    ENGINE_INFO("WaveDirector prewarmed enemy pools (ghoul=6, thrall=4, jiangshi=4, wisp=4, wendigo=2)");
 }
 
 void WaveDirectorComponent::EvaluatePhaseAndMood(bool allowAutosave) {
@@ -254,13 +287,20 @@ void WaveDirectorComponent::EvaluatePhaseAndMood(bool allowAutosave) {
 }
 
 void WaveDirectorComponent::OnPhaseEntered(const NightPhaseConfig& cfg, bool allowAutosave) {
+    ENGINE_TRACE_FUNC();
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
     if (!scene) {
+        ENGINE_ERROR("WaveDirector::OnPhaseEntered aborted: missing Scene");
         return;
     }
 
     Engine::DirectionalLightComponent* moon = FindMoonLight(*scene);
+    if (!moon) {
+        ENGINE_WARN("WaveDirector::OnPhaseEntered: no DirectionalLightComponent (moon) found in scene");
+    }
+    ENGINE_INFO("Night phase entered: {} (elapsed={:.1f}s, sun={:.2f}, ambient={:.2f})",
+                static_cast<int>(cfg.Phase), m_ElapsedSec, cfg.SunIntensity, cfg.AmbientIntensity);
     if (cfg.TriggersDawnVictory) {
         TriggerDawnBreak(*scene, moon);
         return;
@@ -279,16 +319,19 @@ void WaveDirectorComponent::OnPhaseEntered(const NightPhaseConfig& cfg, bool all
         m_EnteredPhasesMask |= phaseBit;
         for (const char* enemyId : cfg.OnEnterGuaranteedSpawns) {
             if (enemyId) {
+                ENGINE_INFO("Spawning phase {} guaranteed enemy '{}'", static_cast<int>(cfg.Phase), enemyId);
                 SpawnPooledEnemy(enemyId);
             }
         }
         if (allowAutosave && cfg.Phase != NightPhase::Dusk) {
+            ENGINE_DEBUG("Triggering milestone autosave for phase {}", static_cast<int>(cfg.Phase));
             RunSessionManager::Get().AutosaveMilestone(scene);
         }
     }
 }
 
 void WaveDirectorComponent::TriggerDawnBreak(Engine::Scene& scene, Engine::DirectionalLightComponent* moon) {
+    ENGINE_TRACE_FUNC();
     m_Victory = true;
     if (moon) {
         moon->SunColor = { 1.0f, 0.88f, 0.56f };
@@ -300,6 +343,7 @@ void WaveDirectorComponent::TriggerDawnBreak(Engine::Scene& scene, Engine::Direc
     // Dissolve remaining shadows to ash
     m_EnemyScratch.clear();
     scene.FindGameObjectsWithTag(Engine::EntityTag::Enemy, m_EnemyScratch);
+    ENGINE_INFO("DawnBreak victory triggered! Dissolving {} remaining enemies", m_EnemyScratch.size());
     for (Engine::GameObject* enemy : m_EnemyScratch) {
         if (!enemy || enemy->IsPendingDestroy()) {
             continue;
@@ -321,9 +365,11 @@ void WaveDirectorComponent::TriggerDawnBreak(Engine::Scene& scene, Engine::Direc
 }
 
 void WaveDirectorComponent::SpawnWaveTick() {
+    ENGINE_TRACE_FUNC();
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
     if (!scene) {
+        ENGINE_ERROR("WaveDirector::SpawnWaveTick aborted: missing Scene");
         return;
     }
 
@@ -331,6 +377,8 @@ void WaveDirectorComponent::SpawnWaveTick() {
     scene->FindGameObjectsWithTag(Engine::EntityTag::Enemy, m_EnemyScratch);
     const size_t activeCount = m_EnemyScratch.size();
     if (activeCount >= MaxActiveEnemies) {
+        ENGINE_DEBUG("WaveDirector spawn tick deferred: activeCount={} >= MaxActiveEnemies={}",
+                     activeCount, MaxActiveEnemies);
         m_SpawnTimer = 1.5f;
         return;
     }
@@ -338,6 +386,8 @@ void WaveDirectorComponent::SpawnWaveTick() {
     EnsureDefaultPhaseConfigs();
     const NightPhaseConfig* cfg = FindPhaseConfig(m_Phase);
     if (!cfg || cfg->WeightedPool.empty()) {
+        ENGINE_WARN("WaveDirector::SpawnWaveTick skipped: missing config or empty pool for phase {}",
+                    static_cast<int>(m_Phase));
         return;
     }
 
@@ -347,9 +397,13 @@ void WaveDirectorComponent::SpawnWaveTick() {
         totalWeight += entry.Weight;
     }
     if (totalWeight == 0u) {
+        ENGINE_WARN("WaveDirector::SpawnWaveTick skipped: totalWeight == 0 for phase {}",
+                    static_cast<int>(m_Phase));
         return;
     }
 
+    ENGINE_DEBUG("WaveDirector spawn tick: phase={}, active={}, count={}, nextIn={:.2f}s",
+                 static_cast<int>(m_Phase), activeCount, cfg->SpawnsPerTick, m_SpawnTimer);
     for (int i = 0; i < cfg->SpawnsPerTick; ++i) {
         uint32_t roll = NextRand() % totalWeight;
         const char* chosen = cfg->WeightedPool.front().EnemyId;
@@ -437,6 +491,7 @@ void WaveDirectorComponent::EnsureDefaultPhaseConfigs() {
             .TriggersDawnVictory = true
         }
     };
+    ENGINE_DEBUG("Initialized {} default WaveDirector night phase configs", m_PhaseConfigs.size());
 }
 
 const NightPhaseConfig* WaveDirectorComponent::FindPhaseConfig(NightPhase phase) const noexcept {
@@ -473,6 +528,8 @@ glm::vec3 WaveDirectorComponent::FindDarkSpawnPoint(const Engine::Scene& scene, 
             bestPos = candidate;
         }
     }
+    ENGINE_DEBUG("FindDarkSpawnPoint found no dark spot; using lowest illumination ({:.3f}) at ({:.2f}, {:.2f})",
+                 lowestLum, bestPos.x, bestPos.y);
     return { bestPos.x, 0.0f, bestPos.y };
 }
 

@@ -1,5 +1,6 @@
 #include "Engine/Scene/ECS/Component.h"
 #include "Engine/Scene/ECS/GameObject.h"
+#include "Engine/Utils/Logger.h"
 
 namespace Engine {
 
@@ -25,6 +26,8 @@ void Component::SetEnabled(bool enabled) noexcept {
     } else {
         m_Flags &= static_cast<uint8_t>(~kFlagEnabled);
     }
+    ENGINE_CORE_TRACE("Component::SetEnabled: typeID={} enabled={} on '{}'",
+                      m_TypeID, enabled, m_GameObject ? m_GameObject->GetName() : "<unattached>");
     if (m_GameObject && m_GameObject->IsActiveInHierarchy()) {
         if (enabled) {
             OnEnable();

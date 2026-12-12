@@ -9,6 +9,7 @@
 #include <Engine/Scene/Scene.h>
 #include <Engine/UI/Widgets/UILabel.h>
 #include <Engine/UI/Widgets/UIPanel.h>
+#include <Engine/Utils/Logger.h>
 
 namespace Sandbox::UI {
 
@@ -34,6 +35,7 @@ void ApplyPortraitOverrideToButton(Engine::GameObject* go) {
 } // namespace
 
 void ConfirmModalOverlay::Open(Engine::Scene& scene) {
+    ENGINE_TRACE_FUNC();
     Close(&scene);
     m_Open = true;
     if (PauseSimulation) {
@@ -45,7 +47,12 @@ void ConfirmModalOverlay::Open(Engine::Scene& scene) {
     const glm::vec2 cardSize = hasTertiary ? glm::vec2{ 620.0f, 250.0f } : glm::vec2{ 500.0f, 250.0f };
 
     auto* backdrop = scene.CreateGameObject("ConfirmModalBackdrop");
-    m_RootUUID = backdrop ? backdrop->GetUUID() : 0;
+    if (!backdrop) {
+        ENGINE_ERROR("ConfirmModalOverlay::Open failed to create backdrop GameObject for '{}'", Title);
+        Close(&scene);
+        return;
+    }
+    m_RootUUID = backdrop->GetUUID();
     WidgetBuilder::MakePanel(*backdrop, Engine::UIAnchor::Center, { 0.0f, 0.0f }, { 1920.0f, 1080.0f }, 260,
                              { 0.02f, 0.02f, 0.04f, 0.72f }, /*ignoreSafeArea=*/true);
 
@@ -81,7 +88,9 @@ void ConfirmModalOverlay::Open(Engine::Scene& scene) {
         EnablePortraitCenterOverride(bodyLbl->rectTransform);
     }
 
-    auto invokeModalAction = [this](const std::function<void()>& action) {
+    auto invokeModalAction = [this](const char* actionName, const std::function<void()>& action) {
+        (void)actionName;
+        ENGINE_DEBUG("ConfirmModalOverlay: Action '{}' clicked for '{}'", actionName, Title);
         auto cb = action;
         auto* owner = OwnerStack;
         auto* sc = m_Scene;
@@ -99,15 +108,15 @@ void ConfirmModalOverlay::Open(Engine::Scene& scene) {
         auto* primaryGo = WidgetBuilder::MakeButton(
             scene, "Btn_ModalConfirm", card, { -188.0f, -72.0f }, { 172.0f, 44.0f }, 262,
             { 0.24f, 0.34f, 0.24f, 0.96f }, PrimaryLabel, 0.78f,
-            [this, invokeModalAction]() { invokeModalAction(OnConfirm); });
+            [this, invokeModalAction]() { invokeModalAction("Primary", OnConfirm); });
         auto* secondaryGo = WidgetBuilder::MakeButton(
             scene, "Btn_ModalSecondary", card, { 0.0f, -72.0f }, { 172.0f, 44.0f }, 262,
             { 0.42f, 0.18f, 0.22f, 0.96f }, SecondaryLabel, 0.78f,
-            [this, invokeModalAction]() { invokeModalAction(OnCancel); });
+            [this, invokeModalAction]() { invokeModalAction("Secondary", OnCancel); });
         auto* tertiaryGo = WidgetBuilder::MakeButton(
             scene, "Btn_ModalCancel", card, { 188.0f, -72.0f }, { 172.0f, 44.0f }, 262,
             { 0.22f, 0.21f, 0.30f, 0.96f }, TertiaryLabel, 0.78f,
-            [this, invokeModalAction]() { invokeModalAction(OnTertiary); });
+            [this, invokeModalAction]() { invokeModalAction("Tertiary", OnTertiary); });
 
         ApplyPortraitOverrideToButton(primaryGo);
         ApplyPortraitOverrideToButton(secondaryGo);
@@ -120,11 +129,11 @@ void ConfirmModalOverlay::Open(Engine::Scene& scene) {
         auto* primaryGo = WidgetBuilder::MakeButton(
             scene, "Btn_ModalConfirm", card, { -108.0f, -72.0f }, { 190.0f, 44.0f }, 262,
             { 0.42f, 0.18f, 0.22f, 0.96f }, PrimaryLabel, 0.85f,
-            [this, invokeModalAction]() { invokeModalAction(OnConfirm); });
+            [this, invokeModalAction]() { invokeModalAction("Confirm", OnConfirm); });
         auto* secondaryGo = WidgetBuilder::MakeButton(
             scene, "Btn_ModalCancel", card, { 108.0f, -72.0f }, { 190.0f, 44.0f }, 262,
             { 0.22f, 0.21f, 0.30f, 0.96f }, SecondaryLabel, 0.85f,
-            [this, invokeModalAction]() { invokeModalAction(OnCancel); });
+            [this, invokeModalAction]() { invokeModalAction("Cancel", OnCancel); });
 
         ApplyPortraitOverrideToButton(primaryGo);
         ApplyPortraitOverrideToButton(secondaryGo);
@@ -133,14 +142,17 @@ void ConfirmModalOverlay::Open(Engine::Scene& scene) {
         m_TertiaryButtonUUID = 0;
         WidgetBuilder::WireHorizontalFocus({ primaryGo, secondaryGo });
     }
+    ENGINE_INFO("ConfirmModalOverlay: Opened '{}' (tertiary={}, pauseSim={})", Title, hasTertiary, PauseSimulation);
 }
 
 void ConfirmModalOverlay::Close(Engine::Scene* scene) {
+    ENGINE_TRACE_FUNC();
     if (m_Open) {
         m_Open = false;
         if (PauseSimulation) {
             SimulationPauseStack::Release();
         }
+        ENGINE_INFO("ConfirmModalOverlay: Closed '{}'", Title);
     }
     Engine::Scene* targetScene = scene ? scene : m_Scene;
     if (targetScene && m_RootUUID != 0) {

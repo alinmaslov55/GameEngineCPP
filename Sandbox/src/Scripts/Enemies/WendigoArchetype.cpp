@@ -4,7 +4,9 @@
 #include "Scripts/World/PickupComponent.h"
 
 #include <Engine/Physics/Components/PhysicsComponents.h>
+#include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Scene.h>
+#include <Engine/Utils/Logger.h>
 
 #include <cmath>
 
@@ -46,16 +48,24 @@ void WendigoArchetype::OnEnterAttack(EnemyAttackContext& ctx,
                                      Engine::GameObject* target,
                                      const glm::vec2& selfXZ,
                                      const glm::vec2& targetXZ) const {
+    ENGINE_TRACE_FUNC();
     const glm::vec2 dir = Sandbox::SafeNormalizeXZ(targetXZ - selfXZ);
     ctx.StateTimer = 0.30f;
     ctx.SpecialCooldown = ctx.LungeCooldown;
     if (ctx.Rb) {
         ctx.Rb->SetVelocityXZ(dir * 14.0f);
+    } else {
+        ENGINE_WARN("Wendigo '{}' missing Rigidbody2D during lunge", ctx.Self.GetName());
     }
+    ENGINE_DEBUG("Wendigo '{}' lunge attack toward ({:.2f}, {:.2f})",
+                 ctx.Self.GetName(), targetXZ.x, targetXZ.y);
     ctx.ApplyHit(target, false, false);
 }
 
 void WendigoArchetype::OnKilled(Engine::Scene& scene, const glm::vec3& origin) const {
+    ENGINE_TRACE_FUNC();
+    ENGINE_INFO("Wendigo defeated! Spawning jackpot drops (5x AshEmber, 1x CrimsonBerry) at ({:.2f}, {:.2f}, {:.2f})",
+                origin.x, origin.y, origin.z);
     for (int i = 0; i < 5; ++i) {
         const float angle = 1.256637f * static_cast<float>(i);
         PickupComponent::SpawnPickup(

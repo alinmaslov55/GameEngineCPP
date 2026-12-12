@@ -5,6 +5,8 @@
 #include "Scripts/Weapons/MaulWeaponBehavior.h"
 #include "Scripts/Weapons/SickleWeaponBehavior.h"
 
+#include <Engine/Utils/Logger.h>
+
 #include <unordered_map>
 
 namespace Sandbox {
@@ -20,7 +22,11 @@ const IWeaponBehavior& WeaponArchetypeRegistry::Resolve(std::string_view weaponT
         { "Sickle", &s_Sickle },
     };
     const auto it = kByType.find(weaponType);
-    return (it != kByType.end()) ? *it->second : static_cast<const IWeaponBehavior&>(s_Maul);
+    if (it != kByType.end()) {
+        return *it->second;
+    }
+    ENGINE_WARN("WeaponArchetypeRegistry::Resolve: Unknown weaponType '{}', falling back to Maul", weaponType);
+    return s_Maul;
 }
 
 } // namespace Sandbox

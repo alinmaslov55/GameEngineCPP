@@ -57,10 +57,18 @@ private:
 };
 
 std::shared_ptr<RingBufferLogSink> s_RingBufferSink{nullptr};
+#ifdef NDEBUG
 spdlog::level::level_enum s_CurrentLevel = spdlog::level::info;
+#else
+spdlog::level::level_enum s_CurrentLevel = spdlog::level::trace;
+#endif
 bool s_Initialized = false;
 bool s_HasInitializedOnce = false;
-std::mutex s_LoggerMutex;
+
+std::mutex& LoggerMutex() noexcept {
+    static std::mutex m;
+    return m;
+}
 
 void InitLocked(std::shared_ptr<spdlog::logger>& coreLogger,
                 std::shared_ptr<spdlog::logger>& clientLogger) {
@@ -85,7 +93,7 @@ void InitLocked(std::shared_ptr<spdlog::logger>& coreLogger,
         // Fall back gracefully if logs directory or file cannot be opened
     }
 
-    s_RingBufferSink = std::make_shared<RingBufferLogSink>(1000);
+    s_RingBufferSink = std::make_shared<RingBufferLogSink>(4096);
     s_RingBufferSink->set_pattern("[%T] [%l] %n: %v");
     sinks.push_back(s_RingBufferSink);
 
@@ -110,12 +118,12 @@ std::shared_ptr<spdlog::logger> Logger::s_CoreLogger{nullptr};
 std::shared_ptr<spdlog::logger> Logger::s_ClientLogger{nullptr};
 
 void Logger::Init() {
-    std::lock_guard<std::mutex> lock(s_LoggerMutex);
+    std::lock_guard<std::mutex> lock(LoggerMutex());
     InitLocked(s_CoreLogger, s_ClientLogger);
 }
 
 void Logger::Shutdown() {
-    std::lock_guard<std::mutex> lock(s_LoggerMutex);
+    std::lock_guard<std::mutex> lock(LoggerMutex());
     if (s_CoreLogger) {
         s_CoreLogger->flush();
     }
@@ -131,7 +139,7 @@ void Logger::Shutdown() {
 }
 
 void Logger::SetLevel(spdlog::level::level_enum level) {
-    std::lock_guard<std::mutex> lock(s_LoggerMutex);
+    std::lock_guard<std::mutex> lock(LoggerMutex());
     InitLocked(s_CoreLogger, s_ClientLogger);
     s_CurrentLevel = level;
     if (s_CoreLogger) {
@@ -143,12 +151,12 @@ void Logger::SetLevel(spdlog::level::level_enum level) {
 }
 
 spdlog::level::level_enum Logger::GetLevel() {
-    std::lock_guard<std::mutex> lock(s_LoggerMutex);
+    std::lock_guard<std::mutex> lock(LoggerMutex());
     return s_CurrentLevel;
 }
 
 std::shared_ptr<spdlog::logger> Logger::GetCoreLogger() {
-    std::lock_guard<std::mutex> lock(s_LoggerMutex);
+    std::lock_guard<std::mutex> lock(LoggerMutex());
     if (!s_CoreLogger) {
         InitLocked(s_CoreLogger, s_ClientLogger);
     }
@@ -156,7 +164,7 @@ std::shared_ptr<spdlog::logger> Logger::GetCoreLogger() {
 }
 
 std::shared_ptr<spdlog::logger> Logger::GetClientLogger() {
-    std::lock_guard<std::mutex> lock(s_LoggerMutex);
+    std::lock_guard<std::mutex> lock(LoggerMutex());
     if (!s_ClientLogger) {
         InitLocked(s_CoreLogger, s_ClientLogger);
     }
@@ -166,7 +174,7 @@ std::shared_ptr<spdlog::logger> Logger::GetClientLogger() {
 std::vector<Logger::LogEntry> Logger::GetRecentLogs() {
     std::shared_ptr<RingBufferLogSink> sink;
     {
-        std::lock_guard<std::mutex> lock(s_LoggerMutex);
+        std::lock_guard<std::mutex> lock(LoggerMutex());
         sink = s_RingBufferSink;
     }
     if (!sink) {
@@ -178,7 +186,7 @@ std::vector<Logger::LogEntry> Logger::GetRecentLogs() {
 uint64_t Logger::GetLogRevision() {
     std::shared_ptr<RingBufferLogSink> sink;
     {
-        std::lock_guard<std::mutex> lock(s_LoggerMutex);
+        std::lock_guard<std::mutex> lock(LoggerMutex());
         sink = s_RingBufferSink;
     }
     return sink ? sink->GetRevision() : 0;
@@ -187,7 +195,7 @@ uint64_t Logger::GetLogRevision() {
 void Logger::ClearLogs() {
     std::shared_ptr<RingBufferLogSink> sink;
     {
-        std::lock_guard<std::mutex> lock(s_LoggerMutex);
+        std::lock_guard<std::mutex> lock(LoggerMutex());
         sink = s_RingBufferSink;
     }
     if (sink) {

@@ -37,12 +37,16 @@ EditorLayer::EditorLayer()
     : Engine::Layer("EditorLayer") {}
 
 void EditorLayer::OnAttach() {
+    ENGINE_TRACE_FUNC();
     ENGINE_INFO("Attaching EditorLayer...");
     PauseControllerComponent::SetAutoPauseOnFocusLossAllowed(false);
     Engine::ResourceManager::DiscoverAssetRoot("Sandbox");
     Engine::ImGuiLayer::SetIniFilePath(Engine::ResourceManager::GetAssetRoot() / "editor_layout.ini");
 
     m_EditorScene = DemoScene::CreateVillageScene();
+    if (!m_EditorScene) {
+        ENGINE_ERROR("EditorLayer::OnAttach failed to create initial Village scene!");
+    }
     m_ActiveScene = m_EditorScene;
     m_SceneState = SceneState::Edit;
     Engine::SceneManager::LoadScene(m_ActiveScene);
@@ -56,14 +60,21 @@ void EditorLayer::OnAttach() {
 
     std::filesystem::path dataDir = Engine::ResourceManager::GetAssetRoot() / "assets" / "data";
     if (!std::filesystem::exists(dataDir)) {
+        ENGINE_WARN("EditorLayer: Asset data directory '{}' missing; falling back to 'Sandbox/assets/data'", dataDir.string());
         dataDir = "Sandbox/assets/data";
     }
     Engine::GameplayData::Init(dataDir.string());
+    ENGINE_DEBUG("EditorLayer: Attached (assetRoot='{}', scene='{}', dataDir='{}')",
+                 Engine::ResourceManager::GetAssetRoot().string(),
+                 m_EditorScene ? m_EditorScene->GetName() : "<null>",
+                 dataDir.string());
 }
 
 void EditorLayer::OnDetach() {
+    ENGINE_TRACE_FUNC();
     ENGINE_INFO("Detaching EditorLayer...");
     if (m_SceneState == SceneState::Play) {
+        ENGINE_DEBUG("EditorLayer::OnDetach stopping active Play session");
         OnSceneStop();
     }
     RunTransitionService::ClearQuitHandler();
@@ -86,6 +97,7 @@ void EditorLayer::OnUpdate(float deltaTime) {
         const uint32_t vpW = static_cast<uint32_t>(viewportSize.x);
         const uint32_t vpH = static_cast<uint32_t>(viewportSize.y);
         if (spec.Width != vpW || spec.Height != vpH) {
+            ENGINE_DEBUG("EditorLayer: Resizing viewport framebuffer from {}x{} to {}x{}", spec.Width, spec.Height, vpW, vpH);
             m_Framebuffer->Resize(vpW, vpH);
             m_EditorCamera.OnViewportResize(vpW, vpH);
             if (m_ActiveScene) {
@@ -97,12 +109,16 @@ void EditorLayer::OnUpdate(float deltaTime) {
     // 2. Step Runtime Simulation (when in Play Mode) or Ambient Particles (in Edit Mode)
     // Note: Engine::Input::Update() is already called once per frame inside Window::PollEvents().
     if (Engine::Input::IsKeyJustPressed(SDL_SCANCODE_F5)) {
+        ENGINE_INFO("EditorLayer: Reloading all GameplayData tables (F5)");
         Engine::GameplayData::ReloadAll();
     }
     if (m_SceneState == SceneState::Play && m_ActiveScene) {
         Engine::SceneManager::UpdateRuntime(deltaTime);
         auto nextScene = Engine::SceneManager::GetActiveScene();
         if (nextScene != m_ActiveScene) {
+            ENGINE_INFO("EditorLayer: Runtime scene transitioned from '{}' to '{}'",
+                        m_ActiveScene ? m_ActiveScene->GetName() : "<null>",
+                        nextScene ? nextScene->GetName() : "<null>");
             m_ActiveScene = nextScene;
             m_RuntimeScene = nextScene;
             if (m_ActiveScene) {
@@ -114,6 +130,7 @@ void EditorLayer::OnUpdate(float deltaTime) {
             }
         }
         if (m_StopPlayRequested) {
+            ENGINE_DEBUG("EditorLayer: Processing deferred Play stop request");
             m_StopPlayRequested = false;
             OnSceneStop();
         }
@@ -162,6 +179,9 @@ void EditorLayer::OnImGuiRender() {
         ? m_ActiveScene->FindGameObjectByUUID(m_SelectedEntityUUID)
         : nullptr;
     if (!selectedEntity) {
+        if (m_SelectedEntityUUID != 0) {
+            ENGINE_DEBUG("EditorLayer: Cleared stale selected entity UUID {}", m_SelectedEntityUUID);
+        }
         m_SelectedEntityUUID = 0;
     }
 
@@ -187,7 +207,10 @@ void EditorLayer::OnImGuiRender() {
 }
 
 void EditorLayer::OnScenePlay() {
+    ENGINE_TRACE_FUNC();
     if (m_SceneState == SceneState::Play || !m_EditorScene) {
+        ENGINE_WARN("EditorLayer::OnScenePlay ignored (state={}, hasEditorScene={})",
+                    static_cast<int>(m_SceneState), m_EditorScene != nullptr);
         return;
     }
 
@@ -201,6 +224,8 @@ void EditorLayer::OnScenePlay() {
         m_RuntimeScene.reset();
         return;
     }
+    ENGINE_DEBUG("EditorLayer: Cloned runtime scene '{}' ({} entities)",
+                 m_RuntimeScene->GetName(), m_RuntimeScene->GetGameObjects().size());
 
     const glm::vec2 viewportSize = m_ViewportPanel.GetViewportSize();
     if (viewportSize.x > 0.0f && viewportSize.y > 0.0f) {
@@ -229,6 +254,7 @@ void EditorLayer::OnScenePlay() {
 }
 
 void EditorLayer::BindPlayQuitHooks(Engine::Scene& scene) {
+    ENGINE_TRACE_FUNC();
     for (const auto& go : scene.GetGameObjects()) {
         if (!go || go->IsPendingDestroy()) {
             continue;
@@ -237,6 +263,7 @@ void EditorLayer::BindPlayQuitHooks(Engine::Scene& scene) {
             pauseCtrl->OnQuitRequested = [this]() {
                 m_StopPlayRequested = true;
             };
+            ENGINE_DEBUG("EditorLayer: Bound Play quit hook on PauseController '{}'", go->GetName());
         }
         if (auto* station = go->GetComponent<SanctuaryStationComponent>();
             station && (station->Kind == SanctuaryStationKind::TitleOverlay ||
@@ -244,12 +271,15 @@ void EditorLayer::BindPlayQuitHooks(Engine::Scene& scene) {
             station->OnQuitRequested = [this]() {
                 m_StopPlayRequested = true;
             };
+            ENGINE_DEBUG("EditorLayer: Bound Play quit hook on SanctuaryStation '{}'", go->GetName());
         }
     }
 }
 
 void EditorLayer::OnSceneStop() {
+    ENGINE_TRACE_FUNC();
     if (m_SceneState == SceneState::Edit) {
+        ENGINE_DEBUG("EditorLayer::OnSceneStop ignored (already in Edit mode)");
         return;
     }
 
@@ -291,18 +321,24 @@ void EditorLayer::RenderMenuBar() {
     if (ImGui::BeginMenuBar()) {
         if (ImGui::BeginMenu("File")) {
             if (ImGui::MenuItem("Save Scene As...", nullptr, false, m_SceneState == SceneState::Edit)) {
+                ENGINE_DEBUG("EditorLayer: Opening Save Scene modal");
                 m_OpenSavePopup = true;
             }
             if (ImGui::MenuItem("Load Scene...")) {
+                ENGINE_DEBUG("EditorLayer: Opening Load Scene modal");
                 m_OpenLoadPopup = true;
             }
             if (ImGui::MenuItem("Open Alpha Test Scene")) {
+                ENGINE_INFO("EditorLayer: Opening Alpha Test scene");
                 if (m_SceneState == SceneState::Play) {
                     OnSceneStop();
                 }
                 const std::string resolvedAlpha = Engine::ResourceManager::ResolvePath("assets/AlphaTest.scene");
                 if (!std::filesystem::exists(resolvedAlpha)) {
-                    AlphaRunScene::SaveAlphaTestScene("assets/AlphaTest.scene", 42ULL);
+                    ENGINE_INFO("EditorLayer: Generating missing 'assets/AlphaTest.scene'");
+                    if (!AlphaRunScene::SaveAlphaTestScene("assets/AlphaTest.scene", 42ULL)) {
+                        ENGINE_ERROR("EditorLayer: Failed to generate 'assets/AlphaTest.scene'");
+                    }
                 }
                 auto alphaScene = std::make_shared<Engine::Scene>("AlphaTest");
                 Engine::SceneSerializer deserializer(alphaScene);
@@ -316,16 +352,23 @@ void EditorLayer::RenderMenuBar() {
                     }
                     Engine::SceneManager::LoadScene(m_ActiveScene);
                     m_SelectedEntityUUID = 0;
+                    ENGINE_INFO("EditorLayer: Loaded 'assets/AlphaTest.scene'");
+                } else {
+                    ENGINE_ERROR("EditorLayer: Failed to deserialize 'assets/AlphaTest.scene'");
                 }
             }
             if (ImGui::MenuItem("Open Sanctuary Hub")) {
+                ENGINE_INFO("EditorLayer: Opening Sanctuary Hub scene");
                 if (m_SceneState == SceneState::Play) {
                     OnSceneStop();
                 }
                 m_EditorScene = AlphaRunScene::CreateSanctuaryHubScene();
+                if (!m_EditorScene) {
+                    ENGINE_ERROR("EditorLayer: Failed to create Sanctuary Hub scene");
+                }
                 m_ActiveScene = m_EditorScene;
                 const glm::vec2 viewportSize = m_ViewportPanel.GetViewportSize();
-                if (viewportSize.x > 0.0f && viewportSize.y > 0.0f) {
+                if (m_ActiveScene && viewportSize.x > 0.0f && viewportSize.y > 0.0f) {
                     m_ActiveScene->OnViewportResize(static_cast<uint32_t>(viewportSize.x),
                                                     static_cast<uint32_t>(viewportSize.y));
                 }
@@ -334,6 +377,7 @@ void EditorLayer::RenderMenuBar() {
             }
             ImGui::Separator();
             if (ImGui::MenuItem("Exit")) {
+                ENGINE_INFO("EditorLayer: Exit requested from File menu");
                 Engine::Application::Get().Close();
             }
             ImGui::EndMenu();
@@ -348,6 +392,7 @@ void EditorLayer::RenderMenuBar() {
             ImGui::MenuItem("Console", nullptr, &m_ShowConsole);
             ImGui::Separator();
             if (ImGui::MenuItem("Reset Default Workspace")) {
+                ENGINE_INFO("EditorLayer: Resetting workspace layout to defaults");
                 m_ShowHierarchy = true;
                 m_ShowInspector = true;
                 m_ShowTilePalette = true;
@@ -361,6 +406,7 @@ void EditorLayer::RenderMenuBar() {
 
         if (ImGui::BeginMenu("Data")) {
             if (ImGui::MenuItem("Reload All Data Tables", "F5")) {
+                ENGINE_INFO("EditorLayer: Reloading all GameplayData tables from Data menu");
                 Engine::GameplayData::ReloadAll();
             }
             ImGui::EndMenu();
@@ -392,6 +438,7 @@ void EditorLayer::RenderSaveLoadModals() {
         ImGui::SetItemDefaultFocus();
         ImGui::SameLine();
         if (ImGui::Button("Cancel", ImVec2(120, 0))) {
+            ENGINE_DEBUG("EditorLayer: Cancelled Save Scene modal");
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -431,6 +478,7 @@ void EditorLayer::RenderSaveLoadModals() {
         }
         ImGui::SameLine();
         if (ImGui::Button("Cancel", ImVec2(120, 0))) {
+            ENGINE_DEBUG("EditorLayer: Cancelled Load Scene modal");
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -444,12 +492,14 @@ void EditorLayer::RenderToolbar() {
         if (m_SceneState == SceneState::Edit) {
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.55f, 0.25f, 1.0f));
             if (ImGui::Button("Play", ImVec2(80.0f, 0.0f))) {
+                ENGINE_DEBUG("EditorLayer: Toolbar Play button clicked");
                 OnScenePlay();
             }
             ImGui::PopStyleColor();
         } else {
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.20f, 0.20f, 1.0f));
             if (ImGui::Button("Stop", ImVec2(80.0f, 0.0f))) {
+                ENGINE_DEBUG("EditorLayer: Toolbar Stop button clicked");
                 OnSceneStop();
             }
             ImGui::PopStyleColor();
@@ -460,6 +510,7 @@ void EditorLayer::RenderToolbar() {
             ImGui::TextColored(ImVec4(0.5f, 0.85f, 1.0f, 1.0f), "[EDIT MODE]");
             ImGui::SameLine();
             if (ImGui::SmallButton("Reset Camera")) {
+                ENGINE_DEBUG("EditorLayer: Toolbar Reset Camera clicked");
                 m_EditorCamera.Reset();
             }
             ImGui::SameLine();

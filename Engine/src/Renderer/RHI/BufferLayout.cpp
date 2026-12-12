@@ -1,4 +1,5 @@
 #include "Engine/Renderer/RHI/BufferLayout.h"
+#include "Engine/Utils/Logger.h"
 
 namespace Engine {
 
@@ -32,12 +33,18 @@ std::vector<BufferElement>::const_iterator BufferLayout::end() const noexcept {
 }
 
 void BufferLayout::CalculateOffsetsAndStride() {
+    ENGINE_CORE_TRACE_FUNC();
     size_t offset = 0;
     m_Stride = 0;
     for (auto& element : m_Elements) {
         element.Offset = offset;
         offset += element.Size;
         m_Stride += element.Size;
+    }
+    if (m_Elements.empty()) {
+        ENGINE_CORE_WARN("BufferLayout::CalculateOffsetsAndStride: Layout has no elements (stride=0)");
+    } else {
+        ENGINE_CORE_DEBUG("BufferLayout: Calculated stride={} bytes across {} element(s)", m_Stride, m_Elements.size());
     }
 }
 

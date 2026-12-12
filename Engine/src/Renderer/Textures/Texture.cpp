@@ -146,6 +146,7 @@ float Texture::GetMaxSupportedAnisotropy() noexcept {
         }
         s_MaxAnisotropy = std::max(1.0f, maxAniso);
         s_Queried = true;
+        ENGINE_CORE_DEBUG("Texture: Queried max supported anisotropy = {:.1f}x", s_MaxAnisotropy);
     }
     return s_MaxAnisotropy;
 }
@@ -164,7 +165,7 @@ Texture::Texture(const std::string& path)
       m_IsCompressed(false),
       m_MipCount(1),
       m_CompressedGLFormat(0) {
-
+    ENGINE_CORE_TRACE_FUNC();
     ENGINE_CORE_INFO("Loading texture from: '{}'", path);
 
     if (IsDDS(path)) {
@@ -246,12 +247,20 @@ Texture::Texture(uint32_t width,
       m_IsCompressed(false),
       m_MipCount(1),
       m_CompressedGLFormat(0) {
-    if (width == 0 || height == 0 || !HasActiveGLContext()) {
+    ENGINE_CORE_TRACE_FUNC();
+    if (width == 0 || height == 0) {
+        ENGINE_CORE_WARN("Texture: Created with zero dimension ({}x{})", width, height);
+        return;
+    }
+    if (!HasActiveGLContext()) {
+        ENGINE_CORE_DEBUG("Texture: Created {}x{} in headless mode (no GL context)", width, height);
         return;
     }
 
     ConfigureAndUploadTexture2D(m_RendererID, m_Width, m_Height, rgbaData, linearFilter, hasMipmaps, repeatWrap, m_Anisotropy);
     m_IsLoaded = true;
+    ENGINE_CORE_DEBUG("Texture created from memory: ID={}, {}x{}, linear={}, repeat={}, mips={}",
+                      m_RendererID, width, height, linearFilter, repeatWrap, hasMipmaps);
 }
 
 Texture::~Texture() {
@@ -305,6 +314,7 @@ Texture& Texture::operator=(Texture&& other) noexcept {
 }
 
 void Texture::SetFilterLinear(bool linear) {
+    ENGINE_CORE_TRACE_FUNC();
     m_LinearFilter = linear;
     if (m_RendererID == 0 || !HasActiveGLContext()) {
         return;
@@ -330,6 +340,7 @@ void Texture::SetFilterLinear(bool linear) {
 }
 
 void Texture::SetAnisotropy(float aniso) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!m_HasMipmaps) {
         m_Anisotropy = 1.0f;
         return;
@@ -345,9 +356,11 @@ void Texture::SetAnisotropy(float aniso) {
         glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, m_Anisotropy);
         Renderer::BindTexture2D(0);
     }
+    ENGINE_CORE_DEBUG("Texture ID {}: SetAnisotropy = {:.1f}x", m_RendererID, m_Anisotropy);
 }
 
 void Texture::SetWrapRepeat(bool repeat) {
+    ENGINE_CORE_TRACE_FUNC();
     m_RepeatWrap = repeat;
     if (m_RendererID == 0 || !HasActiveGLContext()) {
         return;
@@ -357,6 +370,7 @@ void Texture::SetWrapRepeat(bool repeat) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
     Renderer::BindTexture2D(0);
+    ENGINE_CORE_DEBUG("Texture ID {}: SetWrapRepeat = {}", m_RendererID, repeat);
 }
 
 void Texture::SetData(const void* rgbaData, uint32_t sizeBytes) {
@@ -402,6 +416,8 @@ void Texture::SetSubData(uint32_t xOffset,
         return;
     }
     if (!rgbaSubData || width == 0 || height == 0 || m_Width <= 0 || m_Height <= 0) {
+        ENGINE_CORE_WARN("Texture::SetSubData ignored invalid arguments (data={}, region={}x{}, tex={}x{})",
+                         rgbaSubData ? "valid" : "null", width, height, m_Width, m_Height);
         return;
     }
     if (static_cast<uint64_t>(xOffset) + static_cast<uint64_t>(width) > static_cast<uint64_t>(m_Width) ||
@@ -452,7 +468,9 @@ void Texture::Unbind() const {
 }
 
 bool Texture::ReloadFromDisk() {
+    ENGINE_CORE_TRACE_FUNC();
     if (m_Filepath.empty()) {
+        ENGINE_CORE_WARN("Texture::ReloadFromDisk skipped: empty filepath");
         return false;
     }
 
@@ -470,10 +488,12 @@ bool Texture::ReloadFromDisk() {
         file.seekg(0, std::ios::beg);
         std::vector<uint8_t> buffer(static_cast<size_t>(fileSize));
         if (!file.read(reinterpret_cast<char*>(buffer.data()), fileSize)) {
+            ENGINE_CORE_ERROR("Texture::ReloadFromDisk failed to read DDS '{}'", m_Filepath);
             return false;
         }
         DDSInfo dds = ParseDDS(buffer.data(), buffer.size());
         if (!dds.Valid) {
+            ENGINE_CORE_ERROR("Texture::ReloadFromDisk failed to parse DDS '{}'", m_Filepath);
             return false;
         }
         PopulateFromCompressedData(dds.Width, dds.Height, dds.GLFormat, dds.Mips);
@@ -511,7 +531,10 @@ void Texture::PopulateFromCompressedData(int width,
                                         int height,
                                         uint32_t glFormat,
                                         const std::vector<CompressedMipLevel>& mips) {
+    ENGINE_CORE_TRACE_FUNC();
     if (mips.empty() || width <= 0 || height <= 0) {
+        ENGINE_CORE_ERROR("Texture::PopulateFromCompressedData: Invalid parameters ({}x{}, {} mips) for '{}'",
+                          width, height, mips.size(), m_Filepath);
         return;
     }
 
@@ -537,7 +560,10 @@ void Texture::PopulateFromCompressedData(int width,
 }
 
 void Texture::PopulateFromData(int width, int height, int bpp, const void* rgbaData) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!rgbaData || width <= 0 || height <= 0) {
+        ENGINE_CORE_ERROR("Texture::PopulateFromData: Invalid parameters (data={}, {}x{}) for '{}'",
+                          rgbaData ? "valid" : "null", width, height, m_Filepath);
         return;
     }
 
@@ -561,10 +587,12 @@ void Texture::PopulateFromData(int width, int height, int bpp, const void* rgbaD
 }
 
 std::shared_ptr<Texture> Texture::CreatePlaceholder(const std::string& filepath) {
+    ENGINE_CORE_TRACE_FUNC();
     static const uint32_t whitePixel = 0xFFFFFFFF;
     auto tex = std::make_shared<Texture>(1u, 1u, &whitePixel, true, false);
     tex->m_Filepath = filepath;
     tex->m_IsLoaded = false;
+    ENGINE_CORE_DEBUG("Texture: Created 1x1 async placeholder for '{}'", filepath);
     return tex;
 }
 

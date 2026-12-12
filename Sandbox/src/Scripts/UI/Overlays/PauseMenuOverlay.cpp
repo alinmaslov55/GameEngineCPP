@@ -16,6 +16,7 @@
 #include <Engine/UI/Widgets/UIButtonComponent.h>
 #include <Engine/UI/Widgets/UILabel.h>
 #include <Engine/UI/Widgets/UIPanel.h>
+#include <Engine/Utils/Logger.h>
 
 #include <algorithm>
 #include <cmath>
@@ -77,7 +78,9 @@ std::string BuildContextSubtitle(Engine::Scene& scene, bool inAlphaRun) {
 } // namespace
 
 void PauseMenuOverlay::Open(Engine::Scene& scene) {
+    ENGINE_TRACE_FUNC();
     if (m_Open) {
+        ENGINE_WARN("PauseMenuOverlay::Open ignored: overlay is already open");
         return;
     }
     m_Open = true;
@@ -177,9 +180,11 @@ void PauseMenuOverlay::Open(Engine::Scene& scene) {
     m_ExitButtonUUID = exitGo ? exitGo->GetUUID() : 0;
 
     WidgetBuilder::WireVerticalFocus(buttons, true);
+    ENGINE_INFO("PauseMenuOverlay: Opened (inAlphaRun={})", inAlphaRun);
 }
 
 void PauseMenuOverlay::Close(Engine::Scene* scene) {
+    ENGINE_TRACE_FUNC();
     Engine::Scene* targetScene = scene ? scene : m_Scene;
     if (m_ConfirmModal.IsOpen()) {
         m_ConfirmModal.Close(targetScene);
@@ -193,6 +198,7 @@ void PauseMenuOverlay::Close(Engine::Scene* scene) {
     if (m_Open) {
         m_Open = false;
         SimulationPauseStack::Release();
+        ENGINE_INFO("PauseMenuOverlay: Closed");
     }
     if (targetScene && m_RootUUID != 0) {
         if (auto* root = targetScene->FindGameObjectByUUID(m_RootUUID)) {
@@ -288,12 +294,16 @@ SettingsMenuOverlay& PauseMenuOverlay::GetSettingsOverlay() noexcept {
 }
 
 void PauseMenuOverlay::PushSubOverlay(IUIOverlay* subOverlay) {
+    ENGINE_TRACE_FUNC();
     if (!m_Scene || !subOverlay) {
+        ENGINE_WARN("PauseMenuOverlay::PushSubOverlay ignored (hasScene={}, hasOverlay={})", m_Scene != nullptr, subOverlay != nullptr);
         return;
     }
     if (OwnerStack && OwnerStack->Contains(this)) {
+        ENGINE_DEBUG("PauseMenuOverlay: Pushing sub-overlay onto OwnerStack");
         OwnerStack->Push(subOverlay, *m_Scene);
     } else {
+        ENGINE_DEBUG("PauseMenuOverlay: Opening sub-overlay directly without OwnerStack");
         subOverlay->Open(*m_Scene);
         if (auto* focusGo = subOverlay->GetInitialFocusButton(*m_Scene)) {
             Engine::UIButtonComponent::SetFocusedButton(focusGo->GetComponent<Engine::UIButtonComponent>());
@@ -302,6 +312,8 @@ void PauseMenuOverlay::PushSubOverlay(IUIOverlay* subOverlay) {
 }
 
 void PauseMenuOverlay::HandleResume() {
+    ENGINE_TRACE_FUNC();
+    ENGINE_INFO("PauseMenuOverlay: Resume requested");
     if (OnResumeRequested) {
         OnResumeRequested();
     } else if (OwnerStack && m_Scene && OwnerStack->Top() == this) {
@@ -312,13 +324,20 @@ void PauseMenuOverlay::HandleResume() {
 }
 
 void PauseMenuOverlay::HandleSaveGame() {
+    ENGINE_TRACE_FUNC();
     if (!m_Scene) {
+        ENGINE_WARN("PauseMenuOverlay::HandleSaveGame skipped: no active scene");
         return;
     }
 
     if (AlphaRunScene::IsAlphaScene(*m_Scene)) {
         const uint32_t slot = RunSessionManager::Get().SlotIndex;
         const bool ok = RunSessionManager::Get().SaveCurrentGame(m_Scene);
+        if (ok) {
+            ENGINE_INFO("PauseMenuOverlay: Quick-saved active run to slot {}", slot + 1);
+        } else {
+            ENGINE_ERROR("PauseMenuOverlay: Quick-save failed for slot {}", slot + 1);
+        }
         ToastNotificationOverlay::ShowTransient(
             *m_Scene,
             ok ? ("Game Saved - Slot " + std::to_string(slot + 1)) : "Save Failed - Check Disk Permissions",
@@ -326,6 +345,7 @@ void PauseMenuOverlay::HandleSaveGame() {
         return;
     }
 
+    ENGINE_DEBUG("PauseMenuOverlay: Opening SaveLoadMenuOverlay in Save mode");
     m_SaveLoadOverlay.Mode = SaveLoadMode::Save;
     m_SaveLoadOverlay.ConfirmLoad = false;
     m_SaveLoadOverlay.PauseSimulation = false;
@@ -337,16 +357,20 @@ void PauseMenuOverlay::HandleSaveGame() {
 }
 
 void PauseMenuOverlay::HandleLoadGame() {
+    ENGINE_TRACE_FUNC();
     if (!m_Scene) {
+        ENGINE_WARN("PauseMenuOverlay::HandleLoadGame skipped: no active scene");
         return;
     }
 
+    ENGINE_DEBUG("PauseMenuOverlay: Opening SaveLoadMenuOverlay in Load mode");
     m_SaveLoadOverlay.Mode = SaveLoadMode::Load;
     m_SaveLoadOverlay.ConfirmLoad = true;
     m_SaveLoadOverlay.PauseSimulation = false;
     m_SaveLoadOverlay.OwnerStack = OwnerStack;
     m_SaveLoadOverlay.TargetSaveScene = m_Scene;
     m_SaveLoadOverlay.OnActionCompleted = []() {
+        ENGINE_INFO("PauseMenuOverlay: Load action completed; resetting pause stack and unblocking input");
         SimulationPauseStack::Reset();
         Engine::Input::SetGameplayInputBlocked(false);
     };
@@ -355,9 +379,12 @@ void PauseMenuOverlay::HandleLoadGame() {
 }
 
 void PauseMenuOverlay::HandleSettings() {
+    ENGINE_TRACE_FUNC();
     if (!m_Scene) {
+        ENGINE_WARN("PauseMenuOverlay::HandleSettings skipped: no active scene");
         return;
     }
+    ENGINE_DEBUG("PauseMenuOverlay: Opening SettingsMenuOverlay");
     m_SettingsOverlay.PauseSimulation = false;
     m_SettingsOverlay.OwnerStack = OwnerStack;
     m_SettingsOverlay.OnApplied = nullptr;
@@ -366,10 +393,13 @@ void PauseMenuOverlay::HandleSettings() {
 }
 
 void PauseMenuOverlay::HandleReturnToSanctuary() {
+    ENGINE_TRACE_FUNC();
     if (!m_Scene) {
+        ENGINE_WARN("PauseMenuOverlay::HandleReturnToSanctuary skipped: no active scene");
         return;
     }
 
+    ENGINE_DEBUG("PauseMenuOverlay: Prompting Return to Sanctuary confirmation");
     m_ConfirmModal.Title = "Return to Sanctuary?";
     m_ConfirmModal.Body = "Save mid-run progress or abandon the current run?";
     m_ConfirmModal.PrimaryLabel = "Save & Return";
@@ -379,6 +409,7 @@ void PauseMenuOverlay::HandleReturnToSanctuary() {
     m_ConfirmModal.PauseSimulation = false;
     m_ConfirmModal.OwnerStack = OwnerStack;
     m_ConfirmModal.OnConfirm = [this]() {
+        ENGINE_INFO("PauseMenuOverlay: Confirmed Save & Return to Sanctuary");
         auto* sc = m_Scene;
         auto* owner = OwnerStack;
         if (sc) {
@@ -394,6 +425,7 @@ void PauseMenuOverlay::HandleReturnToSanctuary() {
         RunTransitionService::ReturnToSanctuary();
     };
     m_ConfirmModal.OnCancel = [this]() {
+        ENGINE_INFO("PauseMenuOverlay: Confirmed Abandon Run & Return to Sanctuary");
         auto* sc = m_Scene;
         auto* owner = OwnerStack;
         auto& session = RunSessionManager::Get();
@@ -413,10 +445,13 @@ void PauseMenuOverlay::HandleReturnToSanctuary() {
 }
 
 void PauseMenuOverlay::HandleReturnToMainMenu() {
+    ENGINE_TRACE_FUNC();
     if (!m_Scene) {
+        ENGINE_WARN("PauseMenuOverlay::HandleReturnToMainMenu skipped: no active scene");
         return;
     }
 
+    ENGINE_DEBUG("PauseMenuOverlay: Prompting Return to Main Menu confirmation");
     m_ConfirmModal.Title = "Return to Main Menu?";
     m_ConfirmModal.Body = "Save before returning to Main Menu?";
     m_ConfirmModal.PrimaryLabel = "Save & Exit";
@@ -426,6 +461,7 @@ void PauseMenuOverlay::HandleReturnToMainMenu() {
     m_ConfirmModal.PauseSimulation = false;
     m_ConfirmModal.OwnerStack = OwnerStack;
     m_ConfirmModal.OnConfirm = [this]() {
+        ENGINE_INFO("PauseMenuOverlay: Confirmed Save & Return to Main Menu");
         auto* sc = m_Scene;
         auto* owner = OwnerStack;
         if (sc) {
@@ -439,6 +475,7 @@ void PauseMenuOverlay::HandleReturnToMainMenu() {
         RunSessionManager::Get().SaveAndExitToMenu(nullptr, false);
     };
     m_ConfirmModal.OnCancel = [this]() {
+        ENGINE_INFO("PauseMenuOverlay: Confirmed Discard & Return to Main Menu");
         auto* sc = m_Scene;
         auto* owner = OwnerStack;
         if (owner && sc) {
@@ -453,10 +490,13 @@ void PauseMenuOverlay::HandleReturnToMainMenu() {
 }
 
 void PauseMenuOverlay::HandleExitToDesktop() {
+    ENGINE_TRACE_FUNC();
     if (!m_Scene) {
+        ENGINE_WARN("PauseMenuOverlay::HandleExitToDesktop skipped: no active scene");
         return;
     }
 
+    ENGINE_DEBUG("PauseMenuOverlay: Prompting Exit to Desktop confirmation");
     m_ConfirmModal.Title = "Exit to Desktop?";
     m_ConfirmModal.Body = "Save and exit game?";
     m_ConfirmModal.PrimaryLabel = "Save & Exit";
@@ -466,6 +506,7 @@ void PauseMenuOverlay::HandleExitToDesktop() {
     m_ConfirmModal.PauseSimulation = false;
     m_ConfirmModal.OwnerStack = OwnerStack;
     m_ConfirmModal.OnConfirm = [this]() {
+        ENGINE_INFO("PauseMenuOverlay: Confirmed Save & Exit to Desktop");
         auto* sc = m_Scene;
         auto* owner = OwnerStack;
         auto quitCb = OnQuitRequested;
@@ -480,6 +521,7 @@ void PauseMenuOverlay::HandleExitToDesktop() {
         RunSessionManager::Get().SaveAndExitToDesktop(nullptr, false, quitCb);
     };
     m_ConfirmModal.OnCancel = [this]() {
+        ENGINE_INFO("PauseMenuOverlay: Confirmed Exit to Desktop without saving");
         auto* sc = m_Scene;
         auto* owner = OwnerStack;
         auto quitCb = OnQuitRequested;

@@ -14,6 +14,7 @@ std::shared_ptr<SubTexture2D> SubTexture2D::CreateFromCoords(
     const glm::vec2& cellSize, 
     const glm::vec2& spriteSize) 
 {
+    ENGINE_CORE_TRACE_FUNC();
     if (!texture || texture->GetWidth() <= 0 || texture->GetHeight() <= 0) {
         ENGINE_CORE_ERROR("SubTexture2D::CreateFromCoords failed: texture is null or non-positive dimensions ({}, {})",
                           texture ? texture->GetWidth() : 0, texture ? texture->GetHeight() : 0);
@@ -21,6 +22,8 @@ std::shared_ptr<SubTexture2D> SubTexture2D::CreateFromCoords(
     }
 
     if (!texture->IsLoaded()) {
+        ENGINE_CORE_DEBUG("SubTexture2D::CreateFromCoords: Waiting for pending async uploads for '{}'",
+                          texture->GetFilepath());
         ResourceManager::WaitForPendingUploads();
     }
 

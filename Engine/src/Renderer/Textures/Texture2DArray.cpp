@@ -48,6 +48,7 @@ bool SupportsAnisotropyExtension() noexcept {
             }
         }
         s_Queried = true;
+        ENGINE_CORE_DEBUG("Texture2DArray: Anisotropy extension {}", s_Supported ? "supported" : "not supported");
     }
     return s_Supported;
 }
@@ -78,6 +79,7 @@ Texture2DArray::Texture2DArray(uint32_t width,
       m_LinearFilter(linearFilter),
       m_RepeatWrap(repeatWrap),
       m_UploadedLayers(m_Layers, 0u) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!HasActiveGLArrayContext()) {
         ENGINE_CORE_DEBUG("Texture2DArray ({}x{}x{}) created in headless mode (no GL context)",
                           m_Width, m_Height, m_Layers);
@@ -137,6 +139,7 @@ Texture2DArray::Texture2DArray(uint32_t width,
       m_CompressedGLFormat(compressedGLFormat),
       m_MipCount(std::max(1u, mipCount)),
       m_UploadedLayers(m_Layers, 0u) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!HasActiveGLArrayContext() || glad_glCompressedTexImage3D == nullptr) {
         ENGINE_CORE_DEBUG("Compressed Texture2DArray ({}x{}x{}, format=0x{:X}, mips={}) created in headless mode",
                           m_Width, m_Height, m_Layers, m_CompressedGLFormat, m_MipCount);
@@ -191,6 +194,7 @@ Texture2DArray::Texture2DArray(uint32_t width,
 
 Texture2DArray::~Texture2DArray() {
     if (m_RendererID != 0 && glad_glDeleteTextures != nullptr) {
+        ENGINE_CORE_DEBUG("Texture2DArray destroyed with ID: {}", m_RendererID);
         Renderer::InvalidateCachedTexture(m_RendererID);
         glDeleteTextures(1, &m_RendererID);
         m_RendererID = 0;
@@ -244,6 +248,7 @@ void Texture2DArray::Unbind() const {
 }
 
 void Texture2DArray::SetLayerData(uint32_t layerIndex, const void* rgba8Data, bool generateMips) {
+    ENGINE_CORE_TRACE_FUNC();
     if (layerIndex >= m_Layers || layerIndex >= m_UploadedLayers.size() || !rgba8Data) {
         ENGINE_CORE_WARN("Texture2DArray::SetLayerData ignored invalid arguments (layer={}/{}, data={})",
                          layerIndex, m_Layers, rgba8Data ? "valid" : "null");
@@ -275,6 +280,8 @@ void Texture2DArray::SetLayerData(uint32_t layerIndex, const void* rgba8Data, bo
         glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
     }
     Renderer::BindTexture2DArray(0);
+    ENGINE_CORE_TRACE("Texture2DArray ID {}: Uploaded RGBA8 layer {} ({}x{}, generateMips={})",
+                      m_RendererID, layerIndex, m_Width, m_Height, generateMips);
 }
 
 void Texture2DArray::SetCompressedLayerData(uint32_t layerIndex,
@@ -283,12 +290,19 @@ void Texture2DArray::SetCompressedLayerData(uint32_t layerIndex,
                                             uint32_t mipHeight,
                                             uint32_t sizeBytes,
                                             const void* compressedData) {
+    ENGINE_CORE_TRACE_FUNC();
     if (layerIndex >= m_Layers || layerIndex >= m_UploadedLayers.size() ||
         mipLevel >= m_MipCount || !compressedData || sizeBytes == 0 || m_CompressedGLFormat == 0u) {
+        ENGINE_CORE_WARN("Texture2DArray::SetCompressedLayerData ignored invalid args (layer={}/{}, mip={}/{}, size={}, fmt=0x{:X})",
+                         layerIndex, m_Layers, mipLevel, m_MipCount, sizeBytes, m_CompressedGLFormat);
         return;
     }
     m_UploadedLayers[layerIndex] = 1u;
     if (m_RendererID == 0 || !HasActiveGLArrayContext() || glad_glCompressedTexSubImage3D == nullptr) {
+        if (mipLevel == 0u) {
+            ENGINE_CORE_DEBUG("Texture2DArray::SetCompressedLayerData marked CPU layer {} without GL upload (id={})",
+                              layerIndex, m_RendererID);
+        }
         return;
     }
 
@@ -308,12 +322,14 @@ void Texture2DArray::SetCompressedLayerData(uint32_t layerIndex,
 }
 
 void Texture2DArray::GenerateMipmaps() {
+    ENGINE_CORE_TRACE_FUNC();
     if (m_RendererID == 0 || !m_LinearFilter || m_CompressedGLFormat != 0u || !HasActiveGLArrayContext()) {
         return;
     }
     Renderer::BindTexture2DArray(m_RendererID);
     glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
     Renderer::BindTexture2DArray(0);
+    ENGINE_CORE_DEBUG("Texture2DArray ID {}: Generated mipmaps", m_RendererID);
 }
 
 void Texture2DArray::ResizeRGBA8Bilinear(const uint8_t* src,

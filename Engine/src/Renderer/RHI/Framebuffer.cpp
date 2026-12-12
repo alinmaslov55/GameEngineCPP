@@ -10,6 +10,7 @@ namespace Engine {
 
 Framebuffer::Framebuffer(const FramebufferSpecification& spec)
     : m_Specification(spec) {
+    ENGINE_CORE_TRACE_FUNC();
     Invalidate();
 }
 
@@ -18,11 +19,14 @@ Framebuffer::~Framebuffer() {
 }
 
 void Framebuffer::Release() {
+    ENGINE_CORE_TRACE_FUNC();
     if (m_RendererID != 0 && glad_glDeleteFramebuffers != nullptr) {
         ENGINE_CORE_DEBUG("Framebuffer destroyed with ID: {}", m_RendererID);
         Renderer::InvalidateCachedFramebuffer(m_RendererID);
         glDeleteFramebuffers(1, &m_RendererID);
         m_RendererID = 0;
+    } else if (m_RendererID != 0) {
+        ENGINE_CORE_WARN("Framebuffer::Release: Cannot delete FBO ID {} without active GL context", m_RendererID);
     }
     if (m_ColorAttachment != 0 && glad_glDeleteTextures != nullptr) {
         Renderer::InvalidateCachedTexture(m_ColorAttachment);
@@ -54,6 +58,7 @@ Framebuffer& Framebuffer::operator=(Framebuffer&& other) noexcept {
 }
 
 void Framebuffer::Invalidate() {
+    ENGINE_CORE_TRACE_FUNC();
     Release();
 
     if (m_Specification.Width == 0 || m_Specification.Height == 0) {
@@ -68,6 +73,11 @@ void Framebuffer::Invalidate() {
 
     const uint32_t prevFBO = Renderer::GetBoundFramebuffer();
     glGenFramebuffers(1, &m_RendererID);
+    if (m_RendererID == 0) {
+        ENGINE_CORE_ERROR("Framebuffer::Invalidate: glGenFramebuffers returned 0 ({}x{})",
+                          m_Specification.Width, m_Specification.Height);
+        return;
+    }
     Renderer::BindFramebuffer(m_RendererID);
 
     // Color Attachment
@@ -112,6 +122,7 @@ void Framebuffer::Unbind() {
 }
 
 void Framebuffer::Resize(uint32_t width, uint32_t height) {
+    ENGINE_CORE_TRACE_FUNC();
     if (width == 0 || height == 0) {
         ENGINE_CORE_WARN("Attempted to resize Framebuffer ID {} to invalid dimensions: {}x{}", m_RendererID, width, height);
         return;

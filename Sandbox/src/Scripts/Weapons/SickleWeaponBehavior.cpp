@@ -1,5 +1,7 @@
 #include "Scripts/Weapons/SickleWeaponBehavior.h"
 
+#include <Engine/Utils/Logger.h>
+
 #include <algorithm>
 
 namespace Sandbox {
@@ -12,9 +14,12 @@ const WeaponArchetypeConfig& SickleWeaponBehavior::GetConfig() const noexcept {
 }
 
 void SickleWeaponBehavior::OnSwingConnected(int& frenzyStacks, float& frenzyDecayTimer) const {
+    ENGINE_TRACE_FUNC();
     const auto& cfg = GetConfig();
     frenzyStacks = std::min(cfg.MaxFrenzyStacks, frenzyStacks + 1);
     frenzyDecayTimer = cfg.FrenzyDecaySec;
+    ENGINE_DEBUG("SickleWeaponBehavior: Frenzy stacks {}/{} (decay={:.2f}s)",
+                 frenzyStacks, cfg.MaxFrenzyStacks, frenzyDecayTimer);
 }
 
 } // namespace Sandbox

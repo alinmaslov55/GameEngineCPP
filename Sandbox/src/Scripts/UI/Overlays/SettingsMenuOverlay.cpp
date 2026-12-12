@@ -13,6 +13,7 @@
 #include <Engine/UI/Widgets/UIButtonComponent.h>
 #include <Engine/UI/Widgets/UILabel.h>
 #include <Engine/UI/Widgets/UIPanel.h>
+#include <Engine/Utils/Logger.h>
 
 #include <algorithm>
 #include <cmath>
@@ -40,6 +41,7 @@ constexpr std::array<const char*, 5> kBusNames = {
 } // namespace
 
 void SettingsMenuOverlay::Open(Engine::Scene& scene) {
+    ENGINE_TRACE_FUNC();
     Close(&scene);
     m_Open = true;
     m_Committed = false;
@@ -51,14 +53,21 @@ void SettingsMenuOverlay::Open(Engine::Scene& scene) {
     Engine::UserSettingsData loaded;
     if (Engine::SaveManager::LoadUserSettings(loaded)) {
         m_SavedSnapshot = std::move(loaded);
+        ENGINE_DEBUG("SettingsMenuOverlay: Loaded saved user settings");
     } else {
         m_SavedSnapshot = Engine::UserSettingsData{};
         Engine::SaveManager::CaptureUserSettings(m_SavedSnapshot);
+        ENGINE_WARN("SettingsMenuOverlay: Failed to load user settings file; captured current runtime state");
     }
     m_Working = m_SavedSnapshot;
 
     auto* backdrop = scene.CreateGameObject("SettingsOverlayBackdrop");
-    m_RootUUID = backdrop ? backdrop->GetUUID() : 0;
+    if (!backdrop) {
+        ENGINE_ERROR("SettingsMenuOverlay::Open failed to create backdrop GameObject");
+        Close(&scene);
+        return;
+    }
+    m_RootUUID = backdrop->GetUUID();
     WidgetBuilder::MakePanel(*backdrop, Engine::UIAnchor::Center, { 0.0f, 0.0f }, { 1920.0f, 1080.0f }, 239,
                              { 0.02f, 0.02f, 0.04f, 0.72f }, /*ignoreSafeArea=*/true);
 
@@ -111,6 +120,7 @@ void SettingsMenuOverlay::Open(Engine::Scene& scene) {
         btnBg, "Fullscreen", m_Working.Fullscreen, 0.80f,
         [this](bool newState) {
             m_Working.Fullscreen = newState;
+            ENGINE_DEBUG("SettingsMenuOverlay: Fullscreen toggled to {}", newState);
             if (auto* app = Engine::Application::TryGet(); app && app->IsInitialized()) {
                 app->GetWindow().SetFullscreen(newState);
             }
@@ -124,6 +134,7 @@ void SettingsMenuOverlay::Open(Engine::Scene& scene) {
         btnBg, "VSync", m_Working.VSync, 0.80f,
         [this](bool newState) {
             m_Working.VSync = newState;
+            ENGINE_DEBUG("SettingsMenuOverlay: VSync toggled to {}", newState);
             if (auto* app = Engine::Application::TryGet(); app && app->IsInitialized()) {
                 app->GetWindow().SetVSync(newState);
             }
@@ -137,6 +148,7 @@ void SettingsMenuOverlay::Open(Engine::Scene& scene) {
         btnBg, "Auto-Pause Focus Loss", m_Working.PauseOnFocusLoss, 0.78f,
         [this](bool newState) {
             m_Working.PauseOnFocusLoss = newState;
+            ENGINE_DEBUG("SettingsMenuOverlay: PauseOnFocusLoss toggled to {}", newState);
             Engine::Input::SetPauseOnFocusLossEnabled(newState);
         });
     m_PauseOnFocusLossBtnUUID = focusPauseGo ? focusPauseGo->GetUUID() : 0;
@@ -199,17 +211,21 @@ void SettingsMenuOverlay::Open(Engine::Scene& scene) {
     gridRows.push_back({ applyGo, cancelGo });
 
     WidgetBuilder::WireGridFocus(gridRows, /*wrapHorizontal=*/true, /*wrapVertical=*/true);
+    ENGINE_INFO("SettingsMenuOverlay: Opened (pauseSim={})", PauseSimulation);
 }
 
 void SettingsMenuOverlay::Close(Engine::Scene* scene) {
+    ENGINE_TRACE_FUNC();
     if (m_Open) {
         if (!m_Committed) {
+            ENGINE_DEBUG("SettingsMenuOverlay: Closing without commit; reverting unsaved changes");
             RevertUnsavedChanges();
         }
         m_Open = false;
         if (PauseSimulation) {
             SimulationPauseStack::Release();
         }
+        ENGINE_INFO("SettingsMenuOverlay: Closed (committed={})", m_Committed);
     }
     Engine::Scene* targetScene = scene ? scene : m_Scene;
     if (targetScene && m_RootUUID != 0) {
@@ -291,7 +307,9 @@ Engine::GameObject* SettingsMenuOverlay::GetCancelButton(Engine::Scene& scene) c
 }
 
 void SettingsMenuOverlay::AdjustBusVolume(size_t busIndex, int deltaPercentStep) {
+    ENGINE_TRACE_FUNC();
     if (busIndex >= m_Working.BusVolumes.size()) {
+        ENGINE_WARN("SettingsMenuOverlay::AdjustBusVolume invalid busIndex={}", busIndex);
         return;
     }
     const int currentStep = static_cast<int>(std::lround(std::clamp(m_Working.BusVolumes[busIndex], 0.0f, 1.0f) * 10.0f));
@@ -303,9 +321,11 @@ void SettingsMenuOverlay::AdjustBusVolume(size_t busIndex, int deltaPercentStep)
     if (m_VolumeRows[busIndex].ValueLabel) {
         m_VolumeRows[busIndex].ValueLabel->text = FormatPercentText(nextVol);
     }
+    ENGINE_DEBUG("SettingsMenuOverlay: '{}' set to {:.0f}%", kBusTitles[busIndex], nextVol * 100.0f);
 }
 
 void SettingsMenuOverlay::CycleControlScheme(int direction) {
+    ENGINE_TRACE_FUNC();
     constexpr int kCount = 4;
     const int cur = static_cast<int>(m_Working.ControlScheme);
     const int next = ((cur + direction) % kCount + kCount) % kCount;
@@ -314,9 +334,12 @@ void SettingsMenuOverlay::CycleControlScheme(int direction) {
     if (m_ControlSchemeRow.ValueLabel) {
         m_ControlSchemeRow.ValueLabel->text = FormatControlSchemeText(m_Working.ControlScheme);
     }
+    ENGINE_DEBUG("SettingsMenuOverlay: Control scheme changed to '{}' ({})",
+                 FormatControlSchemeText(m_Working.ControlScheme), static_cast<int>(m_Working.ControlScheme));
 }
 
 void SettingsMenuOverlay::CycleKeyboardPreset(int direction) {
+    ENGINE_TRACE_FUNC();
     constexpr int kCount = 2;
     const int cur = static_cast<int>(m_Working.KeyboardPreset);
     const int next = ((cur + direction) % kCount + kCount) % kCount;
@@ -325,13 +348,18 @@ void SettingsMenuOverlay::CycleKeyboardPreset(int direction) {
     const std::string bindingsJson = Engine::Input::SerializeBindingsToString();
     if (!bindingsJson.empty()) {
         m_Working.CustomActionBindings = nlohmann::json::parse(bindingsJson, nullptr, false);
+    } else {
+        ENGINE_WARN("SettingsMenuOverlay::CycleKeyboardPreset failed to serialize action bindings");
     }
     if (m_KeyboardPresetRow.ValueLabel) {
         m_KeyboardPresetRow.ValueLabel->text = FormatKeyboardPresetText(m_Working.KeyboardPreset);
     }
+    ENGINE_DEBUG("SettingsMenuOverlay: Keyboard preset changed to '{}' ({})",
+                 FormatKeyboardPresetText(m_Working.KeyboardPreset), static_cast<int>(m_Working.KeyboardPreset));
 }
 
 void SettingsMenuOverlay::ResetDefaultControls() {
+    ENGINE_TRACE_FUNC();
     m_Working.ControlScheme = Engine::ControlSchemePreference::Auto;
     m_Working.KeyboardPreset = Engine::KeyboardLayoutPreset::TwinStick;
     Engine::Input::ResetDefaultBindings();
@@ -344,15 +372,19 @@ void SettingsMenuOverlay::ResetDefaultControls() {
     if (m_KeyboardPresetRow.ValueLabel) {
         m_KeyboardPresetRow.ValueLabel->text = FormatKeyboardPresetText(m_Working.KeyboardPreset);
     }
+    ENGINE_INFO("SettingsMenuOverlay: Reset controls to defaults");
 }
 
 void SettingsMenuOverlay::ApplyAndClose() {
+    ENGINE_TRACE_FUNC();
     m_Committed = true;
     const std::string bindingsJson = Engine::Input::SerializeBindingsToString();
     if (!bindingsJson.empty()) {
         auto parsed = nlohmann::json::parse(bindingsJson, nullptr, false);
         if (!parsed.is_discarded()) {
             m_Working.CustomActionBindings = std::move(parsed);
+        } else {
+            ENGINE_WARN("SettingsMenuOverlay::ApplyAndClose discarded invalid serialized bindings JSON");
         }
     }
 
@@ -360,6 +392,9 @@ void SettingsMenuOverlay::ApplyAndClose() {
     const bool saved = Engine::SaveManager::SaveUserSettingsAtomic(m_Working);
     if (saved) {
         m_SavedSnapshot = m_Working;
+        ENGINE_INFO("SettingsMenuOverlay: Applied and saved user settings");
+    } else {
+        ENGINE_ERROR("SettingsMenuOverlay: Applied settings in memory, but SaveUserSettingsAtomic failed");
     }
 
     auto cb = OnApplied;
@@ -382,6 +417,8 @@ void SettingsMenuOverlay::ApplyAndClose() {
 }
 
 void SettingsMenuOverlay::CancelAndClose() {
+    ENGINE_TRACE_FUNC();
+    ENGINE_INFO("SettingsMenuOverlay: Cancel requested; reverting changes");
     RevertUnsavedChanges();
     m_Committed = false;
     auto cb = OnCancelled;
@@ -398,8 +435,10 @@ void SettingsMenuOverlay::CancelAndClose() {
 }
 
 void SettingsMenuOverlay::RevertUnsavedChanges() {
+    ENGINE_TRACE_FUNC();
     m_Working = m_SavedSnapshot;
     Engine::SaveManager::ApplyUserSettings(m_SavedSnapshot);
+    ENGINE_DEBUG("SettingsMenuOverlay: Reverted working settings to saved snapshot");
 }
 
 std::string SettingsMenuOverlay::FormatPercentText(float vol01) {

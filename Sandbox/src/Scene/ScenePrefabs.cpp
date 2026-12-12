@@ -16,10 +16,12 @@
 #include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/ECS/Transform.h>
+#include <Engine/Utils/Logger.h>
 
 namespace Sandbox {
 
 void ScenePrefabs::EnsureChildSocket(Engine::Scene& scene, Engine::GameObject& parent, const char* socketName) {
+    ENGINE_TRACE_FUNC();
     for (Engine::Transform* child : parent.GetTransform()->GetChildren()) {
         if (child && child->GetGameObject() && child->GetGameObject()->GetName() == socketName) {
             return;
@@ -27,6 +29,7 @@ void ScenePrefabs::EnsureChildSocket(Engine::Scene& scene, Engine::GameObject& p
     }
     Engine::GameObject* socketGo = scene.CreateGameObject(socketName);
     socketGo->GetTransform()->SetParent(parent.GetTransform(), false);
+    ENGINE_DEBUG("ScenePrefabs: Created child socket '{}' on '{}'", socketName, parent.GetName());
 }
 
 void ScenePrefabs::ConfigurePlayerVisualsAndCamera(Engine::Scene& scene,
@@ -34,8 +37,12 @@ void ScenePrefabs::ConfigurePlayerVisualsAndCamera(Engine::Scene& scene,
                                                    float torchIntensity,
                                                    bool attachCamera,
                                                    bool attachSockets) {
+    ENGINE_TRACE_FUNC();
     if (!player.GetComponent<Engine::SpriteRenderer>()) {
         auto heroTex = Engine::ResourceManager::Load<Engine::Texture>("assets/diorama/hero_lamb.png");
+        if (!heroTex || !heroTex->IsLoaded()) {
+            ENGINE_WARN("ScenePrefabs: Failed to load hero sprite texture 'assets/diorama/hero_lamb.png'");
+        }
         auto* playerSprite = player.AddComponent<Engine::SpriteRenderer>();
         playerSprite->SetTexture(heroTex);
         playerSprite->SetBillboardMode(Engine::SpriteRenderer::BillboardMode::ViewPlane);
@@ -76,9 +83,12 @@ void ScenePrefabs::ConfigurePlayerVisualsAndCamera(Engine::Scene& scene,
         EnsureChildSocket(scene, player, "TorchSocket");
         EnsureChildSocket(scene, player, "WeaponSocket");
     }
+    ENGINE_DEBUG("ScenePrefabs: Configured player visuals/camera on '{}' (torchIntensity={:.2f}, attachCamera={}, attachSockets={})",
+                 player.GetName(), torchIntensity, attachCamera, attachSockets);
 }
 
 Engine::GameObject* ScenePrefabs::CreateAtmosphere(Engine::Scene& scene, const AtmosphereConfig& cfg) {
+    ENGINE_TRACE_FUNC();
     Engine::GameObject* lightObj = scene.CreateGameObject(cfg.LightName);
     lightObj->GetTransform()->position = cfg.LightPosition;
     auto* dirLight = lightObj->AddComponent<Engine::DirectionalLightComponent>();
@@ -103,10 +113,13 @@ Engine::GameObject* ScenePrefabs::CreateAtmosphere(Engine::Scene& scene, const A
         windZone->ApplyPreset(Engine::WindComponent::Preset::GentleMeadowBreeze);
     }
 
+    ENGINE_DEBUG("ScenePrefabs: Created atmosphere '{}' (elev={:.1f}, azim={:.1f}, sunIntensity={:.2f}, postProcess={}, windZone={})",
+                 cfg.LightName, cfg.ElevationDegrees, cfg.AzimuthDegrees, cfg.SunIntensity, cfg.AddPostProcess, cfg.AddWindZone);
     return lightObj;
 }
 
 Engine::GameObject* ScenePrefabs::CreateDefaultPlayer(Engine::Scene& scene, const PlayerPrefabConfig& cfg) {
+    ENGINE_TRACE_FUNC();
     Engine::GameObject* player = scene.CreateGameObject("Player");
     player->SetTag(Engine::EntityTag::Player);
     player->GetTransform()->position = cfg.Position;
@@ -125,9 +138,15 @@ Engine::GameObject* ScenePrefabs::CreateDefaultPlayer(Engine::Scene& scene, cons
     playerCollider->Friction = 0.0f;
 
     auto* playerAudio = player->AddComponent<Engine::AudioSource>();
-    playerAudio->SetClip(Engine::ResourceManager::Load<Engine::AudioClip>("jump.wav"));
+    auto jumpClip = Engine::ResourceManager::Load<Engine::AudioClip>("jump.wav");
+    if (!jumpClip) {
+        ENGINE_WARN("ScenePrefabs: Failed to load player jump audio clip 'jump.wav'");
+    }
+    playerAudio->SetClip(jumpClip);
 
     ConfigurePlayerVisualsAndCamera(scene, *player, cfg.TorchIntensity, cfg.AttachCamera, cfg.AttachSockets);
+    ENGINE_DEBUG("ScenePrefabs: Created default Player at ({:.2f}, {:.2f}, {:.2f}), useTerrainFriction={}",
+                 cfg.Position.x, cfg.Position.y, cfg.Position.z, cfg.UseTerrainFriction);
     return player;
 }
 

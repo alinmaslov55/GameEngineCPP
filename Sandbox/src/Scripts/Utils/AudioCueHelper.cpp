@@ -3,6 +3,7 @@
 #include <Engine/Audio/AudioClip.h>
 #include <Engine/Core/Assets/ResourceManager.h>
 #include <Engine/UI/Widgets/UIButtonComponent.h>
+#include <Engine/Utils/Logger.h>
 
 #include <algorithm>
 #include <array>
@@ -141,14 +142,23 @@ constexpr std::array<UIFoleySpec, 4> kUIFoleySpecs = {{
     if (AssetFileExists(spec.OverrideRelPath)) {
         if (auto diskClip = GetCachedAudioClip(spec.OverrideRelPath)) {
             cache.emplace(spec.CacheKey, diskClip);
+            ENGINE_DEBUG("AudioCueHelper: Using disk override '{}' for UI foley cue {}",
+                         spec.OverrideRelPath, static_cast<int>(cue));
             return diskClip;
         }
+        ENGINE_WARN("AudioCueHelper: Disk override '{}' failed to load for UI foley cue {}; falling back to synth",
+                    spec.OverrideRelPath, static_cast<int>(cue));
     }
 
     const auto wavBytes = SynthesizeSweepWavPCM16(spec.FreqStartHz, spec.FreqEndHz, spec.DurationSec);
     auto synthClip = Engine::AudioClip::CreateFromMemory(wavBytes, spec.CacheKey);
     if (synthClip) {
         cache.emplace(spec.CacheKey, synthClip);
+        ENGINE_DEBUG("AudioCueHelper: Synthesized procedural UI foley '{}' for cue {}",
+                     spec.CacheKey, static_cast<int>(cue));
+    } else {
+        ENGINE_ERROR("AudioCueHelper: Failed to synthesize procedural UI foley '{}' for cue {}",
+                     spec.CacheKey, static_cast<int>(cue));
     }
     return synthClip;
 }
@@ -156,7 +166,9 @@ constexpr std::array<UIFoleySpec, 4> kUIFoleySpecs = {{
 } // namespace
 
 std::shared_ptr<Engine::AudioClip> GetCachedAudioClip(const char* assetRelPath) {
+    ENGINE_TRACE_FUNC();
     if (!assetRelPath || assetRelPath[0] == '\0') {
+        ENGINE_WARN("AudioCueHelper::GetCachedAudioClip called with empty path");
         return nullptr;
     }
     const std::string_view key(assetRelPath);
@@ -168,11 +180,16 @@ std::shared_ptr<Engine::AudioClip> GetCachedAudioClip(const char* assetRelPath) 
     auto clip = Engine::ResourceManager::Load<Engine::AudioClip>(assetRelPath);
     if (clip) {
         cache.emplace(std::string(key), clip);
+        ENGINE_DEBUG("AudioCueHelper: Cached audio clip '{}'", assetRelPath);
+    } else {
+        ENGINE_ERROR("AudioCueHelper: Failed to load audio clip '{}' from disk", assetRelPath);
     }
     return clip;
 }
 
 void ClearAudioCueCache() noexcept {
+    ENGINE_TRACE_FUNC();
+    ENGINE_DEBUG("AudioCueHelper: Clearing {} cached audio clip(s)", AudioClipCache().size());
     AudioClipCache().clear();
 }
 
@@ -181,7 +198,13 @@ size_t GetCachedAudioClipCount() noexcept {
 }
 
 void PlaySfxCue(const char* assetRelPath, const Engine::SoundPlayParams& params) {
-    if (!assetRelPath || !Engine::AudioManager::IsInitialized()) {
+    ENGINE_TRACE_FUNC();
+    if (!assetRelPath) {
+        ENGINE_WARN("AudioCueHelper::PlaySfxCue called with null asset path");
+        return;
+    }
+    if (!Engine::AudioManager::IsInitialized()) {
+        ENGINE_DEBUG("AudioCueHelper::PlaySfxCue('{}') skipped: AudioManager not initialized", assetRelPath);
         return;
     }
     if (auto clip = GetCachedAudioClip(assetRelPath)) {
@@ -194,6 +217,9 @@ void PlaySpatialSfx(const char* assetRelPath,
                     float volume,
                     float minDistance,
                     float maxDistance) {
+    ENGINE_TRACE_FUNC();
+    ENGINE_DEBUG("AudioCueHelper: Playing spatial SFX '{}' at ({:.2f}, {:.2f}, {:.2f}) vol={:.2f}",
+                 assetRelPath ? assetRelPath : "<null>", worldPos.x, worldPos.y, worldPos.z, volume);
     Engine::SoundPlayParams params;
     params.Bus = Engine::AudioBus::SFX;
     params.Volume = volume;
@@ -205,16 +231,19 @@ void PlaySpatialSfx(const char* assetRelPath,
 }
 
 void PlayUICue(UIFoleyCue cue) {
+    ENGINE_TRACE_FUNC();
     ++UIFoleyPlayCountStorage();
     LastUIFoleyCueStorage() = cue;
 
     if (!Engine::AudioManager::IsInitialized()) {
+        ENGINE_DEBUG("AudioCueHelper::PlayUICue({}) skipped: AudioManager not initialized", static_cast<int>(cue));
         return;
     }
 
     float volume = 0.5f;
     auto clip = GetOrBuildUIFoleyClip(cue, volume);
     if (!clip) {
+        ENGINE_ERROR("AudioCueHelper::PlayUICue({}) failed to acquire foley clip", static_cast<int>(cue));
         return;
     }
 
@@ -225,14 +254,17 @@ void PlayUICue(UIFoleyCue cue) {
     params.PitchMax = 1.02f;
     params.Priority = 255;
     Engine::AudioManager::PlayOneShot(clip, params);
+    ENGINE_DEBUG("AudioCueHelper: Played UI foley cue {} (vol={:.2f})", static_cast<int>(cue), volume);
 }
 
 void RegisterUIButtonSounds() {
+    ENGINE_TRACE_FUNC();
     Engine::UIButtonComponent::SoundHooks hooks;
     hooks.OnFocusChanged = []() { PlayUICue(UIFoleyCue::FocusChanged); };
     hooks.OnConfirm = []() { PlayUICue(UIFoleyCue::Confirm); };
     hooks.OnBlocked = []() { PlayUICue(UIFoleyCue::Blocked); };
     Engine::UIButtonComponent::SetSoundHooks(std::move(hooks));
+    ENGINE_INFO("AudioCueHelper: Registered UI button sound hooks");
 }
 
 uint32_t GetUIFoleyPlayCountForTesting() noexcept {

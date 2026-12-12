@@ -71,6 +71,9 @@ void DrainJobStatePool() noexcept {
             }
         }
     }
+    if (!doomedStates.empty()) {
+        ENGINE_CORE_DEBUG("JobSystem: Drained {} pooled JobState objects", doomedStates.size());
+    }
     for (JobState* state : doomedStates) {
         delete state;
     }
@@ -143,6 +146,7 @@ bool JobSystem::JobRingBuffer::Empty() const noexcept {
 void JobSystem::JobRingBuffer::Grow() {
     const size_t oldCap = m_Buffer.size();
     const size_t newCap = oldCap * 2;
+    ENGINE_CORE_DEBUG("JobSystem::JobRingBuffer growing capacity {} -> {}", oldCap, newCap);
     std::vector<QueuedJob> next(newCap);
     const size_t oldMask = oldCap - 1;
     for (size_t i = 0; i < m_Size; ++i) {
@@ -226,6 +230,7 @@ std::shared_ptr<JobState> JobSystem::AcquireJobState() {
 
 JobSystem::JobSystem(uint32_t workerCount)
     : m_WorkerCount(workerCount) {
+    ENGINE_CORE_TRACE_FUNC();
     m_PendingJobs.store(0, std::memory_order_relaxed);
     m_WaitingWorkers.store(0, std::memory_order_relaxed);
     m_QueuesAlive.store(true, std::memory_order_release);
@@ -242,6 +247,8 @@ JobSystem::JobSystem(uint32_t workerCount)
             });
         }
     } catch (...) {
+        ENGINE_CORE_ERROR("JobSystem: Exception spawning worker threads (created {}/{})",
+                          m_Workers.size(), workerCount);
         m_Initialized.store(false, std::memory_order_release);
         for (auto& worker : m_Workers) {
             worker.request_stop();
@@ -259,6 +266,7 @@ JobSystem::JobSystem(uint32_t workerCount)
 }
 
 JobSystem::~JobSystem() {
+    ENGINE_CORE_TRACE_FUNC();
     m_Initialized.store(false, std::memory_order_release);
     if (!m_Workers.empty()) {
         for (auto& worker : m_Workers) {
@@ -278,6 +286,7 @@ JobSystem::~JobSystem() {
 }
 
 void JobSystem::Init(uint32_t workerCount) {
+    ENGINE_CORE_TRACE_FUNC();
     std::unique_lock lifecycleLock(s_LifecycleMutex);
     if (s_Instance && s_Instance->m_Initialized.load(std::memory_order_acquire)) {
         ENGINE_CORE_WARN("JobSystem::Init called while already initialized");
@@ -296,6 +305,7 @@ void JobSystem::Init(uint32_t workerCount) {
 }
 
 void JobSystem::Shutdown() {
+    ENGINE_CORE_TRACE_FUNC();
     std::unique_lock lifecycleLock(s_LifecycleMutex);
     JobSystem* instance = s_ActiveInstance.exchange(nullptr, std::memory_order_seq_cst);
     if (!instance) {
@@ -406,7 +416,10 @@ JobHandle JobSystem::Dispatch(std::function<void()> job) {
         return JobHandle{ jobState };
     }
 
-    ENGINE_CORE_DEBUG("JobSystem::Dispatch executing job inline (JobSystem uninitialized)");
+    static std::atomic<bool> s_WarnedInlineDispatch{ false };
+    if (!s_WarnedInlineDispatch.exchange(true, std::memory_order_relaxed)) {
+        ENGINE_CORE_DEBUG("JobSystem::Dispatch executing job inline (JobSystem uninitialized)");
+    }
     ExecuteJobState(jobState);
     return JobHandle{ jobState };
 }
@@ -529,6 +542,7 @@ bool JobSystem::PopGlobalJob(QueuedJob& outJob) {
 void JobSystem::WorkerLoop(std::stop_token stopToken, uint32_t workerIndex) {
     t_WorkerIndex = static_cast<int32_t>(workerIndex);
     t_StealCursor = workerIndex + 1;
+    ENGINE_CORE_DEBUG("JobSystem: Worker {} started", workerIndex);
 
     while (!stopToken.stop_requested() || HasPendingWork()) {
         QueuedJob job = FindWork(workerIndex);
@@ -554,6 +568,7 @@ void JobSystem::WorkerLoop(std::stop_token stopToken, uint32_t workerIndex) {
         }
     }
 
+    ENGINE_CORE_DEBUG("JobSystem: Worker {} exiting", workerIndex);
     t_WorkerIndex = -1;
 }
 
@@ -603,6 +618,7 @@ void JobSystem::SubmitQueuedJob(QueuedJob&& job) {
             m_GlobalQueue.Push(std::move(job));
         }
     } catch (...) {
+        ENGINE_CORE_ERROR("JobSystem::SubmitQueuedJob failed to enqueue job");
         m_PendingJobs.fetch_sub(1, std::memory_order_seq_cst);
         throw;
     }
@@ -649,6 +665,7 @@ void JobSystem::SubmitQueuedJobsBatch(std::span<const QueuedJob> jobs, size_t* o
             *outPushed = pushed;
         }
     } catch (...) {
+        ENGINE_CORE_ERROR("JobSystem::SubmitQueuedJobsBatch failed after pushing {}/{} jobs", pushed, batchSize);
         if (outPushed) {
             *outPushed = pushed;
         }
@@ -714,7 +731,10 @@ void JobSystem::SubmitRawJob(QueuedJob::RawCallback callback, void* userData) {
         }
     }
     if (!submitted) {
-        ENGINE_CORE_TRACE("JobSystem::SubmitRawJob executing callback inline (JobSystem uninitialized)");
+        static std::atomic<bool> s_WarnedInlineRaw{ false };
+        if (!s_WarnedInlineRaw.exchange(true, std::memory_order_relaxed)) {
+            ENGINE_CORE_TRACE("JobSystem::SubmitRawJob executing callback inline (JobSystem uninitialized)");
+        }
         callback(userData);
     }
 }
@@ -754,6 +774,7 @@ size_t JobSystem::TrySubmitRawJobsBatch(std::span<const QueuedJob> jobs, std::ex
             try {
                 inst->SubmitQueuedJobsBatch(jobs, &submittedCount);
             } catch (...) {
+                ENGINE_CORE_ERROR("JobSystem::TrySubmitRawJobsBatch caught exception during batch submission");
                 outError = std::current_exception();
             }
         }
@@ -766,6 +787,7 @@ size_t JobSystem::TrySubmitRawJobsBatch(std::span<const QueuedJob> jobs, std::ex
                 try {
                     job.callback(job.userData);
                 } catch (...) {
+                    ENGINE_CORE_ERROR("JobSystem::TrySubmitRawJobsBatch caught exception during inline fallback");
                     if (!outError) {
                         outError = std::current_exception();
                     }
@@ -798,6 +820,7 @@ void JobSystem::ExecuteJobState(const std::shared_ptr<JobState>& jobState) {
                     try {
                         SubmitOrExecuteJobState(cont);
                     } catch (...) {
+                        ENGINE_CORE_ERROR("JobSystem: Failed to submit continuation job; executing inline");
                         ExecuteJobState(cont);
                     }
                 }
@@ -817,6 +840,7 @@ void JobSystem::ExecuteJobState(const std::shared_ptr<JobState>& jobState) {
 }
 
 void JobSystem::DrainQueuedJobsOnShutdown() noexcept {
+    ENGINE_CORE_TRACE_FUNC();
     bool drainedAny = true;
     while (drainedAny) {
         drainedAny = false;

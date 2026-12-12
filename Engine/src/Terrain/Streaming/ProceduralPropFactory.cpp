@@ -3,6 +3,7 @@
 #include "Engine/Physics/PhysicsLayer.h"
 #include "Engine/Scene/Components/LightComponents.h"
 #include "Engine/Scene/Prefab.h"
+#include "Engine/Utils/Logger.h"
 
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -60,6 +61,11 @@ const PropTemplateSpec& ProceduralPropFactory::GetPropSpec(ProceduralPropKind ki
 }
 
 std::shared_ptr<Prefab> ProceduralPropFactory::BuildBuiltinPropPrefab(ProceduralPropKind kind) {
+    ENGINE_CORE_TRACE_FUNC();
+    if (static_cast<size_t>(kind) >= kPropKindCount) {
+        ENGINE_CORE_WARN("ProceduralPropFactory::BuildBuiltinPropPrefab: Unknown prop kind {}, clamping",
+                         static_cast<int>(kind));
+    }
     const auto& spec = GetPropSpec(kind);
 
     nlohmann::json spriteJson = {
@@ -75,6 +81,9 @@ std::shared_ptr<Prefab> ProceduralPropFactory::BuildBuiltinPropPrefab(Procedural
         const std::string resolved = ResourceManager::ResolvePath(spec.TexturePath);
         if (std::filesystem::exists(resolved, ec)) {
             spriteJson["TexturePath"] = spec.TexturePath;
+        } else {
+            ENGINE_CORE_WARN("ProceduralPropFactory: Texture '{}' not found (resolved: '{}') for prop '{}'",
+                             spec.TexturePath, resolved, spec.EntityName);
         }
     }
 
@@ -115,10 +124,13 @@ std::shared_ptr<Prefab> ProceduralPropFactory::BuildBuiltinPropPrefab(Procedural
         { "Components", std::move(compsJson) }
     };
 
+    ENGINE_CORE_DEBUG("ProceduralPropFactory: Built prefab '{}' (kind={}, collider={}, light={})",
+                      spec.EntityName, static_cast<int>(kind), spec.HasCollider, spec.HasLight);
     return std::make_shared<Prefab>(std::move(entityJson));
 }
 
 std::shared_ptr<Prefab> ProceduralPropFactory::BuildTarFirewallPrefab() {
+    ENGINE_CORE_TRACE_FUNC();
     nlohmann::json compsJson = {
         { "Transform", {
             { "Position", { 0.0f, 0.45f, 0.0f } },
@@ -175,6 +187,7 @@ std::shared_ptr<Prefab> ProceduralPropFactory::BuildTarFirewallPrefab() {
         { "Components", std::move(compsJson) }
     };
 
+    ENGINE_CORE_DEBUG("ProceduralPropFactory: Built TarFirewall prefab");
     return std::make_shared<Prefab>(std::move(entityJson));
 }
 

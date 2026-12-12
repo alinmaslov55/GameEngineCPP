@@ -4,6 +4,7 @@
 #include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/ECS/Transform.h>
+#include <Engine/Utils/Logger.h>
 
 #include <algorithm>
 #include <cmath>
@@ -11,11 +12,15 @@
 namespace Sandbox {
 
 void ShockwaveRingComponent::OnPoolAcquire() {
+    ENGINE_TRACE_FUNC();
     m_Elapsed = 0.0f;
+    ENGINE_DEBUG("ShockwaveRing: Acquired from pool (maxRadius={:.2f}, duration={:.2f}s)", MaxRadius, DurationSec);
 }
 
 void ShockwaveRingComponent::OnPoolRelease() {
+    ENGINE_TRACE_FUNC();
     m_Elapsed = 0.0f;
+    ENGINE_DEBUG("ShockwaveRing: Released to pool");
 }
 
 void ShockwaveRingComponent::Update(float deltaTime) {
@@ -37,6 +42,7 @@ void ShockwaveRingComponent::Update(float deltaTime) {
     }
     if (t >= 1.0f) {
         if (auto* scene = go->GetScene()) {
+            ENGINE_DEBUG("ShockwaveRing: Expansion finished; releasing to pool");
             scene->ReleaseToPool(go);
         }
     }

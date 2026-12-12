@@ -31,9 +31,14 @@ GLenum ShaderDataTypeToOpenGLBaseType(ShaderDataType type) {
 } // namespace
 
 VertexArray::VertexArray() {
+    ENGINE_CORE_TRACE_FUNC();
     if (glad_glGenVertexArrays != nullptr) {
         glGenVertexArrays(1, &m_RendererID);
-        ENGINE_CORE_DEBUG("VertexArray created with ID: {}", m_RendererID);
+        if (m_RendererID == 0) {
+            ENGINE_CORE_ERROR("VertexArray: glGenVertexArrays returned 0");
+        } else {
+            ENGINE_CORE_DEBUG("VertexArray created with ID: {}", m_RendererID);
+        }
     } else {
         ENGINE_CORE_DEBUG("VertexArray created in headless mode (no OpenGL context)");
     }
@@ -84,6 +89,7 @@ void VertexArray::Unbind() const {
 }
 
 void VertexArray::AddVertexBuffer(const std::shared_ptr<VertexBuffer>& vertexBuffer) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!vertexBuffer) {
         ENGINE_CORE_WARN("VertexArray ID {}: Ignored null VertexBuffer", m_RendererID);
         return;
@@ -167,6 +173,7 @@ void VertexArray::AddVertexBuffer(const std::shared_ptr<VertexBuffer>& vertexBuf
         }
     } else {
         // Default layout fallback: Position (Float3) + TexCoord (Float2)
+        ENGINE_CORE_DEBUG("VertexArray ID {}: Empty BufferLayout; applying default Float3+Float2 fallback", m_RendererID);
         if (hasGL) {
             constexpr uint32_t stride = 5 * sizeof(float);
             glEnableVertexAttribArray(m_VertexBufferIndex);
@@ -181,6 +188,7 @@ void VertexArray::AddVertexBuffer(const std::shared_ptr<VertexBuffer>& vertexBuf
 }
 
 void VertexArray::SetIndexBuffer(const std::shared_ptr<IndexBuffer>& indexBuffer) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!indexBuffer) {
         ENGINE_CORE_WARN("VertexArray ID {}: Clearing IndexBuffer (null passed)", m_RendererID);
         if (m_RendererID != 0 && glad_glBindVertexArray != nullptr) {

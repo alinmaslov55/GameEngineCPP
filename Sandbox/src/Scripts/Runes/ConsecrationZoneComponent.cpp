@@ -8,6 +8,7 @@
 #include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/ECS/Transform.h>
+#include <Engine/Utils/Logger.h>
 #include <glm/glm.hpp>
 
 #include <cmath>
@@ -15,11 +16,15 @@
 namespace Sandbox {
 
 void ConsecrationZoneComponent::OnPoolAcquire() {
+    ENGINE_TRACE_FUNC();
     m_Elapsed = 0.0f;
+    ENGINE_DEBUG("ConsecrationZone: Acquired from pool (radius={:.2f}, duration={:.2f}s)", Radius, DurationSec);
 }
 
 void ConsecrationZoneComponent::OnPoolRelease() {
+    ENGINE_TRACE_FUNC();
     m_Elapsed = 0.0f;
+    ENGINE_DEBUG("ConsecrationZone: Released to pool");
 }
 
 void ConsecrationZoneComponent::Update(float deltaTime) {
@@ -34,6 +39,7 @@ void ConsecrationZoneComponent::Update(float deltaTime) {
     }
 
     if (m_Elapsed >= DurationSec) {
+        ENGINE_DEBUG("ConsecrationZone: Duration {:.2f}s expired; releasing to pool", DurationSec);
         scene->ReleaseToPool(go);
         return;
     }

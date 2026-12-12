@@ -53,6 +53,7 @@ bool HasGLPostProcessSupport() {
 }
 
 void DestroyFramebuffers() {
+    ENGINE_CORE_TRACE_FUNC();
     if (!s_PPData || !HasGLPostProcessSupport()) {
         return;
     }
@@ -102,6 +103,12 @@ void EnsureTargetsSized(uint32_t width, uint32_t height) {
         return;
     }
 
+    if (width != safeW || height != safeH) {
+        ENGINE_CORE_WARN("PostProcessor: Clamped requested target dimensions {}x{} to {}x{}", width, height, safeW, safeH);
+    }
+    ENGINE_CORE_DEBUG("PostProcessor: Resizing HDR targets from {}x{} to {}x{}",
+                      s_PPData->Width, s_PPData->Height, safeW, safeH);
+
     DestroyFramebuffers();
 
     s_PPData->Width = safeW;
@@ -111,6 +118,9 @@ void EnsureTargetsSized(uint32_t width, uint32_t height) {
 
     // 1. Primary GL_R11F_G11F_B10F (32 bpp) HDR Scene Framebuffer + 24-bit Depth / 8-bit Stencil RBO
     glGenFramebuffers(1, &s_PPData->HDRFramebufferID);
+    if (s_PPData->HDRFramebufferID == 0) {
+        ENGINE_CORE_ERROR("PostProcessor: glGenFramebuffers failed for HDR target ({}x{})", safeW, safeH);
+    }
     Renderer::BindFramebuffer(s_PPData->HDRFramebufferID);
 
     glGenTextures(1, &s_PPData->HDRColorTextureID);
@@ -187,7 +197,9 @@ void EnsureTargetsSized(uint32_t width, uint32_t height) {
 } // namespace
 
 void PostProcessor::Init() {
+    ENGINE_CORE_TRACE_FUNC();
     if (s_PPData) {
+        ENGINE_CORE_DEBUG("PostProcessor::Init: Already initialized");
         return;
     }
 
@@ -206,6 +218,8 @@ void PostProcessor::Init() {
     if (s_PPData->DownsampleShader->IsValid()) {
         s_PPData->DownsampleShader->Bind();
         s_PPData->DownsampleShader->SetInt("u_SrcTexture", 0);
+    } else {
+        ENGINE_CORE_ERROR("PostProcessor::Init: Failed to load DownsampleShader '{}'", downsamplePath);
     }
 
     std::string upsamplePath = ResourceManager::ResolvePath("assets/shaders/PostProcess_BloomUpsample.glsl");
@@ -213,6 +227,8 @@ void PostProcessor::Init() {
     if (s_PPData->UpsampleShader->IsValid()) {
         s_PPData->UpsampleShader->Bind();
         s_PPData->UpsampleShader->SetInt("u_SrcTexture", 0);
+    } else {
+        ENGINE_CORE_ERROR("PostProcessor::Init: Failed to load UpsampleShader '{}'", upsamplePath);
     }
 
     std::string compositePath = ResourceManager::ResolvePath("assets/shaders/PostProcess_Composite.glsl");
@@ -221,6 +237,8 @@ void PostProcessor::Init() {
         s_PPData->CompositeShader->Bind();
         s_PPData->CompositeShader->SetInt("u_SceneHDR", 0);
         s_PPData->CompositeShader->SetInt("u_BloomTexture", 1);
+    } else {
+        ENGINE_CORE_ERROR("PostProcessor::Init: Failed to load CompositeShader '{}'", compositePath);
     }
 
     const bool shadersValid = s_PPData->DownsampleShader->IsValid() &&
@@ -239,6 +257,7 @@ void PostProcessor::Init() {
 }
 
 void PostProcessor::Shutdown() {
+    ENGINE_CORE_TRACE_FUNC();
     if (!s_PPData) {
         return;
     }

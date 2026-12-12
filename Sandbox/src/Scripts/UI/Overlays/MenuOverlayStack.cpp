@@ -7,6 +7,7 @@
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/SceneManager.h>
 #include <Engine/UI/Widgets/UIButtonComponent.h>
+#include <Engine/Utils/Logger.h>
 
 #include <algorithm>
 #include <unordered_set>
@@ -33,8 +34,10 @@ void MenuOverlayStack::EnsureUnloadHookRegistered() {
     }
     UnloadHookRegisteredFlag() = true;
     Engine::SceneManager::RegisterSceneUnloadHook([](Engine::Scene* unloadedScene) {
+        ENGINE_DEBUG("MenuOverlayStack: Scene unload hook invoked (hasScene={})", unloadedScene != nullptr);
         MenuOverlayStack::ClearAllForScene(unloadedScene);
     });
+    ENGINE_DEBUG("MenuOverlayStack: Registered scene unload hook");
 }
 
 MenuOverlayStack::MenuOverlayStack() {
@@ -48,7 +51,10 @@ MenuOverlayStack::~MenuOverlayStack() {
 }
 
 void MenuOverlayStack::ClearAllForScene(Engine::Scene* unloadedScene) {
+    ENGINE_TRACE_FUNC();
     const auto snapshot = ActiveOverlayStacks();
+    ENGINE_DEBUG("MenuOverlayStack: Clearing all active stacks for scene (hasScene={}, stackCount={})",
+                 unloadedScene != nullptr, snapshot.size());
     for (MenuOverlayStack* stack : snapshot) {
         if (!stack) {
             continue;
@@ -61,7 +67,13 @@ void MenuOverlayStack::ClearAllForScene(Engine::Scene* unloadedScene) {
 }
 
 bool MenuOverlayStack::Push(IUIOverlay* overlay, Engine::Scene& scene, bool cancellable) {
-    if (!overlay || Contains(overlay)) {
+    ENGINE_TRACE_FUNC();
+    if (!overlay) {
+        ENGINE_WARN("MenuOverlayStack::Push ignored null overlay");
+        return false;
+    }
+    if (Contains(overlay)) {
+        ENGINE_WARN("MenuOverlayStack::Push ignored duplicate overlay already in stack");
         return false;
     }
     EnsureUnloadHookRegistered();
@@ -124,11 +136,15 @@ bool MenuOverlayStack::Push(IUIOverlay* overlay, Engine::Scene& scene, bool canc
         Engine::UIButtonComponent::SetFocusedButton(initialFocusBtn);
     }
 
+    ENGINE_INFO("MenuOverlayStack: Pushed overlay (depth={}, cancellable={}, disabledButtons={}, hasInitialFocus={})",
+                m_Stack.size(), m_Stack.back().Cancellable, m_Stack.back().DisabledButtonUUIDs.size(), initialFocusBtn != nullptr);
     return true;
 }
 
 bool MenuOverlayStack::Pop(Engine::Scene& scene) {
+    ENGINE_TRACE_FUNC();
     if (m_Stack.empty()) {
+        ENGINE_WARN("MenuOverlayStack::Pop called on empty stack");
         return false;
     }
 
@@ -180,20 +196,25 @@ bool MenuOverlayStack::Pop(Engine::Scene& scene) {
         Engine::UIButtonComponent::SetFocusedButton(restoredFocus);
     }
 
+    ENGINE_DEBUG("MenuOverlayStack: Popped overlay (remainingDepth={}, restoredButtons={}, resumedTop={}, restoredFocus={})",
+                 m_Stack.size(), top.DisabledButtonUUIDs.size(), !m_Stack.empty(), restoredFocus != nullptr);
     return true;
 }
 
 bool MenuOverlayStack::HandleCancel(Engine::Scene& scene) {
+    ENGINE_TRACE_FUNC();
     if (m_Stack.empty()) {
         return false;
     }
     const Entry& top = m_Stack.back();
     if (!top.Cancellable || (top.Overlay && !top.Overlay->IsCancellable())) {
+        ENGINE_DEBUG("MenuOverlayStack::HandleCancel blocked (overlay non-cancellable, depth={})", m_Stack.size());
         PlayUICue(UIFoleyCue::Blocked);
         return false;
     }
     const bool popped = Pop(scene);
     if (popped) {
+        ENGINE_INFO("MenuOverlayStack: Cancel popped top overlay (remainingDepth={})", m_Stack.size());
         PlayUICue(UIFoleyCue::Cancel);
     }
     return popped;
@@ -201,12 +222,17 @@ bool MenuOverlayStack::HandleCancel(Engine::Scene& scene) {
 
 bool MenuOverlayStack::Update(Engine::Scene& scene) {
     if (Engine::Input::IsActionJustPressed("UICancel")) {
+        ENGINE_DEBUG("MenuOverlayStack: UICancel action pressed");
         return HandleCancel(scene);
     }
     return false;
 }
 
 void MenuOverlayStack::Clear(Engine::Scene* scene) {
+    ENGINE_TRACE_FUNC();
+    if (!m_Stack.empty()) {
+        ENGINE_INFO("MenuOverlayStack: Clearing {} stacked overlay(s) (hasScene={})", m_Stack.size(), scene != nullptr);
+    }
     Engine::UIButtonComponent::ClearFocus();
     while (!m_Stack.empty()) {
         Entry entry = std::move(m_Stack.back());

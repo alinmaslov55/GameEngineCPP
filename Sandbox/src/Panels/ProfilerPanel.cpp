@@ -4,6 +4,7 @@
 #include <Engine/Renderer/Renderer2D.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Terrain/TerrainFireGrid.h>
+#include <Engine/Utils/Logger.h>
 #include <imgui.h>
 
 #include <array>
@@ -42,10 +43,16 @@ void ProfilerPanel::OnImGuiRender(bool* pOpen, const std::shared_ptr<Engine::Sce
     if (ImGui::Button("Reset History")) {
         profiler.Reset();
         m_LastCsvSaved = false;
+        ENGINE_INFO("Profiler: Reset frame history");
     }
     ImGui::SameLine();
     if (ImGui::Button("Export CSV (perf_capture.csv)")) {
         m_LastCsvSaved = profiler.WriteCsv("perf_capture.csv");
+        if (m_LastCsvSaved) {
+            ENGINE_INFO("Profiler: Exported performance capture to 'perf_capture.csv'");
+        } else {
+            ENGINE_ERROR("Profiler: Failed to export performance capture to 'perf_capture.csv'");
+        }
     }
     if (m_LastCsvSaved) {
         ImGui::SameLine();

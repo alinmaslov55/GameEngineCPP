@@ -4,6 +4,7 @@
 #include "Engine/Scene/Scene.h"
 #include "Engine/Core/Input/Input.h"
 #include "Engine/Core/Time.h"
+#include "Engine/Utils/Logger.h"
 
 #include <algorithm>
 #include <cmath>
@@ -25,6 +26,8 @@ UIButtonComponent::~UIButtonComponent() {
 
 void UIButtonComponent::ClearFocusIfSelf() noexcept {
     if (s_FocusedButton == this) {
+        ENGINE_CORE_DEBUG("UIButtonComponent: Clearing focus from button '{}'",
+                          GetGameObject() ? GetGameObject()->GetName().c_str() : "<unowned>");
         s_FocusedButton = nullptr;
         m_IsFocused = false;
     }
@@ -51,7 +54,12 @@ ButtonState UIButtonComponent::GetState() const noexcept {
 }
 
 void UIButtonComponent::SetState(ButtonState state) noexcept {
-    m_State = state;
+    if (m_State != state) {
+        ENGINE_CORE_TRACE("UIButtonComponent '{}': State {} -> {}",
+                          GetGameObject() ? GetGameObject()->GetName() : "<unowned>",
+                          static_cast<int>(m_State), static_cast<int>(state));
+        m_State = state;
+    }
     UpdateVisualTint();
 }
 
@@ -71,11 +79,21 @@ UIButtonComponent* UIButtonComponent::GetFocusedButton() noexcept {
 }
 
 void UIButtonComponent::SetSoundHooks(SoundHooks hooks) {
+    ENGINE_CORE_TRACE_FUNC();
     s_SoundHooks = std::move(hooks);
+    ENGINE_CORE_DEBUG("UIButtonComponent::SetSoundHooks: focus={}, confirm={}, blocked={}",
+                      static_cast<bool>(s_SoundHooks.OnFocusChanged),
+                      static_cast<bool>(s_SoundHooks.OnConfirm),
+                      static_cast<bool>(s_SoundHooks.OnBlocked));
 }
 
 void UIButtonComponent::SetFocusedButton(UIButtonComponent* button) noexcept {
-    if (button && !button->CanInteract()) return;
+    ENGINE_CORE_TRACE_FUNC();
+    if (button && !button->CanInteract()) {
+        ENGINE_CORE_WARN("UIButtonComponent::SetFocusedButton ignored non-interactable button '{}'",
+                         button->GetGameObject() ? button->GetGameObject()->GetName() : "<unowned>");
+        return;
+    }
     if (s_FocusedButton == button) return;
     UIButtonComponent* previousFocus = s_FocusedButton;
     if (s_FocusedButton) {
@@ -88,10 +106,16 @@ void UIButtonComponent::SetFocusedButton(UIButtonComponent* button) noexcept {
             s_SoundHooks.OnFocusChanged();
         }
     }
+    ENGINE_CORE_DEBUG("UIButtonComponent::SetFocusedButton: '{}' -> '{}'",
+                      (previousFocus && previousFocus->GetGameObject()) ? previousFocus->GetGameObject()->GetName().c_str() : "<none>",
+                      (s_FocusedButton && s_FocusedButton->GetGameObject()) ? s_FocusedButton->GetGameObject()->GetName().c_str() : "<none>");
 }
 
 void UIButtonComponent::ClearFocus() noexcept {
+    ENGINE_CORE_TRACE_FUNC();
     if (s_FocusedButton) {
+        ENGINE_CORE_DEBUG("UIButtonComponent::ClearFocus: Cleared focus from '{}'",
+                          s_FocusedButton->GetGameObject() ? s_FocusedButton->GetGameObject()->GetName() : "<unowned>");
         s_FocusedButton->SetFocused(false);
         s_FocusedButton = nullptr;
     }
@@ -101,8 +125,11 @@ void UIButtonComponent::ClearFocus() noexcept {
 }
 
 bool UIButtonComponent::EnsureDefaultFocus(const Scene& scene, UIButtonComponent* preferred) {
+    ENGINE_CORE_TRACE_FUNC();
     if (preferred && preferred->CanInteract()) {
         SetFocusedButton(preferred);
+        ENGINE_CORE_DEBUG("UIButtonComponent::EnsureDefaultFocus: Focused preferred button '{}'",
+                          preferred->GetGameObject() ? preferred->GetGameObject()->GetName() : "<unowned>");
         return true;
     }
     for (const auto& go : scene.GetGameObjects()) {
@@ -111,13 +138,16 @@ bool UIButtonComponent::EnsureDefaultFocus(const Scene& scene, UIButtonComponent
         }
         if (auto* btn = go->GetComponent<UIButtonComponent>(); btn && btn->CanInteract()) {
             SetFocusedButton(btn);
+            ENGINE_CORE_DEBUG("UIButtonComponent::EnsureDefaultFocus: Focused fallback button '{}'", go->GetName());
             return true;
         }
     }
+    ENGINE_CORE_WARN("UIButtonComponent::EnsureDefaultFocus: No interactable button found in scene");
     return false;
 }
 
 bool UIButtonComponent::EnsureDefaultFocusInNonPointerMode(const Scene& scene, UIButtonComponent* preferred) {
+    ENGINE_CORE_TRACE_FUNC();
     if (Input::GetActiveDeviceMode() == InputDeviceMode::KeyboardMouse) {
         return false;
     }
@@ -125,6 +155,7 @@ bool UIButtonComponent::EnsureDefaultFocusInNonPointerMode(const Scene& scene, U
 }
 
 void UIButtonComponent::ResetNavigationStateForTesting() noexcept {
+    ENGINE_CORE_TRACE_FUNC();
     s_LastFocusStepFrame = std::numeric_limits<uint64_t>::max();
     s_LastSubmitFrame = std::numeric_limits<uint64_t>::max();
     s_LastStickEvalFrame = std::numeric_limits<uint64_t>::max();
@@ -134,12 +165,18 @@ void UIButtonComponent::ResetNavigationStateForTesting() noexcept {
 }
 
 void UIButtonComponent::Click() {
+    ENGINE_CORE_TRACE_FUNC();
     if (!CanInteract()) {
+        ENGINE_CORE_WARN("UIButtonComponent::Click blocked on non-interactable button '{}'",
+                         GetGameObject() ? GetGameObject()->GetName() : "<unowned>");
         if (s_SoundHooks.OnBlocked) {
             s_SoundHooks.OnBlocked();
         }
         return;
     }
+    ENGINE_CORE_DEBUG("UIButtonComponent::Click triggered on '{}' (hasCallback={})",
+                      GetGameObject() ? GetGameObject()->GetName() : "<unowned>",
+                      static_cast<bool>(OnClick));
     if (s_SoundHooks.OnConfirm) {
         s_SoundHooks.OnConfirm();
     }
@@ -149,26 +186,34 @@ void UIButtonComponent::Click() {
 }
 
 bool UIButtonComponent::SubmitActiveFocus() {
+    ENGINE_CORE_TRACE_FUNC();
     const uint64_t currentFrame = Time::GetFrameCount();
     if (s_FocusedButton && s_FocusedButton->CanInteract() && s_LastSubmitFrame != currentFrame) {
         s_LastSubmitFrame = currentFrame;
+        ENGINE_CORE_DEBUG("UIButtonComponent::SubmitActiveFocus submitting '{}'",
+                          s_FocusedButton->GetGameObject() ? s_FocusedButton->GetGameObject()->GetName() : "<unowned>");
         s_FocusedButton->Click();
         return true;
     }
+    ENGINE_CORE_TRACE("UIButtonComponent::SubmitActiveFocus ignored (hasFocus={}, frame={})",
+                      static_cast<bool>(s_FocusedButton), currentFrame);
     return false;
 }
 
 bool UIButtonComponent::NavigateFocus(UIFocusDirection direction, const Scene& scene) {
+    ENGINE_CORE_TRACE_FUNC();
     if (!s_FocusedButton) {
         for (const auto& go : scene.GetGameObjects()) {
             if (!go || !go->IsActiveInHierarchy()) continue;
             if (auto* btn = go->GetComponent<UIButtonComponent>()) {
                 if (btn->CanInteract()) {
                     SetFocusedButton(btn);
+                    ENGINE_CORE_DEBUG("UIButtonComponent::NavigateFocus: Acquired initial focus on '{}'", go->GetName());
                     return true;
                 }
             }
         }
+        ENGINE_CORE_TRACE("UIButtonComponent::NavigateFocus: No interactable button available to focus");
         return false;
     }
 
@@ -181,20 +226,26 @@ bool UIButtonComponent::NavigateFocus(UIFocusDirection direction, const Scene& s
     }
 
     if (targetUUID == 0) {
+        ENGINE_CORE_TRACE("UIButtonComponent::NavigateFocus: No neighbor configured for dir={}",
+                          static_cast<int>(direction));
         return false;
     }
 
     GameObject* targetObj = scene.FindGameObjectByUUID(targetUUID);
     if (!targetObj || !targetObj->IsActiveInHierarchy()) {
+        ENGINE_CORE_TRACE("UIButtonComponent::NavigateFocus: Neighbor UUID {} missing or inactive", targetUUID);
         return false;
     }
 
     auto* targetBtn = targetObj->GetComponent<UIButtonComponent>();
     if (!targetBtn || !targetBtn->CanInteract()) {
+        ENGINE_CORE_TRACE("UIButtonComponent::NavigateFocus: Neighbor '{}' not interactable", targetObj->GetName());
         return false;
     }
 
     SetFocusedButton(targetBtn);
+    ENGINE_CORE_DEBUG("UIButtonComponent::NavigateFocus: Moved focus (dir={}) -> '{}'",
+                      static_cast<int>(direction), targetObj->GetName());
     return true;
 }
 
@@ -392,15 +443,18 @@ void UIButtonComponent::Update(float deltaTime) {
 }
 
 void UIButtonComponent::OnDisable() {
+    ENGINE_CORE_TRACE_FUNC();
     ClearFocusIfSelf();
 }
 
 void UIButtonComponent::OnPoolRelease() {
+    ENGINE_CORE_TRACE_FUNC();
     ClearFocusIfSelf();
     m_State = ButtonState::Normal;
 }
 
 void UIButtonComponent::OnDestroy() {
+    ENGINE_CORE_TRACE_FUNC();
     ClearFocusIfSelf();
 }
 

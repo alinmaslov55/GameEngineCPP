@@ -6,15 +6,29 @@
 
 namespace Engine {
 
+#ifndef NDEBUG
+namespace {
+const char* PresetToString(PostProcessComponent::Preset preset) noexcept {
+    switch (preset) {
+        case PostProcessComponent::Preset::CultStorybook:   return "CultStorybook";
+        case PostProcessComponent::Preset::GoldenClearing:  return "GoldenClearing";
+        case PostProcessComponent::Preset::BloodMoonRitual: return "BloodMoonRitual";
+        case PostProcessComponent::Preset::MidnightSanctum: return "MidnightSanctum";
+        case PostProcessComponent::Preset::CrispNeutral:    return "CrispNeutral";
+        default:                                            return "Unknown";
+    }
+}
+} // namespace
+#endif
+
 void PostProcessComponent::ApplyPreset(Preset preset) {
+    ENGINE_CORE_TRACE_FUNC();
     Enabled = true;
     BloomEnabled = true;
     VignetteEnabled = true;
-    const char* presetName = "Unknown";
 
     switch (preset) {
         case Preset::CultStorybook:
-            presetName = "CultStorybook";
             BackdropColor = { 0.05f, 0.04f, 0.08f };
             BloomThreshold = 1.05f;
             BloomKnee = 0.45f;
@@ -34,7 +48,6 @@ void PostProcessComponent::ApplyPreset(Preset preset) {
             break;
 
         case Preset::GoldenClearing:
-            presetName = "GoldenClearing";
             BackdropColor = { 0.07f, 0.06f, 0.05f };
             BloomThreshold = 0.98f;
             BloomKnee = 0.52f;
@@ -54,7 +67,6 @@ void PostProcessComponent::ApplyPreset(Preset preset) {
             break;
 
         case Preset::BloodMoonRitual:
-            presetName = "BloodMoonRitual";
             BackdropColor = { 0.07f, 0.02f, 0.04f };
             BloomThreshold = 0.92f;
             BloomKnee = 0.50f;
@@ -74,7 +86,6 @@ void PostProcessComponent::ApplyPreset(Preset preset) {
             break;
 
         case Preset::MidnightSanctum:
-            presetName = "MidnightSanctum";
             BackdropColor = { 0.02f, 0.03f, 0.07f };
             BloomThreshold = 0.88f;
             BloomKnee = 0.42f;
@@ -94,7 +105,6 @@ void PostProcessComponent::ApplyPreset(Preset preset) {
             break;
 
         case Preset::CrispNeutral:
-            presetName = "CrispNeutral";
             BackdropColor = { 0.08f, 0.08f, 0.09f };
             BloomThreshold = 1.25f;
             BloomKnee = 0.35f;
@@ -113,9 +123,13 @@ void PostProcessComponent::ApplyPreset(Preset preset) {
             VignetteSmoothness = 0.60f;
             VignetteColor = { 0.0f, 0.0f, 0.0f };
             break;
+
+        default:
+            ENGINE_CORE_WARN("PostProcessComponent::ApplyPreset: Unknown preset {}", static_cast<int>(preset));
+            break;
     }
     ENGINE_CORE_DEBUG("PostProcessComponent: Applied preset '{}' (ToneMap={}, Bloom={}, Exposure={:.2f})",
-                      presetName, static_cast<int>(ToneMapping), BloomEnabled, Exposure);
+                      PresetToString(preset), static_cast<int>(ToneMapping), BloomEnabled, Exposure);
 }
 
 glm::vec3 PostProcessComponent::EvaluateSoftKneePrefilter(const glm::vec3& hdrColor) const {

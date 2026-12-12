@@ -59,8 +59,11 @@ json SerializeSingleCapsuleCollider2D(const CapsuleCollider2D* collider) {
     };
 }
 
-void DeserializeSingleBoxCollider2D(GameObject* go, const json& bcJson) {
-    if (!bcJson.is_object()) return;
+void DeserializeSingleBoxCollider2D(GameObject* go, const json& bcJson, const std::string& name) {
+    if (!bcJson.is_object()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeBoxCollider2D: Expected JSON object for '{}'", name);
+        return;
+    }
     auto* collider = go->AddComponent<BoxCollider2D>();
     collider->SetEnabled(bcJson.value("Enabled", true));
     if (bcJson.contains("Size"))   collider->size = AsVec2(bcJson["Size"], collider->size);
@@ -74,10 +77,15 @@ void DeserializeSingleBoxCollider2D(GameObject* go, const json& bcJson) {
     collider->CategoryBits = bcJson.value("CategoryBits", PhysicsLayer::Default);
     collider->MaskBits = bcJson.value("MaskBits", PhysicsLayer::All);
     collider->GroupIndex = bcJson.value("GroupIndex", 0);
+    ENGINE_CORE_TRACE("SceneSerializer: Restored BoxCollider2D on '{}' (Size=({:.2f}, {:.2f}), Sensor={})",
+                      name, collider->size.x, collider->size.y, collider->IsSensor);
 }
 
-void DeserializeSingleCircleCollider2D(GameObject* go, const json& ccJson) {
-    if (!ccJson.is_object()) return;
+void DeserializeSingleCircleCollider2D(GameObject* go, const json& ccJson, const std::string& name) {
+    if (!ccJson.is_object()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeCircleCollider2D: Expected JSON object for '{}'", name);
+        return;
+    }
     auto* collider = go->AddComponent<CircleCollider2D>();
     collider->SetEnabled(ccJson.value("Enabled", true));
     collider->Radius = ccJson.value("Radius", 0.45f);
@@ -90,10 +98,15 @@ void DeserializeSingleCircleCollider2D(GameObject* go, const json& ccJson) {
     collider->CategoryBits = ccJson.value("CategoryBits", PhysicsLayer::Default);
     collider->MaskBits = ccJson.value("MaskBits", PhysicsLayer::All);
     collider->GroupIndex = ccJson.value("GroupIndex", 0);
+    ENGINE_CORE_TRACE("SceneSerializer: Restored CircleCollider2D on '{}' (Radius={:.2f}, Sensor={})",
+                      name, collider->Radius, collider->IsSensor);
 }
 
-void DeserializeSingleCapsuleCollider2D(GameObject* go, const json& capJson) {
-    if (!capJson.is_object()) return;
+void DeserializeSingleCapsuleCollider2D(GameObject* go, const json& capJson, const std::string& name) {
+    if (!capJson.is_object()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeCapsuleCollider2D: Expected JSON object for '{}'", name);
+        return;
+    }
     auto* collider = go->AddComponent<CapsuleCollider2D>();
     collider->SetEnabled(capJson.value("Enabled", true));
     if (capJson.contains("Center1")) collider->Center1 = AsVec2(capJson["Center1"], collider->Center1);
@@ -107,6 +120,8 @@ void DeserializeSingleCapsuleCollider2D(GameObject* go, const json& capJson) {
     collider->CategoryBits = capJson.value("CategoryBits", PhysicsLayer::Default);
     collider->MaskBits = capJson.value("MaskBits", PhysicsLayer::All);
     collider->GroupIndex = capJson.value("GroupIndex", 0);
+    ENGINE_CORE_TRACE("SceneSerializer: Restored CapsuleCollider2D on '{}' (Radius={:.2f}, Sensor={})",
+                      name, collider->Radius, collider->IsSensor);
 }
 
 } // namespace
@@ -145,6 +160,8 @@ void SerializeRigidbody2D(const GameObject* go, json& compsJson) {
         {"VerticalVelocity", verticalVel},
         {"IsStasisFrozen", rb2d->IsStasisFrozen()}
     };
+    ENGINE_CORE_TRACE("SceneSerializer: Serialized Rigidbody2D on '{}' (Type={}, Stasis={})",
+                      go->GetName(), static_cast<int>(rb2d->Type), rb2d->IsStasisFrozen());
 }
 
 void SerializeBoxCollider2D(const GameObject* go, json& compsJson) {
@@ -160,6 +177,7 @@ void SerializeBoxCollider2D(const GameObject* go, json& compsJson) {
         }
         compsJson["BoxCollider2D"] = std::move(arr);
     }
+    ENGINE_CORE_TRACE("SceneSerializer: Serialized {} BoxCollider2D(s) on '{}'", colliders.size(), go->GetName());
 }
 
 void SerializeCircleCollider2D(const GameObject* go, json& compsJson) {
@@ -175,6 +193,7 @@ void SerializeCircleCollider2D(const GameObject* go, json& compsJson) {
         }
         compsJson["CircleCollider2D"] = std::move(arr);
     }
+    ENGINE_CORE_TRACE("SceneSerializer: Serialized {} CircleCollider2D(s) on '{}'", colliders.size(), go->GetName());
 }
 
 void SerializeCapsuleCollider2D(const GameObject* go, json& compsJson) {
@@ -190,11 +209,15 @@ void SerializeCapsuleCollider2D(const GameObject* go, json& compsJson) {
         }
         compsJson["CapsuleCollider2D"] = std::move(arr);
     }
+    ENGINE_CORE_TRACE("SceneSerializer: Serialized {} CapsuleCollider2D(s) on '{}'", colliders.size(), go->GetName());
 }
 
 
-void DeserializeRigidbody2D(GameObject* go, const json& rbJson, const std::string&) {
-    if (!rbJson.is_object()) return;
+void DeserializeRigidbody2D(GameObject* go, const json& rbJson, const std::string& name) {
+    if (!rbJson.is_object()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeRigidbody2D: Expected JSON object for '{}'", name);
+        return;
+    }
     auto* rb2d = go->AddComponent<Rigidbody2D>();
     rb2d->SetEnabled(rbJson.value("Enabled", true));
     rb2d->Type = static_cast<Rigidbody2D::BodyType>(rbJson.value("BodyType", 1));
@@ -219,35 +242,43 @@ void DeserializeRigidbody2D(GameObject* go, const json& rbJson, const std::strin
     if (rbJson.value("IsStasisFrozen", false)) {
         rb2d->SetStasisFrozen(true);
     }
+    ENGINE_CORE_DEBUG("SceneSerializer: Restored Rigidbody2D on '{}' (Type={}, GravityY={:.2f}, Stasis={})",
+                      name, static_cast<int>(rb2d->Type), rb2d->GravityY, rb2d->IsStasisFrozen());
 }
 
-void DeserializeBoxCollider2D(GameObject* go, const json& bcJson, const std::string&) {
+void DeserializeBoxCollider2D(GameObject* go, const json& bcJson, const std::string& name) {
     if (bcJson.is_array()) {
         for (const auto& entry : bcJson) {
-            DeserializeSingleBoxCollider2D(go, entry);
+            DeserializeSingleBoxCollider2D(go, entry, name);
         }
+    } else if (bcJson.is_object()) {
+        DeserializeSingleBoxCollider2D(go, bcJson, name);
     } else {
-        DeserializeSingleBoxCollider2D(go, bcJson);
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeBoxCollider2D: Expected object or array for '{}'", name);
     }
 }
 
-void DeserializeCircleCollider2D(GameObject* go, const json& ccJson, const std::string&) {
+void DeserializeCircleCollider2D(GameObject* go, const json& ccJson, const std::string& name) {
     if (ccJson.is_array()) {
         for (const auto& entry : ccJson) {
-            DeserializeSingleCircleCollider2D(go, entry);
+            DeserializeSingleCircleCollider2D(go, entry, name);
         }
+    } else if (ccJson.is_object()) {
+        DeserializeSingleCircleCollider2D(go, ccJson, name);
     } else {
-        DeserializeSingleCircleCollider2D(go, ccJson);
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeCircleCollider2D: Expected object or array for '{}'", name);
     }
 }
 
-void DeserializeCapsuleCollider2D(GameObject* go, const json& capJson, const std::string&) {
+void DeserializeCapsuleCollider2D(GameObject* go, const json& capJson, const std::string& name) {
     if (capJson.is_array()) {
         for (const auto& entry : capJson) {
-            DeserializeSingleCapsuleCollider2D(go, entry);
+            DeserializeSingleCapsuleCollider2D(go, entry, name);
         }
+    } else if (capJson.is_object()) {
+        DeserializeSingleCapsuleCollider2D(go, capJson, name);
     } else {
-        DeserializeSingleCapsuleCollider2D(go, capJson);
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeCapsuleCollider2D: Expected object or array for '{}'", name);
     }
 }
 

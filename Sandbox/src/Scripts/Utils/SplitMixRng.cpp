@@ -1,5 +1,7 @@
 #include "Scripts/Utils/SplitMixRng.h"
 
+#include <Engine/Utils/Logger.h>
+
 namespace Sandbox {
 
 SplitMixRng::SplitMixRng(uint64_t seed) noexcept {
@@ -7,7 +9,12 @@ SplitMixRng::SplitMixRng(uint64_t seed) noexcept {
 }
 
 void SplitMixRng::Seed(uint64_t seed) noexcept {
-    m_State = (seed != 0ULL) ? seed : 0x9E3779B97F4A7C15ULL;
+    if (seed == 0ULL) {
+        ENGINE_TRACE("SplitMixRng::Seed(0): substituting non-zero default state");
+        m_State = 0x9E3779B97F4A7C15ULL;
+    } else {
+        m_State = seed;
+    }
 }
 
 uint64_t SplitMixRng::NextU64() noexcept {

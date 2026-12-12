@@ -62,14 +62,19 @@ json SerializeSubTexture(const std::shared_ptr<SubTexture2D>& subTex) {
 
 std::shared_ptr<SubTexture2D> DeserializeSubTexture(const json& subTexJson) {
     if (!subTexJson.is_object() || !subTexJson.contains("TexturePath") || !subTexJson["TexturePath"].is_string()) {
+        if (!subTexJson.is_null()) {
+            ENGINE_CORE_WARN("SceneSerializer::DeserializeSubTexture: Invalid SubTexture JSON (expected object with TexturePath)");
+        }
         return nullptr;
     }
     std::string texPath = subTexJson["TexturePath"].get<std::string>();
     if (texPath.empty()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeSubTexture: Empty TexturePath");
         return nullptr;
     }
     auto tex = ResourceManager::Load<Texture>(texPath);
     if (!tex) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeSubTexture: Failed to load texture '{}'", texPath);
         return nullptr;
     }
     glm::vec2 minUV = subTexJson.contains("MinUV") ? AsVec2(subTexJson["MinUV"]) : glm::vec2(0.0f);
@@ -82,6 +87,7 @@ std::shared_ptr<SubTexture2D> DeserializeSubTexture(const json& subTexJson) {
 // =========================================================================
 
 void SerializeSceneCamera(const PerspectiveCamera& sceneCam, json& outJson) {
+    ENGINE_CORE_TRACE_FUNC();
     const auto& focal = sceneCam.GetFocalPoint();
     outJson = {
         {"FOV", sceneCam.GetFOVDegrees()},
@@ -92,9 +98,12 @@ void SerializeSceneCamera(const PerspectiveCamera& sceneCam, json& outJson) {
         {"Yaw", sceneCam.GetYawDegrees()},
         {"FocalPoint", ToJson(focal)}
     };
+    ENGINE_CORE_DEBUG("SceneSerializer: Serialized Camera (FOV={:.1f}, Dist={:.1f})",
+                      sceneCam.GetFOVDegrees(), sceneCam.GetDistance());
 }
 
 void DeserializeSceneCamera(const json& camJson, PerspectiveCamera& sceneCam) {
+    ENGINE_CORE_TRACE_FUNC();
     sceneCam.SetFOVDegrees(camJson.value("FOV", 32.0f));
     sceneCam.SetPortraitHorizontalFOVDegrees(camJson.value("PortraitHorizontalFOV", 22.0f));
     const int rawMode = camJson.value("FOVMode", static_cast<int>(FOVAdaptationMode::LandscapeVert_PortraitHorz));
@@ -144,6 +153,7 @@ void SerializeDirectionalLight(const GameObject* go, json& compsJson) {
         {"ShadowSoftness", dirLight->ShadowSoftness},
         {"ShadowBias", dirLight->ShadowBias}
     };
+    ENGINE_CORE_TRACE("SceneSerializer: Serialized DirectionalLight on '{}'", go->GetName());
 }
 
 void SerializePointLight(const GameObject* go, json& compsJson) {
@@ -193,6 +203,7 @@ void SerializePostProcess(const GameObject* go, json& compsJson) {
         {"VignetteSmoothness", pp->VignetteSmoothness},
         {"VignetteColor", ToJson(pp->VignetteColor)}
     };
+    ENGINE_CORE_TRACE("SceneSerializer: Serialized PostProcess on '{}'", go->GetName());
 }
 
 void SerializeWind(const GameObject* go, json& compsJson) {
@@ -211,6 +222,7 @@ void SerializeWind(const GameObject* go, json& compsJson) {
         {"PlayerInteractionRadius", wind->PlayerInteractionRadius},
         {"PlayerPushStrength", wind->PlayerPushStrength}
     };
+    ENGINE_CORE_TRACE("SceneSerializer: Serialized Wind on '{}'", go->GetName());
 }
 
 void SerializeSquashStretch(const GameObject* go, json& compsJson) {
@@ -257,6 +269,7 @@ void SerializeCameraComponent(const GameObject* go, json& compsJson) {
         {"ShakeFrequency", cameraComp->ShakeFrequency},
         {"KickDecayRate", cameraComp->KickDecayRate}
     };
+    ENGINE_CORE_TRACE("SceneSerializer: Serialized CameraComponent on '{}'", go->GetName());
 }
 
 
@@ -280,22 +293,36 @@ void SerializeAudioSource(const GameObject* go, json& compsJson) {
     audioJson["Priority"] = static_cast<int>(audioSource->GetPriority());
 
     compsJson["AudioSource"] = std::move(audioJson);
+    ENGINE_CORE_TRACE("SceneSerializer: Serialized AudioSource on '{}'", go->GetName());
 }
 
 
-void DeserializeTransform(GameObject* go, const json& tJson, const std::string&) {
+void DeserializeTransform(GameObject* go, const json& tJson, const std::string& name) {
+    if (!tJson.is_object()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeTransform: Expected JSON object for '{}'", name);
+        return;
+    }
     auto* transform = go->GetTransform();
-    if (!transform) return;
+    if (!transform) {
+        ENGINE_CORE_ERROR("SceneSerializer::DeserializeTransform: Null Transform on '{}'", name);
+        return;
+    }
     if (tJson.contains("Position")) transform->position = AsVec3(tJson["Position"], transform->position);
     if (tJson.contains("Rotation")) transform->rotation = AsVec3(tJson["Rotation"], transform->rotation);
     if (tJson.contains("Scale"))    transform->scale    = AsVec3(tJson["Scale"], transform->scale);
     transform->SnapshotPrevious();
     transform->SetDirty();
+    ENGINE_CORE_TRACE("SceneSerializer: Restored Transform on '{}' (Pos=({:.2f}, {:.2f}, {:.2f}))",
+                      name, transform->position.x, transform->position.y, transform->position.z);
 }
 
 
 void DeserializeDirectionalLight(GameObject* go, const json& dlJson, const std::string& name) {
-    if (!dlJson.is_object()) return;
+    ENGINE_CORE_TRACE_FUNC();
+    if (!dlJson.is_object()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeDirectionalLight: Expected JSON object for '{}'", name);
+        return;
+    }
     auto* dirLight = go->AddComponent<DirectionalLightComponent>();
     dirLight->SetEnabled(dlJson.value("Enabled", true));
     dirLight->ElevationDegrees = dlJson.value("Elevation", 42.0f);
@@ -312,7 +339,10 @@ void DeserializeDirectionalLight(GameObject* go, const json& dlJson, const std::
 }
 
 void DeserializePointLight(GameObject* go, const json& plJson, const std::string& name) {
-    if (!plJson.is_object()) return;
+    if (!plJson.is_object()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializePointLight: Expected JSON object for '{}'", name);
+        return;
+    }
     auto* pointLight = go->AddComponent<PointLightComponent>();
     pointLight->SetEnabled(plJson.value("Enabled", true));
     if (plJson.contains("Color")) pointLight->Color = AsVec3(plJson["Color"], pointLight->Color);
@@ -339,7 +369,11 @@ void DeserializePointLight(GameObject* go, const json& plJson, const std::string
 }
 
 void DeserializePostProcess(GameObject* go, const json& ppJson, const std::string& name) {
-    if (!ppJson.is_object()) return;
+    ENGINE_CORE_TRACE_FUNC();
+    if (!ppJson.is_object()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializePostProcess: Expected JSON object for '{}'", name);
+        return;
+    }
     auto* pp = go->AddComponent<PostProcessComponent>();
     pp->Enabled = ppJson.value("Enabled", true);
     if (ppJson.contains("BackdropColor")) pp->BackdropColor = AsVec3(ppJson["BackdropColor"], pp->BackdropColor);
@@ -367,7 +401,11 @@ void DeserializePostProcess(GameObject* go, const json& ppJson, const std::strin
 }
 
 void DeserializeWind(GameObject* go, const json& wJson, const std::string& name) {
-    if (!wJson.is_object()) return;
+    ENGINE_CORE_TRACE_FUNC();
+    if (!wJson.is_object()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeWind: Expected JSON object for '{}'", name);
+        return;
+    }
     auto* wind = go->AddComponent<WindComponent>();
     wind->Enabled = wJson.value("Enabled", true);
     wind->DirectionDegrees = wJson.value("DirectionDegrees", 25.0f);
@@ -384,7 +422,10 @@ void DeserializeWind(GameObject* go, const json& wJson, const std::string& name)
 }
 
 void DeserializeSquashStretch(GameObject* go, const json& ssJson, const std::string& name) {
-    if (!ssJson.is_object()) return;
+    if (!ssJson.is_object()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeSquashStretch: Expected JSON object for '{}'", name);
+        return;
+    }
     auto* ss = go->AddComponent<SquashStretchComponent>();
     ss->Enabled = ssJson.value("Enabled", true);
     ss->Stiffness = ssJson.value("Stiffness", 175.0f);
@@ -402,8 +443,12 @@ void DeserializeSquashStretch(GameObject* go, const json& ssJson, const std::str
 }
 
 
-void DeserializeCameraComponent(GameObject* go, const json& camJson, const std::string&) {
-    if (!camJson.is_object()) return;
+void DeserializeCameraComponent(GameObject* go, const json& camJson, const std::string& name) {
+    ENGINE_CORE_TRACE_FUNC();
+    if (!camJson.is_object()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeCameraComponent: Expected JSON object for '{}'", name);
+        return;
+    }
     auto* camComp = go->AddComponent<CameraComponent>();
     camComp->SetEnabled(camJson.value("Enabled", true));
     camComp->FOV = camJson.value("FOV", 32.0f);
@@ -428,17 +473,28 @@ void DeserializeCameraComponent(GameObject* go, const json& camJson, const std::
     camComp->KickDecayRate = camJson.value("KickDecayRate", 8.0f);
     camComp->SetViewportSize(1280, 720);
     camComp->SyncFromTransform(go->GetTransform());
+    ENGINE_CORE_DEBUG("SceneSerializer: Restored CameraComponent on '{}' (FOV={:.1f}, Dist={:.1f}, SmoothFollow={})",
+                      name, camComp->FOV, camComp->Distance, camComp->SmoothFollow);
 }
 
 
-void DeserializeAudioSource(GameObject* go, const json& audioJson, const std::string&) {
-    if (!audioJson.is_object()) return;
+void DeserializeAudioSource(GameObject* go, const json& audioJson, const std::string& name) {
+    ENGINE_CORE_TRACE_FUNC();
+    if (!audioJson.is_object()) {
+        ENGINE_CORE_WARN("SceneSerializer::DeserializeAudioSource: Expected JSON object for '{}'", name);
+        return;
+    }
     auto* audioSource = go->AddComponent<AudioSource>();
     audioSource->SetEnabled(audioJson.value("Enabled", true));
     if (audioJson.contains("ClipPath") && audioJson["ClipPath"].is_string()) {
         std::string clipPath = audioJson["ClipPath"].get<std::string>();
         if (!clipPath.empty()) {
-            audioSource->SetClip(ResourceManager::Load<AudioClip>(clipPath));
+            auto clip = ResourceManager::Load<AudioClip>(clipPath);
+            if (!clip) {
+                ENGINE_CORE_WARN("SceneSerializer::DeserializeAudioSource: Failed to load AudioClip '{}' on '{}'",
+                                 clipPath, name);
+            }
+            audioSource->SetClip(clip);
         }
     }
     if (audioJson.contains("Bus") && audioJson["Bus"].is_number_integer()) {
@@ -455,6 +511,8 @@ void DeserializeAudioSource(GameObject* go, const json& audioJson, const std::st
     const float maxDist = audioJson.value("MaxDistance", 25.0f);
     audioSource->SetAttenuationDistances(minDist, maxDist);
     audioSource->SetPriority(static_cast<uint8_t>(audioJson.value("Priority", 128)));
+    ENGINE_CORE_DEBUG("SceneSerializer: Restored AudioSource on '{}' (Bus={}, Vol={:.2f}, Loop={})",
+                      name, static_cast<int>(audioSource->GetBus()), audioSource->GetVolume(), audioSource->IsLooping());
 }
 
 

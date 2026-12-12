@@ -6,11 +6,24 @@
 
 namespace Engine {
 
+#ifndef NDEBUG
+namespace {
+const char* PresetToString(WindComponent::Preset preset) noexcept {
+    switch (preset) {
+        case WindComponent::Preset::GentleMeadowBreeze: return "GentleMeadowBreeze";
+        case WindComponent::Preset::AutumnGusts:        return "AutumnGusts";
+        case WindComponent::Preset::RitualStorm:        return "RitualStorm";
+        case WindComponent::Preset::StillAir:           return "StillAir";
+        default:                                        return "Unknown";
+    }
+}
+} // namespace
+#endif
+
 void WindComponent::ApplyPreset(Preset preset) {
-    const char* presetName = "Unknown";
+    ENGINE_CORE_TRACE_FUNC();
     switch (preset) {
         case Preset::GentleMeadowBreeze:
-            presetName = "GentleMeadowBreeze";
             Enabled = true;
             DirectionDegrees = 25.0f;
             Strength = 0.16f;
@@ -24,7 +37,6 @@ void WindComponent::ApplyPreset(Preset preset) {
             break;
 
         case Preset::AutumnGusts:
-            presetName = "AutumnGusts";
             Enabled = true;
             DirectionDegrees = -35.0f;
             Strength = 0.28f;
@@ -38,7 +50,6 @@ void WindComponent::ApplyPreset(Preset preset) {
             break;
 
         case Preset::RitualStorm:
-            presetName = "RitualStorm";
             Enabled = true;
             DirectionDegrees = -58.0f;
             Strength = 0.44f;
@@ -52,14 +63,17 @@ void WindComponent::ApplyPreset(Preset preset) {
             break;
 
         case Preset::StillAir:
-            presetName = "StillAir";
             Enabled = false;
             Strength = 0.0f;
             Gustiness = 0.0f;
             break;
+
+        default:
+            ENGINE_CORE_WARN("WindComponent::ApplyPreset: Unknown preset {}", static_cast<int>(preset));
+            break;
     }
     ENGINE_CORE_DEBUG("WindComponent: Applied preset '{}' (Dir={:.1f} deg, Strength={:.2f}, Speed={:.2f})",
-                      presetName, DirectionDegrees, Strength, Speed);
+                      PresetToString(preset), DirectionDegrees, Strength, Speed);
 }
 
 glm::vec2 WindComponent::GetWindDirectionXZ() const {

@@ -2,6 +2,7 @@
 
 #include <Engine/Core/Time.h>
 #include <Engine/Scene/ECS/EntityTag.h>
+#include <Engine/Utils/Logger.h>
 
 #include <algorithm>
 
@@ -16,9 +17,11 @@ Engine::GameObject* SceneContext::GetPlayer(Engine::Scene& scene) noexcept {
             }
         }
         entry.PlayerUUID = 0;
+        ENGINE_TRACE("SceneContext: Cleared stale cached PlayerUUID");
     }
     if (auto* player = scene.FindFirstGameObjectWithTag(Engine::EntityTag::Player)) {
         entry.PlayerUUID = player->GetUUID();
+        ENGINE_DEBUG("SceneContext: Resolved and cached PlayerUUID={}", entry.PlayerUUID);
         return player;
     }
     return nullptr;
@@ -47,20 +50,30 @@ bool SceneContext::TryGetPlayerPosXZ(Engine::Scene& scene, glm::vec2& outPosXZ) 
 }
 
 void SceneContext::RegisterStation(const Engine::Scene& scene, SanctuaryStationComponent* station) {
-    if (!station) return;
+    ENGINE_TRACE_FUNC();
+    if (!station) {
+        ENGINE_WARN("SceneContext::RegisterStation ignored null station");
+        return;
+    }
     auto& stations = GetEntry(scene).Stations;
     if (std::find(stations.begin(), stations.end(), station) == stations.end()) {
         stations.push_back(station);
+        ENGINE_DEBUG("SceneContext: Registered SanctuaryStationComponent (total={})", stations.size());
     }
 }
 
 void SceneContext::UnregisterStation(const Engine::Scene& scene, SanctuaryStationComponent* station) noexcept {
+    ENGINE_TRACE_FUNC();
     if (!station) return;
     auto& reg = GetRegistry();
     const auto it = reg.find(&scene);
     if (it == reg.end()) return;
     auto& stations = it->second.Stations;
-    stations.erase(std::remove(stations.begin(), stations.end(), station), stations.end());
+    auto removed = std::remove(stations.begin(), stations.end(), station);
+    if (removed != stations.end()) {
+        stations.erase(removed, stations.end());
+        ENGINE_DEBUG("SceneContext: Unregistered SanctuaryStationComponent (remaining={})", stations.size());
+    }
 }
 
 const std::vector<SanctuaryStationComponent*>& SceneContext::GetStations(const Engine::Scene& scene) noexcept {
@@ -68,14 +81,19 @@ const std::vector<SanctuaryStationComponent*>& SceneContext::GetStations(const E
 }
 
 void SceneContext::Invalidate(const Engine::Scene& scene) noexcept {
+    ENGINE_TRACE_FUNC();
     if (GetLastScenePtr() == &scene) {
         GetLastScenePtr() = nullptr;
         GetLastEntryPtr() = nullptr;
     }
-    GetRegistry().erase(&scene);
+    if (GetRegistry().erase(&scene) > 0) {
+        ENGINE_DEBUG("SceneContext: Invalidated cache entry for scene instanceId={}", scene.GetInstanceId());
+    }
 }
 
 void SceneContext::ClearAll() noexcept {
+    ENGINE_TRACE_FUNC();
+    ENGINE_DEBUG("SceneContext: Clearing {} cached scene entries", GetRegistry().size());
     GetLastScenePtr() = nullptr;
     GetLastEntryPtr() = nullptr;
     GetRegistry().clear();
@@ -106,6 +124,7 @@ SceneContext::CacheEntry& SceneContext::GetEntry(const Engine::Scene& scene) {
     if (entry.SceneInstanceId != instanceId) {
         entry = CacheEntry{};
         entry.SceneInstanceId = instanceId;
+        ENGINE_TRACE("SceneContext: Initialized cache entry for scene instanceId={}", instanceId);
     }
     GetLastScenePtr() = &scene;
     GetLastEntryPtr() = &entry;

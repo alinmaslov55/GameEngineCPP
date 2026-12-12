@@ -7,13 +7,18 @@
 #include <Engine/Scene/ECS/GameObject.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/ECS/Transform.h>
+#include <Engine/Utils/Logger.h>
 
 namespace Sandbox {
 
 void IgnitionRuneStrategy::Cast(const RuneCastContext& ctx) const {
+    ENGINE_TRACE_FUNC();
     const float r = ctx.Rune.Radius;
     const float rSq = r * r;
     ctx.Scene.IgniteAtXZ({ ctx.Origin.x, ctx.Origin.z }, r);
+#ifndef NDEBUG
+    uint32_t affectedCount = 0u;
+#endif
 
     for (Engine::GameObject* enemy : ctx.Scene.GetActiveEntitiesWithTag(Engine::EntityTag::Enemy)) {
         if (!enemy || enemy->IsPendingDestroy()) {
@@ -34,7 +39,12 @@ void IgnitionRuneStrategy::Cast(const RuneCastContext& ctx) const {
         status.BurnDurationSec = ctx.Rune.DurationSec;
         status.BurnDPS = 12.0f;
         CombatDamage::Apply(enemy, evt, status);
+#ifndef NDEBUG
+        ++affectedCount;
+#endif
     }
+    ENGINE_DEBUG("IgnitionRune: Ignited ground & burned {} enemies (radius={:.2f}, duration={:.2f}s) at ({:.2f}, {:.2f})",
+        affectedCount, r, ctx.Rune.DurationSec, ctx.Origin.x, ctx.Origin.z);
 }
 
 } // namespace Sandbox

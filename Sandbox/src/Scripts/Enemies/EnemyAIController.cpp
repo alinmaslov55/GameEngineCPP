@@ -24,6 +24,7 @@
 #include <Engine/Scene/Prefab.h>
 #include <Engine/Scene/Scene.h>
 #include <Engine/Scene/ECS/Transform.h>
+#include <Engine/Utils/Logger.h>
 
 #include <algorithm>
 #include <cmath>
@@ -31,6 +32,7 @@
 namespace Sandbox {
 
 void EnemyAIController::Awake() {
+    ENGINE_TRACE_FUNC();
     ConfigureArchetype(EnemyId);
     RegisterStates();
     ResetSteeringCache(GetGameObject());
@@ -38,12 +40,15 @@ void EnemyAIController::Awake() {
 }
 
 void EnemyAIController::Start() {
+    ENGINE_TRACE_FUNC();
     if (EnemyId != m_ConfiguredId) {
+        ENGINE_DEBUG("EnemyAIController::Start reconfiguring '{}' -> '{}'", m_ConfiguredId, EnemyId);
         ConfigureArchetype(EnemyId);
     }
 }
 
 void EnemyAIController::OnPoolAcquire() {
+    ENGINE_TRACE_FUNC();
     m_StateTimer = 0.0f;
     m_AttackCooldown = 0.0f;
     m_SpecialCooldown = 0.5f;
@@ -53,13 +58,17 @@ void EnemyAIController::OnPoolAcquire() {
     ResetSteeringCache(GetGameObject());
     ConfigureArchetype(EnemyId);
     Transition(EnemyAIState::Chase);
+    ENGINE_DEBUG("EnemyAIController::OnPoolAcquire '{}' (EnemyId='{}')",
+                 GetGameObject() ? GetGameObject()->GetName() : "<null>", EnemyId);
 }
 
 void EnemyAIController::OnPoolRelease() {
+    ENGINE_TRACE_FUNC();
     CleanupLandingIndicator();
 }
 
 void EnemyAIController::OnDestroy() {
+    ENGINE_TRACE_FUNC();
     if (auto* go = GetGameObject(); go && go->IsDestroyed()) {
         m_LandingIndicator = nullptr;
         return;
@@ -68,6 +77,7 @@ void EnemyAIController::OnDestroy() {
 }
 
 bool EnemyAIController::ConfigureArchetype(const std::string& enemyId) {
+    ENGINE_TRACE_FUNC();
     EnemyId = enemyId;
     const bool sameArchetype = (!m_ConfiguredId.empty() && m_ConfiguredId == enemyId && m_Archetype != nullptr);
     if (!sameArchetype) {
@@ -78,6 +88,7 @@ bool EnemyAIController::ConfigureArchetype(const std::string& enemyId) {
 
     auto* go = GetGameObject();
     if (!go) {
+        ENGINE_WARN("EnemyAIController::ConfigureArchetype('{}') called without owner GameObject", enemyId);
         return true;
     }
     go->SetTag(Engine::EntityTag::Enemy);
@@ -95,6 +106,8 @@ bool EnemyAIController::ConfigureArchetype(const std::string& enemyId) {
             if (auto tex = Engine::ResourceManager::Load<Engine::Texture>(texPath)) {
                 sr->SetTexture(tex);
                 sr->SetAlphaCutoff(0.18f);
+            } else {
+                ENGINE_WARN("Failed to load enemy texture '{}' for '{}'", texPath ? texPath : "<null>", enemyId);
             }
         }
     }
@@ -116,6 +129,8 @@ bool EnemyAIController::ConfigureArchetype(const std::string& enemyId) {
     if (!go->GetComponent<KineticBowlingComponent>()) {
         go->AddComponent<KineticBowlingComponent>();
     }
+    ENGINE_DEBUG("Configured enemy '{}' as '{}' (archetype='{}', HP={:.1f}, speed={:.2f}, dmg={:.1f})",
+                 go->GetName(), m_Stats.Id, m_Stats.Archetype, m_Stats.Health, m_Stats.MoveSpeed, m_Stats.Damage);
     return true;
 }
 
@@ -140,12 +155,17 @@ const glm::vec2& EnemyAIController::GetLastLandingSpotXZ() const noexcept {
 }
 
 void EnemyAIController::Update(float deltaTime) {
-    if (!std::isfinite(deltaTime) || deltaTime <= 0.0f) {
+    if (!std::isfinite(deltaTime)) {
+        ENGINE_WARN("EnemyAIController::Update received non-finite deltaTime");
+        return;
+    }
+    if (deltaTime <= 0.0f) {
         return;
     }
 
     auto* go = GetGameObject();
     if (!go) {
+        ENGINE_WARN("EnemyAIController::Update missing owner GameObject");
         return;
     }
 
@@ -177,27 +197,43 @@ void EnemyAIController::Update(float deltaTime) {
 }
 
 void EnemyAIController::Transition(EnemyAIState next) {
+    if (!m_StateMachine.HasState(static_cast<int>(next))) {
+        ENGINE_ERROR("EnemyAIController::Transition target state {} is not registered on '{}'",
+                     static_cast<int>(next), GetGameObject() ? GetGameObject()->GetName() : "<null>");
+        return;
+    }
     EnemyAIController* ctx = this;
     m_StateMachine.TransitionTo(next, ctx);
 }
 
 Engine::EnemyDefinition EnemyAIController::ResolveEnemyDefinition(const std::string& id) {
+    ENGINE_TRACE_FUNC();
     if (Engine::GameplayData::IsInitialized()) {
         if (const auto* def = Engine::GameplayData::Enemies().Find(id)) {
+            ENGINE_DEBUG("Resolved EnemyDefinition '{}' from GameplayData", id);
             return *def;
         }
     }
     if (id == "enemy_thrall") {
+        ENGINE_DEBUG("Resolved fallback EnemyDefinition for '{}'", id);
         return { "enemy_thrall", "Rotting Thrall", "Swarm", 50.0f, 2.6f, 14.0f, 45.0f, 1.0f, "" };
     }
     if (id == "enemy_jiangshi") {
+        ENGINE_DEBUG("Resolved fallback EnemyDefinition for '{}'", id);
         return { "enemy_jiangshi", "Hopping Jiangshi", "Jumper", 65.0f, 4.2f, 18.0f, 35.0f, 1.5f, "" };
     }
     if (id == "enemy_wisp") {
+        ENGINE_DEBUG("Resolved fallback EnemyDefinition for '{}'", id);
         return { "enemy_wisp", "Blight Wisp", "Swarm", 20.0f, 5.0f, 12.0f, 10.0f, 2.0f, "" };
     }
     if (id == "enemy_wendigo") {
+        ENGINE_DEBUG("Resolved fallback EnemyDefinition for '{}'", id);
         return { "enemy_wendigo", "Apex Wendigo", "EliteStalker", 180.0f, 4.8f, 32.0f, 90.0f, 0.8f, "" };
+    }
+    if (id != "enemy_ghoul") {
+        ENGINE_WARN("Unknown enemy id '{}'; falling back to default 'enemy_ghoul' definition", id);
+    } else {
+        ENGINE_DEBUG("Resolved fallback EnemyDefinition for '{}'", id);
     }
     return { "enemy_ghoul", "Flesheater Ghoul", "Swarm", 35.0f, 3.8f, 8.0f, 25.0f, 1.2f, "" };
 }
@@ -213,6 +249,7 @@ bool EnemyAIController::IsExternallyStunned(Engine::GameObject& go) noexcept {
 }
 
 void EnemyAIController::RegisterStates() {
+    ENGINE_TRACE_FUNC();
     if (m_StatesRegistered) {
         return;
     }
@@ -223,6 +260,8 @@ void EnemyAIController::RegisterStates() {
             self->m_StateTimer = 0.0f;
             self->m_IsAirborneHop = false;
             self->ResetSteeringCache(self->GetGameObject());
+            ENGINE_DEBUG("Enemy '{}' -> OnEnter Chase",
+                         self->GetGameObject() ? self->GetGameObject()->GetName() : "<null>");
         },
         .OnUpdate = [](EnemyAIController* self, float dt) {
             self->UpdateChase(dt);
@@ -246,6 +285,8 @@ void EnemyAIController::RegisterStates() {
                     rb->SetVelocityXZ(0.0f, 0.0f);
                 }
             }
+            ENGINE_DEBUG("Enemy '{}' -> OnEnter Windup (dur={:.2f}s)",
+                         self->GetGameObject() ? self->GetGameObject()->GetName() : "<null>", windup.DurationSec);
         },
         .OnUpdate = [](EnemyAIController* self, float dt) {
             self->m_StateTimer -= dt;
@@ -259,6 +300,8 @@ void EnemyAIController::RegisterStates() {
             }
         },
         .OnExit = [](EnemyAIController* self) {
+            ENGINE_DEBUG("Enemy '{}' -> OnExit Windup",
+                         self->GetGameObject() ? self->GetGameObject()->GetName() : "<null>");
             if (auto* go = self->GetGameObject()) {
                 if (auto* sr = go->GetComponent<Engine::SpriteRenderer>()) {
                     sr->SetFlashAmount(0.0f);
@@ -269,12 +312,16 @@ void EnemyAIController::RegisterStates() {
 
     m_StateMachine.RegisterState(EnemyAIState::Attack, {
         .OnEnter = [](EnemyAIController* self) {
+            ENGINE_DEBUG("Enemy '{}' -> OnEnter Attack",
+                         self->GetGameObject() ? self->GetGameObject()->GetName() : "<null>");
             self->EnterAttack();
         },
         .OnUpdate = [](EnemyAIController* self, float dt) {
             self->UpdateAttack(dt);
         },
         .OnExit = [](EnemyAIController* self) {
+            ENGINE_DEBUG("Enemy '{}' -> OnExit Attack",
+                         self->GetGameObject() ? self->GetGameObject()->GetName() : "<null>");
             self->CleanupLandingIndicator();
             self->m_IsAirborneHop = false;
         }
@@ -282,6 +329,8 @@ void EnemyAIController::RegisterStates() {
 
     m_StateMachine.RegisterState(EnemyAIState::Stunned, {
         .OnEnter = [](EnemyAIController* self) {
+            ENGINE_DEBUG("Enemy '{}' -> OnEnter Stunned",
+                         self->GetGameObject() ? self->GetGameObject()->GetName() : "<null>");
             self->CleanupLandingIndicator();
             self->m_IsAirborneHop = false;
         },
@@ -293,6 +342,8 @@ void EnemyAIController::RegisterStates() {
 
     m_StateMachine.RegisterState(EnemyAIState::Dying, {
         .OnEnter = [](EnemyAIController* self) {
+            ENGINE_DEBUG("Enemy '{}' -> OnEnter Dying",
+                         self->GetGameObject() ? self->GetGameObject()->GetName() : "<null>");
             self->CleanupLandingIndicator();
             if (auto* go = self->GetGameObject()) {
                 if (auto* rb = go->GetComponent<Engine::Rigidbody2D>()) {
@@ -323,6 +374,7 @@ void EnemyAIController::UpdateChase(float dt) {
     auto* scene = go ? go->GetScene() : nullptr;
     auto* rb = go ? go->GetComponent<Engine::Rigidbody2D>() : nullptr;
     if (!go || !scene) {
+        ENGINE_WARN("EnemyAIController::UpdateChase missing GameObject or Scene");
         return;
     }
 
@@ -418,9 +470,11 @@ EnemyAttackContext EnemyAIController::BuildAttackContext(Engine::GameObject& go,
 }
 
 void EnemyAIController::EnterAttack() {
+    ENGINE_TRACE_FUNC();
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
     if (!go || !scene) {
+        ENGINE_WARN("EnemyAIController::EnterAttack missing GameObject or Scene; returning to Chase");
         Transition(EnemyAIState::Chase);
         return;
     }
@@ -442,6 +496,7 @@ void EnemyAIController::UpdateAttack(float dt) {
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
     if (!go || !scene) {
+        ENGINE_WARN("EnemyAIController::UpdateAttack missing GameObject or Scene; returning to Chase");
         Transition(EnemyAIState::Chase);
         return;
     }
@@ -450,8 +505,10 @@ void EnemyAIController::UpdateAttack(float dt) {
 }
 
 void EnemyAIController::ApplyAttackHit(Engine::GameObject* target, bool siphonFuel, bool checkMeleeRange) {
+    ENGINE_TRACE_FUNC();
     auto* go = GetGameObject();
     if (!go || !target || target->IsPendingDestroy()) {
+        ENGINE_DEBUG("EnemyAIController::ApplyAttackHit skipped: invalid owner or target");
         return;
     }
     if (checkMeleeRange) {
@@ -459,11 +516,15 @@ void EnemyAIController::ApplyAttackHit(Engine::GameObject* target, bool siphonFu
         const glm::vec3 tPos = target->GetTransform()->GetWorldPosition();
         const float dist = glm::length(glm::vec2{ tPos.x - sPos.x, tPos.z - sPos.z });
         if (dist > (AttackRange + 0.6f)) {
+            ENGINE_DEBUG("Enemy '{}' melee hit missed '{}' (dist={:.2f} > {:.2f})",
+                         go->GetName(), target->GetName(), dist, AttackRange + 0.6f);
             return;
         }
     }
 
     if (target->GetTag() == Engine::EntityTag::Player) {
+        ENGINE_DEBUG("Enemy '{}' hit Player '{}' (dmg={:.1f}, siphonFuel={})",
+                     go->GetName(), target->GetName(), m_Stats.Damage, siphonFuel);
         ApplyPlayerOrTargetDamage(target, go, m_Stats.Damage);
         if (siphonFuel) {
             if (auto* torch = TorchComponent::FindOnEntityOrChildren(target)) {
@@ -471,6 +532,7 @@ void EnemyAIController::ApplyAttackHit(Engine::GameObject* target, bool siphonFu
             }
         }
     } else if (auto* targetHealth = target->GetComponent<HealthComponent>()) {
+        ENGINE_DEBUG("Enemy '{}' hit '{}' (dmg={:.1f})", go->GetName(), target->GetName(), m_Stats.Damage);
         DamageEvent evt;
         evt.Amount = m_Stats.Damage;
         evt.Source = go;
@@ -479,6 +541,7 @@ void EnemyAIController::ApplyAttackHit(Engine::GameObject* target, bool siphonFu
 }
 
 void EnemyAIController::SpawnLandingIndicator(Engine::Scene& scene, const glm::vec2& spotXZ) {
+    ENGINE_TRACE_FUNC();
     CleanupLandingIndicator();
     constexpr const char* kRingPool = "pool_jiangshi_ring";
     static Engine::Prefab s_RingPrefab([]() {
@@ -496,6 +559,7 @@ void EnemyAIController::SpawnLandingIndicator(Engine::Scene& scene, const glm::v
     }
     m_LandingIndicator = poolMgr.AcquirePooled(kRingPool, s_RingPrefab, { spotXZ.x, 0.02f, spotXZ.y });
     if (!m_LandingIndicator) {
+        ENGINE_WARN("Landing ring pool '{}' exhausted; falling back to CreateGameObject", kRingPool);
         m_LandingIndicator = scene.CreateGameObject("JiangshiLandingRing");
     }
     m_LandingIndicator->GetTransform()->position = { spotXZ.x, 0.02f, spotXZ.y };
@@ -507,10 +571,13 @@ void EnemyAIController::SpawnLandingIndicator(Engine::Scene& scene, const glm::v
     sr->SetBillboardMode(Engine::SpriteRenderer::BillboardMode::FlatGround);
     sr->SetColor({ 0.95f, 0.20f, 0.18f, 0.55f });
     sr->SetEmissive(0.75f);
+    ENGINE_DEBUG("Spawned landing indicator at ({:.2f}, {:.2f})", spotXZ.x, spotXZ.y);
 }
 
 void EnemyAIController::CleanupLandingIndicator() {
     if (m_LandingIndicator) {
+        ENGINE_DEBUG("Enemy '{}' releasing landing indicator",
+                     GetGameObject() ? GetGameObject()->GetName() : "<null>");
         if (!m_LandingIndicator->IsDestroyed() && !m_LandingIndicator->IsPendingDestroy()) {
             if (auto* scene = m_LandingIndicator->GetScene()) {
                 scene->ReleaseToPool(m_LandingIndicator);
@@ -521,6 +588,7 @@ void EnemyAIController::CleanupLandingIndicator() {
 }
 
 void EnemyAIController::OnEnemyKilled() {
+    ENGINE_TRACE_FUNC();
     if (m_JackpotDropped) {
         return;
     }
@@ -528,8 +596,10 @@ void EnemyAIController::OnEnemyKilled() {
     auto* go = GetGameObject();
     auto* scene = go ? go->GetScene() : nullptr;
     if (!go || !scene) {
+        ENGINE_ERROR("EnemyAIController::OnEnemyKilled aborted: missing GameObject or Scene");
         return;
     }
+    ENGINE_DEBUG("Enemy '{}' ('{}') killed; invoking archetype OnKilled", go->GetName(), m_ConfiguredId);
     ActiveArchetype().OnKilled(*scene, go->GetTransform()->GetWorldPosition());
 }
 
